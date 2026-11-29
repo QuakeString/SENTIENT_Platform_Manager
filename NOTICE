@@ -1,0 +1,11 @@
+SENTIENT Platform Manager
+Copyright © 2016-2026 The SENTIENT Authors (INVENIA SYSTEMS)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It bundles third-party Rust crates under their own permissive licences
+(MIT, Apache-2.0, BSD, Zlib, Unicode-3.0 and similar); the full list is
+produced by scripts/third-party-licences.py.
+
+SENTIENT itself, which this tool installs and manages, is separate
+proprietary software and is not covered by this licence.
