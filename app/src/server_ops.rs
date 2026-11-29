@@ -106,7 +106,7 @@ fn run_status(cmd: &str, args: &[&str]) -> Result<(), String> {
         Ok(())
     } else {
         let e = String::from_utf8_lossy(&o.stderr).trim().to_string();
-        Err(if e.is_empty() { format!("{cmd} ended with {}", o.status) } else { e })
+        Err(if e.is_empty() { t!("{command} ended with {status}", command = cmd, status = o.status) } else { e })
     }
 }
 
@@ -146,7 +146,7 @@ fn stream(cmd: &str, args: &[&str], env: &[(&str, &str)], sink: &ProgressFn) -> 
         return Ok(());
     }
     let tail = err_lines.lock().map(|v| v.iter().rev().take(4).rev().cloned().collect::<Vec<_>>().join("\n")).unwrap_or_default();
-    Err(format!("{cmd} {} ended with {st}{}", args.first().copied().unwrap_or(""), if tail.is_empty() { String::new() } else { format!(":\n{tail}") }))
+    Err(t!("{command} {argument} ended with {status}{tail}", command = cmd, argument = args.first().copied().unwrap_or(""), status = st, tail = if tail.is_empty() { String::new() } else { format!(":\n{tail}") }))
 }
 
 fn docker_restart(record: Option<&InstallationRecord>, sink: &ProgressFn) -> Result<(), String> {
@@ -162,7 +162,7 @@ fn docker_restart(record: Option<&InstallationRecord>, sink: &ProgressFn) -> Res
             break;
         }
         if t0.elapsed() > Duration::from_secs(120) {
-            return Err("Docker did not answer within 2 minutes after its restart. Look at its log (journalctl -u docker) on the server.".into());
+            return Err(t!("Docker did not answer within 2 minutes after its restart. Look at its log (journalctl -u docker) on the server.").into());
         }
         std::thread::sleep(Duration::from_secs(2));
     }
@@ -170,7 +170,7 @@ fn docker_restart(record: Option<&InstallationRecord>, sink: &ProgressFn) -> Res
         sink(Progress::Step { name: STEP_DOCKER_SENTIENT.into() });
         r.platform().control_stack(sink.clone(), "start", false)?;
     }
-    sink(Progress::Done { message: "Docker was restarted and answers.".into() });
+    sink(Progress::Done { message: t!("Docker was restarted and answers.").into() });
     Ok(())
 }
 
@@ -200,7 +200,7 @@ fn package_commands() -> Option<(Vec<&'static str>, Vec<&'static str>)> {
 fn system_updates(sink: &ProgressFn) -> Result<(), String> {
     #[cfg(not(windows))]
     {
-        let (look, install) = package_commands().ok_or("No package manager this job knows (apt, dnf, pacman or zypper) is on this server.")?;
+        let (look, install) = package_commands().ok_or(t!("No package manager this job knows (apt, dnf, pacman or zypper) is on this server."))?;
         let env = [("DEBIAN_FRONTEND", "noninteractive")];
         sink(Progress::Step { name: STEP_UPD_LOOK.into() });
         stream(look[0], &look[1..], &env, sink)?;
@@ -208,7 +208,7 @@ fn system_updates(sink: &ProgressFn) -> Result<(), String> {
         stream(install[0], &install[1..], &env, sink)?;
         sink(Progress::Step { name: STEP_UPD_CHECK.into() });
         let needed = std::path::Path::new("/var/run/reboot-required").exists();
-        sink(Progress::Done { message: if needed { "The updates are installed. The server needs a restart to finish them.".into() } else { "The updates are installed.".into() } });
+        sink(Progress::Done { message: if needed { t!("The updates are installed. The server needs a restart to finish them.").into() } else { t!("The updates are installed.").into() } });
         Ok(())
     }
     #[cfg(windows)]
@@ -220,7 +220,7 @@ fn system_updates(sink: &ProgressFn) -> Result<(), String> {
         stream("powershell.exe", &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", WINDOWS_INSTALL], &[], sink)?;
         sink(Progress::Step { name: STEP_UPD_CHECK.into() });
         let needed = ps("(Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired')").unwrap_or_default().trim() == "True";
-        sink(Progress::Done { message: if needed { "The updates are installed. The server needs a restart to finish them.".into() } else { "The updates are installed.".into() } });
+        sink(Progress::Done { message: if needed { t!("The updates are installed. The server needs a restart to finish them.").into() } else { t!("The updates are installed.").into() } });
         Ok(())
     }
 }
