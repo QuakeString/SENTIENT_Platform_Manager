@@ -179,24 +179,24 @@ pub fn check(file: &Path, passphrase: Option<&str>) -> Result<sentient_backup_co
         // that says nothing about the file.
         Err(e) if e.to_string().to_lowercase().contains("passphrase") => return Err(e.to_string()),
         Err(e) => {
-            let summary = format!("Damaged: the file cannot be read through ({e}).");
+            let summary = t!("Damaged: the file cannot be read through ({error}).", error = e);
             store_check(file, CheckRecord { at: chrono::Local::now().to_rfc3339(), ok: false, summary: summary.clone(), parts: Vec::new() });
             return Err(summary);
         }
     };
     let n = report.members.len() + report.missing.len();
     let summary = if report.ok() {
-        format!("All {n} parts match.")
+        t!("All {n} parts match.", n = n)
     } else {
         let bad: Vec<String> = report
             .members
             .iter()
             .filter(|m| !m.ok)
             .map(|m| m.label.clone())
-            .chain(report.missing.iter().map(|p| format!("{} (missing)", sentient_backup_core::restore::member_label(p))))
-            .chain(report.files.iter().flatten().filter(|(_, ok)| !ok).map(|(f, _)| format!("{f} (does not match its .sha256)")))
+            .chain(report.missing.iter().map(|p| t!("{part} (missing)", part = sentient_backup_core::restore::member_label(p))))
+            .chain(report.files.iter().flatten().filter(|(_, ok)| !ok).map(|(f, _)| t!("{file} (does not match its .sha256)", file = f)))
             .collect();
-        format!("Damaged: {}.", bad.join(", "))
+        t!("Damaged: {parts}.", parts = bad.join(", "))
     };
     let parts = report
         .members
@@ -235,28 +235,28 @@ pub fn part_name(path: &str) -> String {
             return None;
         }
         if stem[..4].parse::<u32>().ok()? < 2000 {
-            return Some("with no valid time".into());
+            return Some(t!("with no valid time").into());
         }
         Some(format!("{}-{}", &stem[..4], &stem[4..6]))
     };
     if path == "manifest.json" {
-        "Manifest".into()
+        t!("Manifest").into()
     } else if path == DUMP_MEMBER {
-        "Database (all but telemetry)".into()
+        t!("Database (all but telemetry)").into()
     } else if path == TELEMETRY_MEMBER {
-        "Telemetry".into()
+        t!("Telemetry").into()
     } else if let Some(rest) = path.strip_prefix(TELEMETRY_MONTH_PREFIX) {
-        month(rest).map(|m| format!("Telemetry {m}")).unwrap_or_else(|| "Telemetry".into())
+        month(rest).map(|m| t!("Telemetry {month}", month = m)).unwrap_or_else(|| t!("Telemetry").into())
     } else if let Some(rest) = path.strip_prefix("clickhouse/") {
         match rest.split_once('/') {
-            Some((_, part)) => month(part).map(|m| format!("ClickHouse telemetry {m}")).unwrap_or_else(|| "ClickHouse telemetry".into()),
-            None => "ClickHouse latest values".into(),
+            Some((_, part)) => month(part).map(|m| t!("ClickHouse telemetry {month}", month = m)).unwrap_or_else(|| t!("ClickHouse telemetry").into()),
+            None => t!("ClickHouse latest values").into(),
         }
     } else if let Some(store) = path.strip_prefix("files/") {
         match store.split('.').next().unwrap_or("") {
-            "reports" => "File store: Reports".into(),
-            "vc-repos" => "File store: Version control".into(),
-            other => format!("File store: {other}"),
+            "reports" => t!("File store: Reports").into(),
+            "vc-repos" => t!("File store: Version control").into(),
+            other => t!("File store: {name}", name = other),
         }
     } else {
         path.to_string()
@@ -340,13 +340,13 @@ pub fn scope_of(m: &sentient_backup_core::manifest::Manifest) -> String {
     use sentient_backup_core::manifest::TelemetrySelection;
     let all_parts = m.components.iter().all(|c| c.selected);
     match (&m.telemetry, all_parts) {
-        (TelemetrySelection::None, _) => "Configuration only".into(),
-        (TelemetrySelection::Range { days }, true) => format!("Last {days} days"),
-        (TelemetrySelection::All, true) => "Everything".into(),
+        (TelemetrySelection::None, _) => t!("Configuration only").into(),
+        (TelemetrySelection::Range { days }, true) => t!("Last {days} days", days = days),
+        (TelemetrySelection::All, true) => t!("Everything").into(),
         // A choice of parts (Choose…): name them.
         _ => {
             let chosen: Vec<&str> = m.components.iter().filter(|c| c.selected).map(|c| c.name.as_str()).collect();
-            format!("Chosen parts: {}", chosen.join(", "))
+            t!("Chosen parts: {parts}", parts = chosen.join(", "))
         }
     }
 }
@@ -377,7 +377,7 @@ pub fn details(e: &Entry) -> Details {
         check: check_of(&e.path).or_else(|| e.check.clone()),
     };
     if encrypted {
-        d.unreadable = Some("The backup is encrypted: what it holds is shown when it is restored with its passphrase.".into());
+        d.unreadable = Some(t!("The backup is encrypted: what it holds is shown when it is restored with its passphrase.").into());
         return d;
     }
     match sentient_backup_core::restore::inspect(&e.path, None) {
@@ -393,26 +393,26 @@ pub fn details(e: &Entry) -> Details {
             d.platform = m.platform.as_ref().map(|p| PlatformFacts {
                 address: p.public_url.clone(),
                 certificate: p.tls.as_ref().map(|t| match t.expires.as_deref().and_then(|e| chrono::DateTime::parse_from_rfc3339(e).ok()) {
-                    Some(at) => format!("{}, expires {}", t.name, at.format("%-d %b %Y")),
+                    Some(at) => t!("{name}, expires {date}", name = t.name, date = at.format("%-d %b %Y")),
                     None => t.name.clone(),
                 }),
                 licence: p.licence.as_ref().map(|l| match &l.bound_to {
-                    Some(b) => format!("{}, bound to {b}", l.kind),
+                    Some(b) => t!("{licence}, bound to {computer}", licence = l.kind, computer = b),
                     None => l.kind.clone(),
                 }),
                 gateways: p.gateways.clone(),
             });
             d.contents = m.files.iter().map(|f| Content { path: f.path.clone(), label: part_name(&f.path), bytes: f.bytes }).collect();
         }
-        Err(err) => d.unreadable = Some(format!("The backup's list of contents cannot be read: {err}")),
+        Err(err) => d.unreadable = Some(t!("The backup's list of contents cannot be read: {error}", error = err)),
     }
     d
 }
 
 /// The Details of the backup at `path` in its folder's list.
 pub fn details_of(path: &Path) -> Result<Details, String> {
-    let folder = path.parent().ok_or("Not a backup file.")?;
-    let e = list(folder).into_iter().find(|e| e.path == path).ok_or_else(|| format!("{} is not a backup in {}.", path.display(), folder.display()))?;
+    let folder = path.parent().ok_or(t!("Not a backup file."))?;
+    let e = list(folder).into_iter().find(|e| e.path == path).ok_or_else(|| t!("{file} is not a backup in {folder}.", file = path.display(), folder = folder.display()))?;
     Ok(details(&e))
 }
 
@@ -498,9 +498,9 @@ pub fn set_folder(new: &Path, move_old: bool, sink: &ProgressFn) -> Result<Strin
     let mut prefs = BackupPrefs::load();
     let old = prefs.folder.clone();
     if old == new {
-        return Ok("The backup folder is unchanged.".into());
+        return Ok(t!("The backup folder is unchanged.").into());
     }
-    std::fs::create_dir_all(new).map_err(|e| format!("{} cannot be made: {e}", new.display()))?;
+    std::fs::create_dir_all(new).map_err(|e| t!("{folder} cannot be made: {error}", folder = new.display(), error = e))?;
     check_writable(new).map_err(|why| format!("{}: {why}", new.display()))?;
     let here = list(&old);
     if move_old {
@@ -515,9 +515,9 @@ pub fn set_folder(new: &Path, move_old: bool, sink: &ProgressFn) -> Result<Strin
     prefs.folder = new.to_path_buf();
     prefs.save()?;
     Ok(match (move_old, here.len()) {
-        (_, 0) => format!("Backups now go to {}.", new.display()),
-        (true, n) => format!("Backups now go to {}; {n} moved there.", new.display()),
-        (false, n) => format!("Backups now go to {}; {n} stay in {}.", new.display(), old.display()),
+        (_, 0) => t!("Backups now go to {folder}.", folder = new.display()),
+        (true, n) => t!("Backups now go to {folder}; {n} moved there.", folder = new.display(), n = n),
+        (false, n) => t!("Backups now go to {folder}; {n} stay in {old}.", folder = new.display(), n = n, old = old.display()),
     })
 }
 
@@ -530,13 +530,13 @@ fn move_backup(base: &Path, folder: &Path) -> Result<(), String> {
         files.push(sidecar);
     }
     for f in &files {
-        let to = folder.join(f.file_name().ok_or("no file name")?);
+        let to = folder.join(f.file_name().ok_or(t!("no file name"))?);
         if std::fs::rename(f, &to).is_err() {
-            std::fs::copy(f, &to).map_err(|e| format!("{} could not be copied: {e}", f.display()))?;
-            std::fs::remove_file(f).map_err(|e| format!("{} could not be removed after copying: {e}", f.display()))?;
+            std::fs::copy(f, &to).map_err(|e| t!("{file} could not be copied: {error}", file = f.display(), error = e))?;
+            std::fs::remove_file(f).map_err(|e| t!("{file} could not be removed after copying: {error}", file = f.display(), error = e))?;
         }
     }
-    let new_base = folder.join(base.file_name().ok_or("no file name")?);
+    let new_base = folder.join(base.file_name().ok_or(t!("no file name"))?);
     if let Some(c) = check_of(base) {
         store_check(&new_base, c);
     }
@@ -559,7 +559,7 @@ fn probe_writable(dir: &Path) -> Result<(), (String, bool)> {
             Ok(())
         }
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err((owner_why(dir), true)),
-        Err(e) if e.raw_os_error() == Some(30) => Err(("the disk is read-only.".into(), false)),
+        Err(e) if e.raw_os_error() == Some(30) => Err((t!("the disk is read-only.").into(), false)),
         Err(e) => Err((e.to_string(), false)),
     }
 }
@@ -569,12 +569,12 @@ fn owner_why(dir: &Path) -> String {
     {
         use std::os::unix::fs::MetadataExt;
         if let Ok(m) = std::fs::metadata(dir) {
-            let who = if m.uid() == 0 { "root".to_string() } else { format!("user {}", m.uid()) };
-            return format!("the folder belongs to {who}.");
+            let who = if m.uid() == 0 { "root".to_string() } else { t!("user {uid}", uid = m.uid()) };
+            return t!("the folder belongs to {owner}.", owner = who);
         }
     }
     let _ = dir;
-    "the folder does not allow it.".into()
+    t!("the folder does not allow it.").into()
 }
 
 /// Make `dir` writable for the account `uid` (or the one that asked for
@@ -592,7 +592,7 @@ pub fn make_writable(dir: &Path, uid: Option<u32>) -> Result<(), String> {
         };
         let out = sentient_installer_core::host::host_command("chown").arg(uid.to_string()).arg(dir).output().map_err(|e| e.to_string())?;
         if !out.status.success() {
-            return Err(format!("{} could not be given to user {uid}: {}", dir.display(), String::from_utf8_lossy(&out.stderr).trim()));
+            return Err(t!("{folder} could not be given to user {uid}: {error}", folder = dir.display(), uid = uid, error = String::from_utf8_lossy(&out.stderr).trim()));
         }
         let _ = sentient_installer_core::host::host_command("chmod").arg("u+rwx").arg(dir).status();
         Ok(())
@@ -644,7 +644,7 @@ pub struct DirList {
 }
 
 pub fn dir_list(path: &Path) -> Result<DirList, String> {
-    let rd = std::fs::read_dir(path).map_err(|e| format!("{} cannot be opened: {e}", path.display()))?;
+    let rd = std::fs::read_dir(path).map_err(|e| t!("{folder} cannot be opened: {error}", folder = path.display(), error = e))?;
     let disks = disks();
     let free = free_space_on(&disks, path).unwrap_or(0);
     let mut dirs: Vec<(String, u64)> = rd
@@ -697,7 +697,7 @@ fn home_dir() -> Option<PathBuf> {
 pub fn delete(path: &Path) -> Result<(), String> {
     let (base, files) = sentient_backup_core::parts::resolve(path).map_err(|e| e.to_string())?;
     for f in files {
-        std::fs::remove_file(&f).map_err(|e| format!("delete {}: {e}", f.display()))?;
+        std::fs::remove_file(&f).map_err(|e| t!("delete {file}: {error}", file = f.display(), error = e))?;
     }
     let _ = std::fs::remove_file(sentient_backup_core::parts::sidecar_path(&base));
     Ok(())
@@ -706,11 +706,11 @@ pub fn delete(path: &Path) -> Result<(), String> {
 /// Bring a backup from elsewhere into the folder (its parts and `.sha256` too).
 pub fn add(path: &Path, folder: &Path) -> Result<PathBuf, String> {
     let (base, files) = sentient_backup_core::parts::resolve(path).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(folder).map_err(|e| format!("create {}: {e}", folder.display()))?;
+    std::fs::create_dir_all(folder).map_err(|e| t!("create {path}: {error}", path = folder.display(), error = e))?;
     for f in files.iter().chain(std::iter::once(&sentient_backup_core::parts::sidecar_path(&base))) {
         if f.is_file() {
             let to = folder.join(f.file_name().unwrap_or_default());
-            std::fs::copy(f, &to).map_err(|e| format!("copy {}: {e}", f.display()))?;
+            std::fs::copy(f, &to).map_err(|e| t!("copy {file}: {error}", file = f.display(), error = e))?;
         }
     }
     Ok(folder.join(base.file_name().unwrap_or_default()))
@@ -759,7 +759,7 @@ pub fn run(record: &InstallationRecord, prefs: &BackupPrefs, passphrase: Option<
 /// backup, `sentient-before-restore-<stamp>`).
 pub fn run_as(record: &InstallationRecord, prefs: &BackupPrefs, passphrase: Option<String>, automatic: bool, name: Option<&str>, sink: ProgressFn) -> Result<Made, String> {
     let setup = Setup::current(record)?;
-    std::fs::create_dir_all(&prefs.folder).map_err(|e| format!("create {}: {e}", prefs.folder.display()))?;
+    std::fs::create_dir_all(&prefs.folder).map_err(|e| t!("create {path}: {error}", path = prefs.folder.display(), error = e))?;
     let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M");
     let output = match name {
         Some(n) => prefs.folder.join(format!("{n}.sentient-backup")),
@@ -815,7 +815,7 @@ pub fn run_as(record: &InstallationRecord, prefs: &BackupPrefs, passphrase: Opti
     let report = check(&summary.output, passphrase.as_deref())?;
     let rec = check_of(&summary.output).unwrap_or(CheckRecord { at: String::new(), ok: report.ok(), summary: String::new(), parts: Vec::new() });
     if !report.ok() {
-        return Err(format!("The backup was written but does not read back correctly: {}", rec.summary));
+        return Err(t!("The backup was written but does not read back correctly: {reason}", reason = rec.summary));
     }
 
     let mut copied_to = None;
@@ -833,7 +833,7 @@ pub fn run_as(record: &InstallationRecord, prefs: &BackupPrefs, passphrase: Opti
             let _ = delete(&old.path);
         }
     }
-    sink(Progress::Done { message: format!("Backup finished and checked: {}", summary.output.display()) });
+    sink(Progress::Done { message: t!("Backup finished and checked: {file}", file = summary.output.display()) });
     Ok(Made {
         path: summary.output,
         bytes: summary.archive_bytes,
@@ -866,7 +866,7 @@ pub fn apply_schedule(prefs: &BackupPrefs) -> Result<(), String> {
                 .output()
                 .map_err(|e| e.to_string())?;
             if !out.status.success() {
-                return Err(format!("The daily backup could not be scheduled: {}", String::from_utf8_lossy(&out.stderr).trim()));
+                return Err(t!("The daily backup could not be scheduled: {error}", error = String::from_utf8_lossy(&out.stderr).trim()));
             }
         }
         return Ok(());
@@ -883,18 +883,18 @@ pub fn apply_schedule(prefs: &BackupPrefs) -> Result<(), String> {
                 // Each step checked, then the timer read back: a schedule shown
                 // while no timer runs is worse than an error (A8).
                 let run = |args: &[&str]| -> Result<(), String> {
-                    let o = sentient_installer_core::host::host_command("systemctl").args(args).output().map_err(|e| format!("systemctl: {e}"))?;
+                    let o = sentient_installer_core::host::host_command("systemctl").args(args).output().map_err(|e| t!("systemctl: {error}", error = e))?;
                     if o.status.success() {
                         Ok(())
                     } else {
-                        Err(format!("systemctl {} failed: {}", args.join(" "), String::from_utf8_lossy(&o.stderr).trim()))
+                        Err(t!("systemctl {command} failed: {error}", command = args.join(" "), error = String::from_utf8_lossy(&o.stderr).trim()))
                     }
                 };
                 run(&["daemon-reload"])?;
                 run(&["enable", "--now", "sentient-backup.timer"])?;
                 let active = sentient_installer_core::host::host_command("systemctl").args(["is-active", "sentient-backup.timer"]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim() == "active").unwrap_or(false);
                 if !active {
-                    return Err("The daily backup timer was set up but is not running (systemctl is-active sentient-backup.timer).".into());
+                    return Err(t!("The daily backup timer was set up but is not running (systemctl is-active sentient-backup.timer).").into());
                 }
             }
             None => {
@@ -913,7 +913,7 @@ pub fn next_run(prefs: &BackupPrefs) -> Option<String> {
     let (h, m) = prefs.time()?;
     let now = chrono::Local::now();
     let today = now.date_naive().and_hms_opt(h, m, 0)?;
-    Some(if today > now.naive_local() { format!("today {h:02}:{m:02}") } else { format!("tomorrow {h:02}:{m:02}") })
+    Some(if today > now.naive_local() { t!("today {time}", time = format!("{h:02}:{m:02}")) } else { t!("tomorrow {time}", time = format!("{h:02}:{m:02}")) })
 }
 
 /// About how big a backup with `prefs` gets and how long it takes:

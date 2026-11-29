@@ -84,9 +84,6 @@ impl Services {
     }
 }
 
-/// What the Services card says when SENTIENT is stopped.
-const SERVICES_STOPPED: &str = "SENTIENT is stopped. Its services are read when it runs.";
-
 #[derive(Clone)]
 pub enum Source {
     Local(Option<InstallationRecord>),
@@ -173,12 +170,22 @@ enum Range {
 impl Range {
     const ALL: [Range; 4] = [Range::Live, Range::Hour, Range::Day, Range::Week];
 
-    fn label(self) -> &'static str {
+    /// Its element id's name: the English label, whatever the language.
+    fn id(self) -> &'static str {
         match self {
             Range::Live => "Live",
             Range::Hour => "1 hour",
             Range::Day => "24 hours",
             Range::Week => "7 days",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Range::Live => t!("Live"),
+            Range::Hour => t!("1 hour"),
+            Range::Day => t!("24 hours"),
+            Range::Week => t!("7 days"),
         }
     }
 
@@ -491,7 +498,7 @@ impl StatsPage {
     fn server_name(&self) -> String {
         match &self.src {
             Source::Remote(i) => i.name.clone(),
-            Source::Local(_) => "this computer".into(),
+            Source::Local(_) => t!("this computer").into(),
         }
     }
 
@@ -619,7 +626,7 @@ impl StatsPage {
             cx.background_executor().timer(Duration::from_secs(20)).await;
             this.update(cx, |p, cx| {
                 if p.live.is_empty() && p.live_err.is_none() {
-                    p.live_err = Some("The server did not answer within 20 seconds.".into());
+                    p.live_err = Some(t!("The server did not answer within 20 seconds.").into());
                     cx.notify();
                 }
             })
@@ -807,7 +814,7 @@ impl StatsPage {
         let me = cx.entity().downgrade();
         let me2 = me.clone();
         self.job.update(cx, |job, cx| {
-            job.set_label(format!("Updating the server agent on {}", inst.name));
+            job.set_label(t!("Updating the server agent on {server}", server = inst.name));
             job.set_retry(Rc::new(move |cx: &mut App| {
                 me.update(cx, |p, cx| p.update_agent(cx)).ok();
             }));
@@ -913,14 +920,14 @@ fn charts(points: &[Sample]) -> Vec<Chart> {
     // Rates keep a floor of 1 MB/s, so a quiet line is not stretched.
     let io_max = nice(peak(&io).max(1.));
     vec![
-        Chart { title: "Processor", values: col(&|s| s.cpu), max: 100., fmt: |v| format!("{v:.0} %"), axis: |v| format!("{v:.0}"), high: last.is_some_and(|s| s.cpu_high()) },
-        Chart { title: "Memory", values: col(&|s| gb(s.mem_used)), max: nice_memory(mem_total), fmt: |v| format!("{v:.1} GB"), axis: |v| format!("{v}"), high: last.is_some_and(|s| s.mem_high()) },
-        Chart { title: "Processor load", max: nice(peak(&load).max(cores)), values: load, fmt: |v| format!("{v:.2}"), axis: |v| if v.fract() == 0. { format!("{v:.0}") } else { format!("{v:.1}") }, high: last.is_some_and(|s| s.load.unwrap_or(0.) > s.cores as f32) },
-        Chart { title: "Network received", max: nice(peak(&rx).max(1.)), values: rx, fmt: |v| format!("{v:.1} MB/s"), axis: |v| if v == 0. || (v >= 1. && v.fract() == 0.) { format!("{v:.0}") } else { format!("{v:.1}") }, high: false },
-        Chart { title: "Network sent", max: nice(peak(&tx).max(1.)), values: tx, fmt: |v| format!("{v:.1} MB/s"), axis: |v| if v == 0. || (v >= 1. && v.fract() == 0.) { format!("{v:.0}") } else { format!("{v:.1}") }, high: false },
+        Chart { title: t!("Processor"), values: col(&|s| s.cpu), max: 100., fmt: |v| format!("{v:.0} %"), axis: |v| format!("{v:.0}"), high: last.is_some_and(|s| s.cpu_high()) },
+        Chart { title: t!("Memory"), values: col(&|s| gb(s.mem_used)), max: nice_memory(mem_total), fmt: |v| format!("{v:.1} GB"), axis: |v| format!("{v}"), high: last.is_some_and(|s| s.mem_high()) },
+        Chart { title: t!("Processor load"), max: nice(peak(&load).max(cores)), values: load, fmt: |v| format!("{v:.2}"), axis: |v| if v.fract() == 0. { format!("{v:.0}") } else { format!("{v:.1}") }, high: last.is_some_and(|s| s.load.unwrap_or(0.) > s.cores as f32) },
+        Chart { title: t!("Network received"), max: nice(peak(&rx).max(1.)), values: rx, fmt: |v| format!("{v:.1} MB/s"), axis: |v| if v == 0. || (v >= 1. && v.fract() == 0.) { format!("{v:.0}") } else { format!("{v:.1}") }, high: false },
+        Chart { title: t!("Network sent"), max: nice(peak(&tx).max(1.)), values: tx, fmt: |v| format!("{v:.1} MB/s"), axis: |v| if v == 0. || (v >= 1. && v.fract() == 0.) { format!("{v:.0}") } else { format!("{v:.1}") }, high: false },
         // Disk activity is high when it runs near its own peak for the
         // range and that peak is real work (over 50 MB/s).
-        Chart { title: "Disk activity", high: io.last().is_some_and(|v| *v >= 50. && *v >= io_max * 0.8), max: io_max, values: io, fmt: |v| format!("{v:.0} MB/s"), axis: |v| format!("{v:.0}") },
+        Chart { title: t!("Disk activity"), high: io.last().is_some_and(|v| *v >= 50. && *v >= io_max * 0.8), max: io_max, values: io, fmt: |v| format!("{v:.0} MB/s"), axis: |v| format!("{v:.0}") },
     ]
 }
 
@@ -992,7 +999,7 @@ impl StatsPage {
         let tip = hover.map(|k| {
             let at = if self.range == Range::Live {
                 let ago = times.last().copied().unwrap_or(0) - times.get(k).copied().unwrap_or(0);
-                if ago <= 0 { "now".to_string() } else { format!("{ago} s ago") }
+                if ago <= 0 { t!("now").to_string() } else { t!("{seconds} s ago", seconds = ago) }
             } else {
                 time_label(times.get(k).copied().unwrap_or(0), self.range)
             };
@@ -1026,9 +1033,9 @@ impl StatsPage {
                     .items_center()
                     .min_w_0()
                     .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::MEDIUM).child(c.title))
-                    .when(c.high, |r| r.child(ui::pill(&theme, ui::Tone::Warn, "High").text_size(px(11.5)).flex_shrink_0()))
+                    .when(c.high, |r| r.child(ui::pill(&theme, ui::Tone::Warn, t!("High")).text_size(px(11.5)).flex_shrink_0()))
                     .child(div().flex_1())
-                    .child(div().flex_shrink_0().text_size(px(12.)).text_color(theme.muted_foreground).font_features(ui::tabular()).whitespace_nowrap().child(format!("now {now}"))),
+                    .child(div().flex_shrink_0().text_size(px(12.)).text_color(theme.muted_foreground).font_features(ui::tabular()).whitespace_nowrap().child(t!("now {value}", value = now))),
             )
             .child(
                 h_flex()
@@ -1051,9 +1058,9 @@ impl StatsPage {
                             .when(empty, |d| {
                                 d.child(
                                     div().absolute().inset_0().px_2().flex().items_center().justify_center().child(div().w_full().text_center().text_size(px(12.5)).text_color(theme.muted_foreground).child(if self.range == Range::Live {
-                                        "Reading…"
+                                        t!("Reading…")
                                     } else {
-                                        "No history yet. It fills up, one reading a minute."
+                                        t!("No history yet. It fills up, one reading a minute.")
                                     })),
                                 )
                             })
@@ -1167,7 +1174,7 @@ impl Render for StatsPage {
 
         let mut seg = ui::seg_track(&theme);
         for r in Range::ALL {
-            seg = seg.child(ui::seg_item(&theme, SharedString::from(format!("range-{}", r.label())), r.label(), self.range == r).on_click(cx.listener(move |p, _, _, cx| p.pick(r, cx))));
+            seg = seg.child(ui::seg_item(&theme, SharedString::from(format!("range-{}", r.id())), r.label(), self.range == r).on_click(cx.listener(move |p, _, _, cx| p.pick(r, cx))));
         }
         let me = cx.entity().downgrade();
         let refresh = crate::ui::refresh_button("stats-refresh", self.refreshing, window, move |_, cx| {
@@ -1180,7 +1187,7 @@ impl Render for StatsPage {
             .flex_wrap()
             .gap_3()
             .items_center()
-            .child(div().text_size(px(22.)).font_weight(FontWeight::MEDIUM).child("Statistics"))
+            .child(div().text_size(px(22.)).font_weight(FontWeight::MEDIUM).child(t!("Statistics")))
             .child(div().flex_1())
             // The stale note wraps on its own: the range and Refresh never move.
             .children(stale.map(|n| div().max_w_full().child(n)))
@@ -1193,7 +1200,7 @@ impl Render for StatsPage {
         // "Back to Statistics".
         if self.server_shown && !matches!(self.server_job.read(cx).state(), crate::jobs::JobState::Idle) {
             let me = cx.entity().downgrade();
-            let back = crate::manager::jobview::back_button("srv-job-back", "Statistics", move |_, cx| {
+            let back = crate::manager::jobview::back_button("srv-job-back", t!("Statistics"), move |_, cx| {
                 me.update(cx, |p, cx| {
                     p.server_shown = false;
                     p.server_job.update(cx, |j, cx| j.reset(cx));
@@ -1203,7 +1210,7 @@ impl Render for StatsPage {
             });
             let job = self.server_job.read(cx);
             let retry = match job.state() {
-                crate::jobs::JobState::Failed(_) => job.retry().map(|r| crate::ui::button("srv-job-retry").primary().label("Try again").on_click(move |_, _, cx| r(cx)).into_any_element()),
+                crate::jobs::JobState::Failed(_) => job.retry().map(|r| crate::ui::button("srv-job-retry").primary().label(t!("Try again")).on_click(move |_, _, cx| r(cx)).into_any_element()),
                 _ => None,
             };
             let label = self.server_job_label.clone();
@@ -1230,8 +1237,8 @@ impl Render for StatsPage {
                 col = col.child(ui::notice_with(
                     &theme,
                     ui::Tone::Neutral,
-                    format!("{} is off.\nIt was shut down from here. Platform Manager cannot switch it on again: someone has to, or use the cloud provider's console.", i.name),
-                    Some(crate::ui::button("stats-off-check").outline().label("Check again").on_click(cx.listener(|p, _, _, cx| p.read_again(cx))).into_any_element()),
+                    t!("{server} is off.\nIt was shut down from here. Platform Manager cannot switch it on again: someone has to, or use the cloud provider's console.", server = i.name),
+                    Some(crate::ui::button("stats-off-check").outline().label(t!("Check again")).on_click(cx.listener(|p, _, _, cx| p.read_again(cx))).into_any_element()),
                 ));
                 return page(col);
             }
@@ -1245,15 +1252,15 @@ impl Render for StatsPage {
                     ui::notice_with(
                         &theme,
                         ui::Tone::Warn,
-                        "The agent on this server is out of date.\nUpdate it to read the server's statistics. Nothing else on the server changes.",
-                        Some(crate::ui::button("stats-agent-update").primary().label("Update agent").disabled(busy).on_click(cx.listener(|p, _, _, cx| p.update_agent(cx))).into_any_element()),
+                        t!("The agent on this server is out of date.\nUpdate it to read the server's statistics. Nothing else on the server changes."),
+                        Some(crate::ui::button("stats-agent-update").primary().label(t!("Update agent")).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.update_agent(cx))).into_any_element()),
                     )
                 } else {
                     ui::notice_with(
                         &theme,
                         ui::Tone::Bad,
-                        format!("The statistics could not be read.\n{e}"),
-                        Some(crate::ui::button("stats-retry").outline().label("Retry").on_click(cx.listener(|p, _, _, cx| {
+                        t!("The statistics could not be read.\n{error}", error = e),
+                        Some(crate::ui::button("stats-retry").outline().label(t!("Retry")).on_click(cx.listener(|p, _, _, cx| {
                             p.live_err = None;
                             p.start(cx);
                             cx.notify();
@@ -1265,7 +1272,7 @@ impl Render for StatsPage {
         }
         if let Some(Err(e)) = &self.hist {
             if self.range != Range::Live {
-                col = col.child(ui::notice(&theme, ui::Tone::Warn, format!("The history could not be read.\n{e}")));
+                col = col.child(ui::notice(&theme, ui::Tone::Warn, t!("The history could not be read.\n{error}", error = e)));
             }
         }
 
@@ -1274,33 +1281,33 @@ impl Render for StatsPage {
             Some(s) => {
                 let used = s.disk_total.saturating_sub(s.disk_free);
                 let up = (s.t - s.boot).max(0);
-                let (n, unit) = if up >= 86_400 { (up / 86_400, if up / 86_400 == 1 { "day" } else { "days" }) } else { (up / 3600, if up / 3600 == 1 { "hour" } else { "hours" }) };
+                let (n, unit) = if up >= 86_400 { (up / 86_400, if up / 86_400 == 1 { t!("day") } else { t!("days") }) } else { (up / 3600, if up / 3600 == 1 { t!("hour") } else { t!("hours") }) };
                 let started = chrono::DateTime::from_timestamp(s.boot, 0).map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
                 let figs = [
-                    figure(&theme, "Processor", format!("{:.0}", s.cpu), "%".into(), Some((s.cpu / 100., s.cpu_high())), match s.load {
-                        Some(l) => format!("{} cores · load {l:.2}", s.cores),
-                        None => format!("{} cores", s.cores),
+                    figure(&theme, t!("Processor"), format!("{:.0}", s.cpu), "%".into(), Some((s.cpu / 100., s.cpu_high())), match s.load {
+                        Some(l) => t!("{cores} cores · load {load}", cores = s.cores, load = format!("{l:.2}")),
+                        None => t!("{cores} cores", cores = s.cores),
                     }),
                     figure(
                         &theme,
-                        "Memory",
+                        t!("Memory"),
                         format!("{:.1}", gb(s.mem_used)),
-                        format!("of {:.0} GB", gb(s.mem_total)),
+                        t!("of {size} GB", size = format!("{:.0}", gb(s.mem_total))),
                         Some((if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0. }, s.mem_high())),
-                        if s.swap_total > 0 { format!("Swap {:.1} of {:.0} GB", gb(s.swap_used), gb(s.swap_total)) } else { "No swap".into() },
+                        if s.swap_total > 0 { t!("Swap {used} of {total} GB", used = format!("{:.1}", gb(s.swap_used)), total = format!("{:.0}", gb(s.swap_total))) } else { t!("No swap").into() },
                     ),
                     {
                         let free = bytes_label(s.disk_free);
-                        let (num, unit) = free.split_once(' ').map(|(a, b)| (a.to_string(), format!("{b} free"))).unwrap_or((free.clone(), "free".into()));
-                        figure(&theme, "Disk", num, unit, Some((if s.disk_total > 0 { used as f32 / s.disk_total as f32 } else { 0. }, s.disk_low())), format!("{} of {} used", bytes_label(used), bytes_label(s.disk_total)))
+                        let (num, unit) = free.split_once(' ').map(|(a, b)| (a.to_string(), t!("{unit} free", unit = b))).unwrap_or((free.clone(), t!("free").into()));
+                        figure(&theme, t!("Disk"), num, unit, Some((if s.disk_total > 0 { used as f32 / s.disk_total as f32 } else { 0. }, s.disk_low())), t!("{used} of {total} used", used = bytes_label(used), total = bytes_label(s.disk_total)))
                     },
-                    figure(&theme, "Running for", n.to_string(), unit.into(), None, format!("Started {started}")),
+                    figure(&theme, t!("Running for"), n.to_string(), unit.into(), None, t!("Started {time}", time = started)),
                 ];
                 self.timing("figures drawn");
                 col = col.child(grid(fig_cols, figs.into_iter().map(|f| f.flex_1().into_any_element()).collect()));
             }
             None => {
-                let figs = ["Processor", "Memory", "Disk", "Running for"].into_iter().enumerate().map(|(i, n)| skeleton_figure(&theme, i, n)).collect();
+                let figs = [t!("Processor"), t!("Memory"), t!("Disk"), t!("Running for")].into_iter().enumerate().map(|(i, n)| skeleton_figure(&theme, i, n)).collect();
                 col = col.child(grid(fig_cols, figs));
             }
         }
@@ -1311,7 +1318,7 @@ impl Render for StatsPage {
             _ => self.hist.is_none(),
         };
         let charts: Vec<AnyElement> = if loading {
-            ["Processor", "Memory", "Processor load", "Network received", "Network sent", "Disk activity"].into_iter().enumerate().map(|(i, t)| skeleton_chart(&theme, i, t)).collect()
+            [t!("Processor"), t!("Memory"), t!("Processor load"), t!("Network received"), t!("Network sent"), t!("Disk activity")].into_iter().enumerate().map(|(i, t)| skeleton_chart(&theme, i, t)).collect()
         } else {
             let points = self.points().to_vec();
             let times: Vec<i64> = points.iter().map(|s| s.t).collect();
@@ -1322,14 +1329,14 @@ impl Render for StatsPage {
         // Services and Database: each its own source, a placeholder while
         // it is read, left out when there is nothing in it.
         let services = match &self.services {
-            None => Some(ui::skeleton_card(&theme, "stats-svc", Some("Services"), &["", "", ""])),
+            None => Some(ui::skeleton_card(&theme, "stats-svc", Some(t!("Services")), &["", "", ""])),
             Some(Ok(Services::List(list))) if !list.is_empty() => Some(services_panel(&theme, list, self.live.last())),
             // Stopped: a plain line in the card (nothing failed).
             Some(Ok(Services::Stopped)) => Some(
                 ui::panel(&theme)
                     .min_w_0()
-                    .child(div().font_weight(FontWeight::MEDIUM).child("Services"))
-                    .child(div().text_sm().text_color(theme.muted_foreground).child(SERVICES_STOPPED)),
+                    .child(div().font_weight(FontWeight::MEDIUM).child(t!("Services")))
+                    .child(div().text_sm().text_color(theme.muted_foreground).child(t!("SENTIENT is stopped. Its services are read when it runs."))),
             ),
             Some(_) => None,
         };
@@ -1395,8 +1402,8 @@ fn services_panel(theme: &gpui_kit::component::Theme, list: &[crate::stats::Serv
     let mut p = ui::panel(theme)
         .gap_0()
         .min_w_0()
-        .child(div().pb(px(7.)).font_weight(FontWeight::MEDIUM).child("Services"))
-        .child(h_flex().gap_3().pb(px(5.)).child(head("Service", None, false)).child(head("Processor", Some(PROC_W), false)).child(head("Memory", Some(MEM_W), false)).child(head("Restarts", Some(RESTART_W), true)));
+        .child(div().pb(px(7.)).font_weight(FontWeight::MEDIUM).child(t!("Services")))
+        .child(h_flex().gap_3().pb(px(5.)).child(head(t!("Service"), None, false)).child(head(t!("Processor"), Some(PROC_W), false)).child(head(t!("Memory"), Some(MEM_W), false)).child(head(t!("Restarts"), Some(RESTART_W), true)));
     let mut list = list.to_vec();
     list.sort_by_key(|v| match ui::service_label(&v.name) {
         Some("SENTIENT") => 0,
@@ -1421,7 +1428,7 @@ fn services_panel(theme: &gpui_kit::component::Theme, list: &[crate::stats::Serv
     }
     let n = list.len();
     match s {
-        Some(s) => p.child(row(div().child("Everything else on the server"), (s.cpu - cpu_sum).max(0.), s.mem_used.saturating_sub(mem_sum), None, n)),
+        Some(s) => p.child(row(div().child(t!("Everything else on the server")), (s.cpu - cpu_sum).max(0.), s.mem_used.saturating_sub(mem_sum), None, n)),
         None => p,
     }
 }

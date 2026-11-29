@@ -110,13 +110,13 @@ mod imp {
     /// Copy the running program to `manager_exe()`. Skipped when it already
     /// runs from there (repair from an installed copy).
     pub fn install_manager() -> Result<PathBuf, String> {
-        let me = std::env::current_exe().map_err(|e| format!("locate this program: {e}"))?;
+        let me = std::env::current_exe().map_err(|e| t!("locate this program: {error}", error = e))?;
         let target = manager_exe();
         if me == target {
             return Ok(target);
         }
         std::fs::create_dir_all(manager_dir())
-            .map_err(|e| format!("create {}: {e}", manager_dir().display()))?;
+            .map_err(|e| t!("create {path}: {error}", path = manager_dir().display(), error = e))?;
         // The Store build's helper folder is in ProgramData, where every
         // user may add files: only SYSTEM and the Administrators may change
         // it before a program that services run is put there.
@@ -138,12 +138,11 @@ mod imp {
             let _ = quiet("sc.exe").args(["start", guard]).output();
         }
         copied.map_err(|e| {
-            let hint = if crate::elevate::is_admin() {
-                ""
+            if crate::elevate::is_admin() {
+                t!("copy to {path}: {error}.", path = target.display(), error = e)
             } else {
-                " This needs administrator rights: open the setup with Run as administrator."
-            };
-            format!("copy to {}: {e}.{hint}", target.display())
+                t!("copy to {path}: {error}. This needs administrator rights: open the setup with Run as administrator.", path = target.display(), error = e)
+            }
         })?;
         if crate::store::is_store() {
             crate::store::after_helper_installed(&target);
@@ -189,7 +188,7 @@ mod imp {
                 }
             }
         }
-        Err(last.unwrap_or_else(|| std::io::Error::other("copy failed")))
+        Err(last.unwrap_or_else(|| std::io::Error::other(t!("copy failed"))))
     }
 
     /// A `.lnk` to `target` named `name` in `folder`.
@@ -215,14 +214,14 @@ mod imp {
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
-        if ok { Ok(()) } else { Err(format!("Could not create the {name} shortcut")) }
+        if ok { Ok(()) } else { Err(t!("Could not create the {name} shortcut", name = name)) }
     }
 
     /// An internet shortcut (`.url`) that opens SENTIENT in the default browser.
     fn web_shortcut(folder: &str, name: &str, url: &str) -> Result<(), String> {
         let path = format!(r"{folder}\{name}.url");
         std::fs::write(&path, format!("[InternetShortcut]\r\nURL={url}\r\n"))
-            .map_err(|e| format!("write {path}: {e}"))
+            .map_err(|e| t!("write {path}: {error}", path = path, error = e))
     }
 
     /// The Start menu entry under its searchable name, replacing the one an
@@ -465,9 +464,9 @@ mod imp {
 
     pub fn write_record(path: &Path, json: &str) -> Result<(), String> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+            std::fs::create_dir_all(dir).map_err(|e| t!("create {path}: {error}", path = dir.display(), error = e))?;
         }
-        std::fs::write(path, json).map_err(|e| format!("write {}: {e}", path.display()))
+        std::fs::write(path, json).map_err(|e| t!("write {path}: {error}", path = path.display(), error = e))
     }
 
     pub fn remove_record(path: &Path) {
@@ -510,7 +509,7 @@ mod imp {
 
     /// Install this program, its command and its icon as root.
     pub fn install_manager() -> Result<PathBuf, String> {
-        let me = std::env::current_exe().map_err(|e| format!("locate this program: {e}"))?;
+        let me = std::env::current_exe().map_err(|e| t!("locate this program: {error}", error = e))?;
         let target = manager_exe();
         if me == target {
             return Ok(target);
@@ -518,13 +517,13 @@ mod imp {
         // A Flatpak is installed and updated by Flatpak, and its program
         // cannot run outside its sandbox.
         if sentient_installer_core::host::in_flatpak() {
-            return Err("This Platform Manager runs as a Flatpak: Flatpak installs and updates it (flatpak update).".into());
+            return Err(t!("This Platform Manager runs as a Flatpak: Flatpak installs and updates it (flatpak update).").into());
         }
         // Started from an AppImage, this program lives in the AppImage's
         // FUSE mount, which root cannot read: copy it out first.
         let staged = std::env::var_os("APPIMAGE").is_some().then(|| std::env::temp_dir().join(format!("sentient-platform-manager-{}", std::process::id())));
         if let Some(copy) = &staged {
-            std::fs::copy(&me, copy).map_err(|e| format!("copy this program out of the AppImage: {e}"))?;
+            std::fs::copy(&me, copy).map_err(|e| t!("copy this program out of the AppImage: {error}", error = e))?;
         }
         let me = staged.clone().unwrap_or(me);
         let icons = std::env::temp_dir().join("sentient-platform-manager-icons");
@@ -533,7 +532,7 @@ mod imp {
         for (size, bytes) in ICONS {
             let ext = if size == "scalable" { "svg" } else { "png" };
             let file = icons.join(format!("{size}.{ext}"));
-            std::fs::write(&file, bytes).map_err(|e| format!("write icon: {e}"))?;
+            std::fs::write(&file, bytes).map_err(|e| t!("write icon: {error}", error = e))?;
             install_icons.push_str(&format!("install -Dm644 {} {HICOLOR}/{size}/apps/sentient-platform-manager.{ext}\n", q(&file.display().to_string())));
         }
         let script = format!(
@@ -659,7 +658,7 @@ mod imp {
             match self {
                 PackageOwner::Pacman(_) => "pacman",
                 PackageOwner::Dpkg(_) => "apt",
-                PackageOwner::Rpm(_) => "dnf (or zypper)",
+                PackageOwner::Rpm(_) => t!("dnf (or zypper)"),
                 PackageOwner::Flatpak(_) => "flatpak",
             }
         }
@@ -830,7 +829,7 @@ mod imp {
             return Ok(());
         }
         let tmp = std::env::temp_dir().join("sentient-installation.json");
-        std::fs::write(&tmp, json).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+        std::fs::write(&tmp, json).map_err(|e| t!("write {path}: {error}", path = tmp.display(), error = e))?;
         let result = run(
             &noop(),
             &format!("install -Dm644 {} {}", q(&tmp.display().to_string()), q(&path.display().to_string())),
