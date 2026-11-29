@@ -29,19 +29,15 @@ pub struct Appearance {
     /// desktop can (`see_through_supported`).
     #[serde(default = "yes")]
     pub see_through: bool,
-    /// The Platform Manager's language (a code from LANGUAGES).
-    #[serde(default = "english")]
+    /// The Platform Manager's language: a code from crate::i18n::LANGUAGES,
+    /// or crate::i18n::SYSTEM (the desktop's, the default).
+    #[serde(default = "system_language")]
     pub language: String,
 }
 
-fn english() -> String {
-    "en_US".into()
+fn system_language() -> String {
+    crate::i18n::SYSTEM.into()
 }
-
-/// The languages the Platform Manager can show: code and the language's
-/// own name. Only English is translated so far; SENTIENT's set (ui-ngx
-/// locales) is added here as data when its translations come.
-pub const LANGUAGES: &[(&str, &str)] = &[("en_US", "English")];
 
 fn yes() -> bool {
     true
@@ -49,7 +45,7 @@ fn yes() -> bool {
 
 impl Default for Appearance {
     fn default() -> Self {
-        Self { folded: false, see_through: true, language: english() }
+        Self { folded: false, see_through: true, language: system_language() }
     }
 }
 

@@ -372,24 +372,30 @@ impl Render for AboutPage {
         let prefs = ui::panel(&theme)
             .gap_0()
             .py_1()
-            .child(pref_row(&theme, "Language", None, {
-                // One list of languages (shell::LANGUAGES), each by its own name.
+            .child(pref_row(&theme, t!("Language"), None, {
+                // "Follow system", then every language with translations in
+                // this build (crate::i18n), each by its own name.
                 let current = crate::manager::shell::Appearance::get().language;
-                let name = crate::manager::shell::LANGUAGES.iter().find(|(c, _)| *c == current).map(|(_, n)| *n).unwrap_or("English");
+                let follow = t!("Follow system");
+                let name: SharedString = if current == crate::i18n::SYSTEM {
+                    follow.into()
+                } else {
+                    crate::i18n::LANGUAGES.iter().find(|(c, _)| *c == current).map(|(_, n)| *n).unwrap_or("English").into()
+                };
                 { use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem}; crate::ui::button("about-language")
                     .outline()
                     .label(name)
                     .icon(IconName::ChevronDown)
                     .dropdown_menu(move |menu, _, _| {
-                        let mut menu = menu;
-                        for (code, native) in crate::manager::shell::LANGUAGES {
-                            let code = code.to_string();
-                            menu = menu.item(PopupMenuItem::new(*native).checked(code == current).on_click(move |_, window, cx| {
-                                let code = code.clone();
-                                crate::manager::shell::Appearance::set(|a| a.language = code);
-                                window.refresh();
-                                let _ = cx;
-                            }));
+                        let choose = |code: &'static str| move |_: &gpui_kit::ClickEvent, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
+                            crate::manager::shell::Appearance::set(|a| a.language = code.to_string());
+                            crate::i18n::set(code);
+                            cx.refresh_windows();
+                            window.refresh();
+                        };
+                        let mut menu = menu.scrollable(true).max_h(gpui_kit::px(420.)).item(PopupMenuItem::new(follow).checked(current == crate::i18n::SYSTEM).on_click(choose(crate::i18n::SYSTEM))).separator();
+                        for (code, native) in crate::i18n::available() {
+                            menu = menu.item(PopupMenuItem::new(native).checked(code == current).on_click(choose(code)));
                         }
                         menu
                     }) }
