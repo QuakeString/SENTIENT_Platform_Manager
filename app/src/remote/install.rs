@@ -96,7 +96,7 @@ impl ServerFacts {
     }
 
     fn os(&self) -> &str {
-        if self.os_name.is_empty() { "this server" } else { &self.os_name }
+        if self.os_name.is_empty() { t!("this server") } else { &self.os_name }
     }
 
     /// Whether a native SENTIENT `version` (needing glibc `min`) runs on
@@ -115,16 +115,25 @@ impl ServerFacts {
 /// the (i)'s text (a title line, a blank line, why and what to do).
 pub fn engine_offer(f: &ServerFacts, engine: Engine, server: &str) -> Result<(), String> {
     match engine {
-        Engine::Docker if !f.docker => Err(format!(
-            "Docker is not on this server\n\n“docker” was not found on {server}. Install Docker Engine on the server and press Check again, or install in the system."
+        Engine::Docker if !f.docker => Err(t!(
+            "Docker is not on this server\n\n“docker” was not found on {server}. Install Docker Engine on the server and press Check again, or install in the system.",
+            server = server
         )),
-        Engine::Docker if !f.compose => Err(format!(
-            "Docker Compose is missing\n\nDocker is on {server}, but not its Compose plugin. Install docker-compose-plugin there and press Check again, or install in the system."
+        Engine::Docker if !f.compose => Err(t!(
+            "Docker Compose is missing\n\nDocker is on {server}, but not its Compose plugin. Install docker-compose-plugin there and press Check again, or install in the system.",
+            server = server
         )),
-        Engine::Native if !f.systemd => Err(format!(
-            "systemd does not run this server\n\nIn the system installs SENTIENT and its databases as systemd services, and systemd is not running on {server}.{}",
-            if f.docker { " Docker is there: choose Docker." } else { "" }
-        )),
+        Engine::Native if !f.systemd => Err(if f.docker {
+            t!(
+                "systemd does not run this server\n\nIn the system installs SENTIENT and its databases as systemd services, and systemd is not running on {server}. Docker is there: choose Docker.",
+                server = server
+            )
+        } else {
+            t!(
+                "systemd does not run this server\n\nIn the system installs SENTIENT and its databases as systemd services, and systemd is not running on {server}.",
+                server = server
+            )
+        }),
         _ => Ok(()),
     }
 }
@@ -133,15 +142,17 @@ pub fn engine_offer(f: &ServerFacts, engine: Engine, server: &str) -> Result<(),
 /// the (i)'s text.
 pub fn flavor_offer(f: &ServerFacts, engine: Engine, flavor: Flavor) -> Result<(), String> {
     match (engine, flavor) {
-        (Engine::Native, Flavor::Timescaledb) => Err(format!(
-            "Not with “In the system” on {}\n\nTimescaleDB is not in the distribution’s packages. {}",
-            f.os(),
-            if engine_offer(f, Engine::Docker, "").is_ok() {
-                "Docker is on this server: choose Docker on System check to use it."
-            } else {
-                "It runs with Docker: install Docker Engine on the server, then choose Docker on System check."
-            }
-        )),
+        (Engine::Native, Flavor::Timescaledb) => Err(if engine_offer(f, Engine::Docker, "").is_ok() {
+            t!(
+                "Not with “In the system” on {os}\n\nTimescaleDB is not in the distribution’s packages. Docker is on this server: choose Docker on System check to use it.",
+                os = f.os()
+            )
+        } else {
+            t!(
+                "Not with “In the system” on {os}\n\nTimescaleDB is not in the distribution’s packages. It runs with Docker: install Docker Engine on the server, then choose Docker on System check.",
+                os = f.os()
+            )
+        }),
         _ => Ok(()),
     }
 }
@@ -222,12 +233,12 @@ pub fn gather(ports: &[(u16, String)]) -> ServerFacts {
 /// Keep the passwords for the install job (`install-secrets`): a new file
 /// only this account reads (0600).
 pub fn stage(s: &crate::installer::InstallSecrets) -> Result<(), String> {
-    stage_private_at(&crate::gateway_record::staged_path(SECRETS_FILE), s, "The passwords could not be kept for the install")
+    stage_private_at(&crate::gateway_record::staged_path(SECRETS_FILE), s, t!("The passwords could not be kept for the install"))
 }
 
 /// What [`stage`] kept, removed as it is read (`install --staged`).
 pub fn take_staged() -> Result<crate::installer::InstallSecrets, String> {
-    take_private_at(&crate::gateway_record::staged_path(SECRETS_FILE)).ok_or_else(|| "The passwords did not reach the server. Install again.".to_string())
+    take_private_at(&crate::gateway_record::staged_path(SECRETS_FILE)).ok_or_else(|| t!("The passwords did not reach the server. Install again.").to_string())
 }
 
 /// Write `value` as JSON to a new file at `path` that only this account
@@ -273,9 +284,9 @@ pub fn staged_plan(path: &str) -> Result<crate::installer::InstallPlan, String> 
     // The staged passwords are taken (and removed) first, whatever happens
     // to the plan (I21).
     let secrets = take_staged();
-    let text = std::fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"));
+    let text = std::fs::read_to_string(path).map_err(|e| t!("read {path}: {error}", path = path, error = e));
     let _ = std::fs::remove_file(path);
-    let plan: crate::installer::InstallPlan = serde_json::from_str(&text?).map_err(|e| format!("the plan: {e}"))?;
+    let plan: crate::installer::InstallPlan = serde_json::from_str(&text?).map_err(|e| t!("the plan: {error}", error = e))?;
     Ok(plan.with_secrets(secrets?))
 }
 

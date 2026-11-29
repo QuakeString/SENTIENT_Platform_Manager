@@ -236,7 +236,7 @@ pub fn layer(window: &mut Window, cx: &mut App, page_left: f32, page_top: f32) -
                             .ghost()
                             
                             .icon(gpui_kit::component::Icon::new(if full.on { gpui_kit::assets::IconName::Minimize } else { gpui_kit::assets::IconName::Maximize }))
-                            .tooltip(if full.on { "Leave full screen" } else { "Full screen" })
+                            .tooltip(if full.on { t!("Leave full screen") } else { t!("Full screen") })
                             .on_click(|_, _, cx| toggle_full_screen(cx)),
                     )
                 })
@@ -307,6 +307,9 @@ pub struct Alert {
     no_ok: bool,
     /// A bullet list under the text.
     list: Vec<String>,
+    /// Whether the action takes something away (a red button); when not
+    /// set, it is read from the action's label.
+    destructive: Option<bool>,
 }
 
 impl Alert {
@@ -338,6 +341,12 @@ impl Alert {
         self.list = items;
         self
     }
+    /// The action takes something away (or not): its button is red.
+    #[allow(dead_code)]
+    pub fn destructive(mut self, yes: bool) -> Self {
+        self.destructive = Some(yes);
+        self
+    }
     pub fn no_ok(mut self) -> Self {
         self.no_ok = true;
         self
@@ -350,7 +359,7 @@ impl Alert {
 }
 
 pub fn alert(window: &mut Window, cx: &mut App, build: impl FnOnce(Alert, &mut Window, &mut App) -> Alert) {
-    let a = build(Alert { title: "".into(), text: "".into(), ok: "OK".into(), on_ok: None, cancel: "Cancel".into(), secondary: None, no_ok: false, list: Vec::new() }, window, cx);
+    let a = build(Alert { title: "".into(), text: "".into(), ok: t!("OK").into(), on_ok: None, cancel: t!("Cancel").into(), secondary: None, no_ok: false, list: Vec::new(), destructive: None }, window, cx);
     let title = a.title.clone();
     let view = cx.new(|_| AlertBody { a });
     open(Modal { title, body: view.into(), width: 480., icon: None, on_close: None }, cx);
@@ -372,7 +381,13 @@ impl Render for AlertBody {
         let theme = cx.theme().clone();
         // Taking something away reads red; anything else is the primary action.
         let lower = self.a.ok.to_lowercase();
-        let destructive = ["delete", "remove", "uninstall", "stop", "replace", "sign everyone out", "sign out"].iter().any(|w| lower.starts_with(w));
+        // The label may be translated: its first word is compared with the
+        // translated verbs too.
+        let destructive = self.a.destructive.unwrap_or_else(|| {
+            let verbs = [t!("Delete"), t!("Remove"), t!("Uninstall"), t!("Stop"), t!("Replace"), t!("Sign everyone out"), t!("Sign out")];
+            ["delete", "remove", "uninstall", "stop", "replace", "sign everyone out", "sign out"].iter().any(|w| lower.starts_with(w))
+                || verbs.iter().map(|v| v.to_lowercase()).any(|v| !v.is_empty() && lower.starts_with(&v))
+        });
         let on_ok = self.a.on_ok.clone();
         let click = move |e: &ClickEvent, window: &mut Window, cx: &mut App| {
             let close_it = on_ok.as_ref().is_none_or(|f| f(e, window, cx));

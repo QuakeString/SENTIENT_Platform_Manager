@@ -22,11 +22,19 @@ use serde::Deserialize;
 use crate::installation::{Engine, InstallationRecord};
 
 /// What the command says when the installed SENTIENT does not have it.
-pub const MISSING: &str = "This SENTIENT version has no administration command (sentient-admin comes with SENTIENT 4.4.0.3). Update SENTIENT first.";
+pub fn missing() -> &'static str {
+    t!("This SENTIENT version has no administration command (sentient-admin comes with SENTIENT 4.4.0.3). Update SENTIENT first.")
+}
 
 /// What the page says when SENTIENT (or, on Windows, its WSL distro) is
 /// stopped: nothing was asked, and nothing was started to ask.
+/// In English: it is also recognised in another process's answer.
 pub const STOPPED: &str = "SENTIENT must be running to read and change its settings.";
+
+/// [`STOPPED`] in the current language.
+pub fn stopped() -> &'static str {
+    t!("SENTIENT must be running to read and change its settings.")
+}
 
 /// Where sentient-admin is in SENTIENT's image.
 const IN_IMAGE: &str = "/usr/share/sentient/bin/sentient-admin";
@@ -45,7 +53,7 @@ impl Failure {
     /// The words a page shows.
     pub fn message(&self) -> String {
         match self {
-            Failure::Stopped => STOPPED.to_string(),
+            Failure::Stopped => stopped().to_string(),
             Failure::Error(e) => e.clone(),
         }
     }
@@ -152,7 +160,7 @@ pub fn run(record: &InstallationRecord, args: &[String], input: Option<&str>) ->
             Engine::Native => {
                 let exe = record.install_dir.join("bin").join(if cfg!(windows) { "sentient-admin.exe" } else { "sentient-admin" });
                 if !exe.exists() {
-                    return Err(MISSING.to_string().into());
+                    return Err(missing().to_string().into());
                 }
                 let cfg = record.native_config_with_secrets()?;
                 Kind::Native { exe, database_url: format!("postgresql://{}:{}@127.0.0.1:{}/{}", cfg.db_user, cfg.db_password, cfg.pg_port, cfg.db_name) }
@@ -173,7 +181,7 @@ pub fn run(record: &InstallationRecord, args: &[String], input: Option<&str>) ->
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let mut cmd = sentient_installer_core::host::host_command_env(&program, &env);
     cmd.args(&args).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| format!("start sentient-admin ({program}): {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| t!("start sentient-admin ({program}): {error}", program = program, error = e))?;
     if let (Some(text), Some(mut stdin)) = (input, child.stdin.take()) {
         let _ = writeln!(stdin, "{text}");
     }
@@ -187,14 +195,14 @@ pub fn run(record: &InstallationRecord, args: &[String], input: Option<&str>) ->
     let both = format!("{stdout}\n{stderr}");
     let lower = both.to_lowercase();
     if lower.contains("sentient-admin") && (lower.contains("no such file") || lower.contains("not found")) {
-        return Err(MISSING.to_string().into());
+        return Err(missing().to_string().into());
     }
     Err(classify(if stderr.is_empty() { stdout } else { stderr }))
 }
 
 /// A failure's words, as [`Failure`]: SENTIENT stopped, or an error.
 fn classify(text: String) -> Failure {
-    if text.contains(STOPPED) || stopped_answer(&text) { Failure::Stopped } else { Failure::Error(text) }
+    if text.contains(STOPPED) || text.contains(stopped()) || stopped_answer(&text) { Failure::Stopped } else { Failure::Error(text) }
 }
 
 fn args(list: &[&str]) -> Vec<String> {
@@ -224,7 +232,7 @@ pub struct Retention {
 
 pub fn admins(record: &InstallationRecord) -> Result<Vec<Admin>, Failure> {
     let out = run(record, &args(&["list-admins", "--json"]), None)?;
-    serde_json::from_str(out.lines().last().unwrap_or("[]")).map_err(|e| Failure::Error(format!("unexpected answer from sentient-admin: {e}")))
+    serde_json::from_str(out.lines().last().unwrap_or("[]")).map_err(|e| Failure::Error(t!("unexpected answer from sentient-admin: {error}", error = e)))
 }
 
 pub fn reset_password(record: &InstallationRecord, email: &str, password: &str) -> Result<String, Failure> {
@@ -241,7 +249,7 @@ pub fn sign_out_all(record: &InstallationRecord) -> Result<String, Failure> {
 
 pub fn retention(record: &InstallationRecord) -> Result<Retention, Failure> {
     let out = run(record, &args(&["retention", "show", "--json"]), None)?;
-    serde_json::from_str(out.lines().last().unwrap_or("{}")).map_err(|e| Failure::Error(format!("unexpected answer from sentient-admin: {e}")))
+    serde_json::from_str(out.lines().last().unwrap_or("{}")).map_err(|e| Failure::Error(t!("unexpected answer from sentient-admin: {error}", error = e)))
 }
 
 pub fn set_retention(record: &InstallationRecord, r: Retention) -> Result<String, Failure> {

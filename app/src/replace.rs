@@ -72,14 +72,14 @@ pub(crate) fn from_manifest(file: &Path, file_bytes: u64, encrypted: bool, m: &M
     });
     let component_bytes: u64 = m.components.iter().filter(|c| c.selected).map(|c| c.bytes.max(0) as u64).sum();
     let restored_bytes = component_bytes.max(file_bytes.saturating_mul(3));
-    let mut holds = vec!["platform data".to_string()];
+    let mut holds = vec![t!("platform data").to_string()];
     match m.telemetry {
         TelemetrySelection::None => {}
-        TelemetrySelection::All => holds.push("telemetry history (all)".into()),
-        TelemetrySelection::Range { days } => holds.push(format!("telemetry history (last {days} days)")),
+        TelemetrySelection::All => holds.push(t!("telemetry history (all)").into()),
+        TelemetrySelection::Range { days } => holds.push(t!("telemetry history (last {days} days)", days = days)),
     }
     if !m.file_stores.is_empty() {
-        holds.push("report files and version control".into());
+        holds.push(t!("report files and version control").into());
     }
     Summary {
         file: file.to_path_buf(),
@@ -118,39 +118,39 @@ pub enum Fix {
 pub fn check(record: &InstallationRecord, s: &Summary) -> Check {
     let here = flavor_label(record.flavor());
     let type_line = if s.database_type == here {
-        format!("{} into {here}: the same type.", s.database_type)
+        t!("{kind} into {here}: the same type.", kind = s.database_type, here = here)
     } else {
-        format!("{} into {here}. This installation keeps its type; the history is converted.", s.database_type)
+        t!("{kind} into {here}. This installation keeps its type; the history is converted.", kind = s.database_type, here = here)
     };
     let live_schema = crate::migration::Setup::current(record).ok().and_then(|setup| crate::restore_switch::schema_version_now(&setup.pg()).ok());
     let mut refusal = None;
     let installed = &record.sentient_version;
     let version_line = match (&s.sentient_version, s.schema_version, live_schema) {
         (v, Some(theirs), Some(ours)) if theirs > ours => {
-            let made = v.clone().unwrap_or_else(|| "a newer SENTIENT".into());
+            let made = v.clone().unwrap_or_else(|| t!("a newer SENTIENT").into());
             refusal = Some((
-                format!("This backup was made on SENTIENT {made}. This installation is {installed} and cannot read newer data."),
+                t!("This backup was made on SENTIENT {made}. This installation is {installed} and cannot read newer data.", made = made, installed = installed),
                 Fix::UpdateSentient,
             ));
-            format!("{made} into {installed}: newer than this SENTIENT.")
+            t!("{made} into {installed}: newer than this SENTIENT.", made = made, installed = installed)
         }
-        (Some(v), Some(theirs), Some(ours)) if theirs < ours => format!("{v} into {installed}. The data is brought up to {installed} while it is restored."),
-        (Some(v), _, _) if v == installed => format!("{v} into {installed}: the same version."),
-        (Some(v), _, _) => format!("{v} into {installed}. The data is brought up to {installed} while it is restored when it is older."),
-        (None, _, _) => format!("Not recorded in this backup (made before versions were kept). A backup from a newer SENTIENT is found after it is restored beside the live data, which stays untouched."),
+        (Some(v), Some(theirs), Some(ours)) if theirs < ours => t!("{v} into {installed}. The data is brought up to {installed} while it is restored.", v = v, installed = installed),
+        (Some(v), _, _) if v == installed => t!("{v} into {installed}: the same version.", v = v, installed = installed),
+        (Some(v), _, _) => t!("{v} into {installed}. The data is brought up to {installed} while it is restored when it is older.", v = v, installed = installed),
+        (None, _, _) => t!("Not recorded in this backup (made before versions were kept). A backup from a newer SENTIENT is found after it is restored beside the live data, which stays untouched.").to_string(),
     };
     let status = crate::dbstatus::read(record);
     let free = status.pg.as_ref().and_then(|p| p.free_bytes);
     let live_bytes = status.pg.as_ref().map(|p| p.db_bytes + status.ch.as_ref().map(|c| c.disk_bytes).unwrap_or(0));
     let need = s.restored_bytes;
     let disk_line = match free {
-        Some(f) => format!("Needs about {}, {} free.", crate::dbstatus::bytes_label(need), crate::dbstatus::bytes_label(f)),
-        None => format!("Needs about {}.", crate::dbstatus::bytes_label(need)),
+        Some(f) => t!("Needs about {need}, {free} free.", need = crate::dbstatus::bytes_label(need), free = crate::dbstatus::bytes_label(f)),
+        None => t!("Needs about {need}.", need = crate::dbstatus::bytes_label(need)),
     };
     if refusal.is_none() {
         if let Some(f) = free.filter(|f| *f < need) {
             refusal = Some((
-                format!("Not enough free disk: the restore needs about {}, {} is free.", crate::dbstatus::bytes_label(need), crate::dbstatus::bytes_label(f)),
+                t!("Not enough free disk: the restore needs about {need}, {free} is free.", need = crate::dbstatus::bytes_label(need), free = crate::dbstatus::bytes_label(f)),
                 Fix::FreeDisk,
             ));
         }
@@ -208,14 +208,15 @@ pub fn run(record: InstallationRecord, file: PathBuf, passphrase: Option<String>
             freed += item.bytes.unwrap_or(0);
         }
         sink(Progress::Done {
-            message: format!(
-                "SENTIENT is running on the data from {name}. The previous data was deleted ({} freed).",
-                crate::dbstatus::bytes_label(freed.max(0) as u64)
+            message: t!(
+                "SENTIENT is running on the data from {name}. The previous data was deleted ({freed} freed).",
+                name = name,
+                freed = crate::dbstatus::bytes_label(freed.max(0) as u64)
             ),
         });
     } else {
         sink(Progress::Done {
-            message: format!("SENTIENT is running on the data from {name}. The previous data is kept under \"Kept after earlier changes\" until you remove it."),
+            message: t!("SENTIENT is running on the data from {name}. The previous data is kept under \"Kept after earlier changes\" until you remove it.", name = name),
         });
     }
     Ok(())
