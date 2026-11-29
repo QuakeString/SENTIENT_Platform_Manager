@@ -75,7 +75,7 @@ impl GatewayAt {
 
 /// The "Update in SENTIENT" button for `offer`.
 pub fn button(id: &'static str, target: Target, place: String, gateway: GatewayAt, offer: SentientConnectionOffer) -> AnyElement {
-    ui::probed(ui::button(id).outline().label("Update in SENTIENT").on_click(move |_, window, cx| open(target.clone(), place.clone(), gateway.clone(), offer.clone(), window, cx))).into_any_element()
+    ui::probed(ui::button(id).outline().label(t!("Update in SENTIENT")).on_click(move |_, window, cx| open(target.clone(), place.clone(), gateway.clone(), offer.clone(), window, cx))).into_any_element()
 }
 
 pub(crate) fn open(target: Target, place: String, gateway: GatewayAt, offer: SentientConnectionOffer, window: &mut Window, cx: &mut App) {
@@ -95,7 +95,7 @@ pub(crate) fn open(target: Target, place: String, gateway: GatewayAt, offer: Sen
             cx.notify();
         });
     }
-    crate::modal::open(crate::modal::Modal { title: format!("Update the gateway's connection in SENTIENT on {place}").into(), body: view.into(), width: 520., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: t!("Update the gateway's connection in SENTIENT on {place}", place = place).into(), body: view.into(), width: 520., icon: None, on_close: None }, cx);
 }
 
 /// SENTIENT's answer as JSON, or what went wrong in plain words.
@@ -122,10 +122,10 @@ enum Failure {
 impl Failure {
     fn words(&self) -> String {
         match self {
-            Failure::Unreachable(e) => format!("{e} Nothing was changed."),
-            Failure::SignedOut => "The sign-in has ended. Sign in again; nothing was changed.".into(),
-            Failure::NoRights => "This sign-in may not change this gateway's configuration: sign in as the administrator of the tenant the gateway belongs to. Nothing was changed.".into(),
-            Failure::Other(m) => format!("{m} Nothing was changed."),
+            Failure::Unreachable(e) => t!("{error} Nothing was changed.", error = e),
+            Failure::SignedOut => t!("The sign-in has ended. Sign in again; nothing was changed.").into(),
+            Failure::NoRights => t!("This sign-in may not change this gateway's configuration: sign in as the administrator of the tenant the gateway belongs to. Nothing was changed.").into(),
+            Failure::Other(m) => t!("{error} Nothing was changed.", error = m),
         }
     }
 }
@@ -150,10 +150,10 @@ fn find_gateway(target: &Target, token: &str, token_sha256: Option<&str>) -> Res
                     return Ok((id.clone(), name.clone()));
                 }
             }
-            Err(Failure::Other("No gateway with this gateway's access token is in this tenant: sign in to the tenant the gateway belongs to.".into()))
+            Err(Failure::Other(t!("No gateway with this gateway's access token is in this tenant: sign in to the tenant the gateway belongs to.").into()))
         }
         None if gateways.len() == 1 => Ok(gateways[0].clone()),
-        None => Err(Failure::Other("This tenant has more than one gateway, and this gateway's access token could not be read to tell which.".into())),
+        None => Err(Failure::Other(t!("This tenant has more than one gateway, and this gateway's access token could not be read to tell which.").into())),
     }
 }
 
@@ -186,7 +186,7 @@ fn update(target: &Target, token: &str, gateway: &GatewayAt, offer: &SentientCon
     let saved = g_raw(general_of(target, token, &id)?.as_ref());
     let saved_conn = saved.map(|v| (v.get("host").and_then(Value::as_str).map(str::to_string), v.get("port").and_then(Value::as_u64).map(|p| p as u16)));
     if saved_conn != Some((Some(offer.write_host.clone()), Some(offer.typed_port))) {
-        return Err(Failure::Other(format!("SENTIENT did not keep {}:{} for {name} (it reads back otherwise).", offer.write_host, offer.typed_port)));
+        return Err(Failure::Other(t!("SENTIENT did not keep {host}:{port} for {name} (it reads back otherwise).", host = offer.write_host, port = offer.typed_port, name = name)));
     }
     // The gateway takes it on its own (SENTIENT sends it): its settings show
     // it once it switched.
@@ -195,11 +195,11 @@ fn update(target: &Target, token: &str, gateway: &GatewayAt, offer: &SentientCon
         std::thread::sleep(std::time::Duration::from_secs(5));
         if let Ok((h, p)) = gateway.host_port() {
             if want(&h, &p) {
-                return Ok(format!("SENTIENT keeps {}:{} for {name} now, and the gateway uses it.", offer.typed_host, offer.typed_port));
+                return Ok(t!("SENTIENT keeps {host}:{port} for {name} now, and the gateway uses it.", host = offer.typed_host, port = offer.typed_port, name = name));
             }
         }
     }
-    Ok(format!("SENTIENT keeps {}:{} for {name} now. The gateway has not switched to it yet: it does when it next hears from SENTIENT, or at its next restart.", offer.typed_host, offer.typed_port))
+    Ok(t!("SENTIENT keeps {host}:{port} for {name} now. The gateway has not switched to it yet: it does when it next hears from SENTIENT, or at its next restart.", host = offer.typed_host, port = offer.typed_port, name = name))
 }
 
 /// The general configuration as an object (SENTIENT may keep it as a JSON string).
@@ -243,7 +243,7 @@ impl Body {
             let email = self.email.read(cx).value().trim().to_string();
             let password = self.password.read(cx).value().to_string();
             if email.is_empty() || password.is_empty() {
-                self.error = Some("Enter the email and the password.".into());
+                self.error = Some(t!("Enter the email and the password.").into());
                 cx.notify();
                 return;
             }
@@ -260,7 +260,7 @@ impl Body {
                 .spawn(async move {
                     let token = match creds {
                         Some(c) => {
-                            let t = target.sign_in_with(c).map_err(|e| (false, format!("{e} Nothing was changed.")))?;
+                            let t = target.sign_in_with(c).map_err(|e| (false, t!("{error} Nothing was changed.", error = e)))?;
                             keep_session(&target.key(), Some(t.clone()));
                             t
                         }
@@ -303,11 +303,15 @@ impl Render for Body {
         let busy = self.busy;
         let o = &self.offer;
         let what = if o.write_host == o.typed_host {
-            format!("SENTIENT keeps {}:{} for this gateway. Save {}:{} there instead, the connection set on this page.", o.sentient_host, o.sentient_port, o.typed_host, o.typed_port)
+            t!("SENTIENT keeps {kept_host}:{kept_port} for this gateway. Save {host}:{port} there instead, the connection set on this page.", kept_host = o.sentient_host, kept_port = o.sentient_port, host = o.typed_host, port = o.typed_port)
         } else {
-            format!(
-                "SENTIENT keeps {}:{} for this gateway. Save {}:{} there instead, the connection set on this page (given to SENTIENT as {}:{}: this gateway's container reaches this machine by that name).",
-                o.sentient_host, o.sentient_port, o.typed_host, o.typed_port, o.write_host, o.typed_port
+            t!(
+                "SENTIENT keeps {kept_host}:{kept_port} for this gateway. Save {host}:{port} there instead, the connection set on this page (given to SENTIENT as {write_host}:{port}: this gateway's container reaches this machine by that name).",
+                kept_host = o.sentient_host,
+                kept_port = o.sentient_port,
+                host = o.typed_host,
+                port = o.typed_port,
+                write_host = o.write_host
             )
         };
         let done = self.done.clone();
@@ -320,12 +324,12 @@ impl Render for Body {
                     .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(what))
                     .child(ui::info(
                         "sc-info".into(),
-                        format!("Signs in to SENTIENT on {} as the gateway's tenant administrator. The password is used once and never stored; the sign-in lasts until the Platform Manager closes.", self.place).into(),
+                        t!("Signs in to SENTIENT on {place} as the gateway's tenant administrator. The password is used once and never stored; the sign-in lasts until the Platform Manager closes.", place = self.place).into(),
                     )),
             )
             .when(!self.signed_in && done.is_none(), |c| {
-                c.child(field("Tenant administrator email", ui::probed_input(Input::new(&self.email).disabled(busy)).into_any_element()))
-                    .child(field("Password", ui::probed_input(Input::new(&self.password).mask_toggle().disabled(busy)).into_any_element()))
+                c.child(field(t!("Tenant administrator email"), ui::probed_input(Input::new(&self.email).disabled(busy)).into_any_element()))
+                    .child(field(t!("Password"), ui::probed_input(Input::new(&self.password).mask_toggle().disabled(busy)).into_any_element()))
             })
             .when_some(self.error.clone(), |c, e| c.child(ui::outcome(&theme, Tone::Bad, e)))
             .when_some(done.clone(), |c, m| c.child(ui::outcome(&theme, Tone::Good, m)))
@@ -333,10 +337,10 @@ impl Render for Body {
                 h_flex()
                     .gap(ui::button_gap())
                     .justify_end()
-                    .when(done.is_some(), |r| r.child(ui::probed(ui::button("sc-close").primary().label("Close").on_click(|_, _, cx| crate::modal::close(cx)))))
+                    .when(done.is_some(), |r| r.child(ui::probed(ui::button("sc-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx)))))
                     .when(done.is_none(), |r| {
-                        r.child(ui::probed(ui::button("sc-cancel").outline().label("Cancel").disabled(busy).on_click(|_, _, cx| crate::modal::close(cx))))
-                            .child(ui::probed(ui::button("sc-update").primary().label(if busy { "Updating" } else if self.signed_in { "Update" } else { "Sign in and update" }).disabled(busy).on_click(cx.listener(|p, _, window, cx| p.go(window, cx)))))
+                        r.child(ui::probed(ui::button("sc-cancel").outline().label(t!("Cancel")).disabled(busy).on_click(|_, _, cx| crate::modal::close(cx))))
+                            .child(ui::probed(ui::button("sc-update").primary().label(if busy { t!("Updating") } else if self.signed_in { t!("Update") } else { t!("Sign in and update") }).disabled(busy).on_click(cx.listener(|p, _, window, cx| p.go(window, cx)))))
                     }),
             )
     }

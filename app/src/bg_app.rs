@@ -93,12 +93,12 @@ pub struct Problem {
 
 impl Problem {
     pub fn title(&self) -> &'static str {
-        if self.no_answer { "The server does not answer" } else { "SENTIENT stopped" }
+        if self.no_answer { t!("The server does not answer") } else { t!("SENTIENT stopped") }
     }
 
     pub fn detail(&self) -> String {
-        let on = if self.instance.is_none() { "this computer".to_string() } else { self.name.clone() };
-        if self.no_answer { format!("{} could not be reached over SSH.", self.name) } else { format!("SENTIENT on {on} does not answer on its web port.") }
+        let on = if self.instance.is_none() { t!("this computer").to_string() } else { self.name.clone() };
+        if self.no_answer { t!("{name} could not be reached over SSH.", name = self.name) } else { t!("SENTIENT on {name} does not answer on its web port.", name = on) }
     }
 }
 
@@ -158,7 +158,7 @@ pub fn start(options: fn(&mut App) -> WindowOptions, open_window: bool, request:
     if std::env::var_os("SPM_DEBUG_PROBLEMS").is_some() {
         let mut h = HashMap::new();
         h.insert(Some("plantb".to_string()), ("Plant B server".to_string(), "#6b4fa0".to_string(), Seen::NoAnswer));
-        h.insert(None, ("This computer".to_string(), crate::remote::LOCAL_COLOR.to_string(), Seen::Stopped));
+        h.insert(None, (t!("This computer").to_string(), crate::remote::LOCAL_COLOR.to_string(), Seen::Stopped));
         cx.set_global(Health(h));
     }
 
@@ -503,14 +503,14 @@ fn check_instances(cx: &mut App) {
                 let mut health = HashMap::new();
                 for (inst, seen) in found {
                     let key = inst.as_ref().map(|i| i.0.clone());
-                    let name = inst.as_ref().map(|i| i.1.clone()).unwrap_or_else(|| "This computer".into());
+                    let name = inst.as_ref().map(|i| i.1.clone()).unwrap_or_else(|| t!("This computer").into());
                     let color = inst.as_ref().map(|i| i.2.clone()).unwrap_or_else(|| crate::remote::LOCAL_COLOR.into());
                     health.insert(key.clone(), (name.clone(), color, seen));
                     let before = last.insert(key, seen);
                     // Once when a problem starts, once when it ends: plain
                     // lines in the bell (clearing one does not bring it back);
                     // the live state is the tray's and the pages'.
-                    if let Some(note) = transition(before, seen, &name) {
+                    if let Some(note) = transition(before, seen, &name, inst.is_none()) {
                         if note.failed && cx.global::<Bg>().window.is_none() {
                             desktop_notification(&format!("{name}: {}", note.title), &note.detail);
                         }
@@ -559,14 +559,15 @@ struct Note {
     detail: String,
 }
 
-fn transition(before: Option<Seen>, now: Seen, name: &str) -> Option<Note> {
+/// `local`: the instance is this computer (`name` is then "This computer").
+fn transition(before: Option<Seen>, now: Seen, name: &str, local: bool) -> Option<Note> {
     let before = before.filter(|b| *b != now)?;
-    let on = if name == "This computer" { "this computer".to_string() } else { name.to_string() };
+    let on = if local { t!("this computer").to_string() } else { name.to_string() };
     Some(match now {
-        Seen::Stopped => Note { failed: true, title: "SENTIENT stopped".into(), detail: format!("SENTIENT on {on} does not answer on its web port.") },
-        Seen::NoAnswer => Note { failed: true, title: "The server does not answer".into(), detail: format!("{name} could not be reached over SSH.") },
-        Seen::Running if before == Seen::NoAnswer => Note { failed: false, title: "The server answers again".into(), detail: format!("{name} is reachable again; SENTIENT runs.") },
-        Seen::Running => Note { failed: false, title: "SENTIENT answers again".into(), detail: format!("SENTIENT on {on} answers again.") },
+        Seen::Stopped => Note { failed: true, title: t!("SENTIENT stopped").into(), detail: t!("SENTIENT on {name} does not answer on its web port.", name = on) },
+        Seen::NoAnswer => Note { failed: true, title: t!("The server does not answer").into(), detail: t!("{name} could not be reached over SSH.", name = name) },
+        Seen::Running if before == Seen::NoAnswer => Note { failed: false, title: t!("The server answers again").into(), detail: t!("{name} is reachable again; SENTIENT runs.", name = name) },
+        Seen::Running => Note { failed: false, title: t!("SENTIENT answers again").into(), detail: t!("SENTIENT on {name} answers again.", name = on) },
     })
 }
 
@@ -606,14 +607,14 @@ mod tests {
     /// same state again says nothing.
     #[test]
     fn a_problem_is_raised_and_cleared() {
-        assert_eq!(transition(None, Seen::Stopped, "NORTHWIND"), None);
-        let raised = transition(Some(Seen::Running), Seen::Stopped, "NORTHWIND").unwrap();
+        assert_eq!(transition(None, Seen::Stopped, "NORTHWIND", false), None);
+        let raised = transition(Some(Seen::Running), Seen::Stopped, "NORTHWIND", false).unwrap();
         assert!(raised.failed && raised.title == "SENTIENT stopped");
-        assert_eq!(transition(Some(Seen::Stopped), Seen::Stopped, "NORTHWIND"), None);
-        let cleared = transition(Some(Seen::Stopped), Seen::Running, "NORTHWIND").unwrap();
+        assert_eq!(transition(Some(Seen::Stopped), Seen::Stopped, "NORTHWIND", false), None);
+        let cleared = transition(Some(Seen::Stopped), Seen::Running, "NORTHWIND", false).unwrap();
         assert!(!cleared.failed && cleared.title == "SENTIENT answers again");
-        assert_eq!(transition(Some(Seen::NoAnswer), Seen::Running, "NORTHWIND").unwrap().title, "The server answers again");
-        assert!(transition(Some(Seen::Running), Seen::Stopped, "This computer").unwrap().detail.contains("on this computer"));
+        assert_eq!(transition(Some(Seen::NoAnswer), Seen::Running, "NORTHWIND", false).unwrap().title, "The server answers again");
+        assert!(transition(Some(Seen::Running), Seen::Stopped, "This computer", true).unwrap().detail.contains("on this computer"));
     }
 }
 

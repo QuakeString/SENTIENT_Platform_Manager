@@ -61,7 +61,7 @@ mod store {
     pub fn ensure_dir() -> Result<PathBuf, String> {
         let dir = dir();
         if !dir.exists() {
-            std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+            std::fs::create_dir_all(&dir).map_err(|e| t!("create {path}: {error}", path = dir.display(), error = e))?;
         }
         // Well-known SIDs: names differ by Windows language.
         let ok = std::process::Command::new("icacls.exe")
@@ -71,7 +71,7 @@ mod store {
             .map(|o| o.status.success())
             .unwrap_or(false);
         if !ok {
-            return Err(format!("restrict access to {}", dir.display()));
+            return Err(t!("restrict access to {path}", path = dir.display()));
         }
         Ok(dir)
     }
@@ -103,7 +103,7 @@ mod store {
             )
         };
         if ok == 0 {
-            return Err(format!("encrypt: {}", std::io::Error::last_os_error()));
+            return Err(t!("encrypt: {error}", error = std::io::Error::last_os_error()));
         }
         Ok(unsafe { take(out) })
     }
@@ -139,10 +139,10 @@ const ALL: [Secret; 6] = [
 
 #[cfg(windows)]
 pub fn save(secret: Secret, value: &str) -> Result<(), String> {
-    let dir = store::ensure_dir().map_err(|e| format!("save the {}: {e}", secret.account()))?;
-    let sealed = store::protect(value.as_bytes()).map_err(|e| format!("save the {}: {e}", secret.account()))?;
+    let dir = store::ensure_dir().map_err(|e| t!("save the {secret}: {error}", secret = secret.account(), error = e))?;
+    let sealed = store::protect(value.as_bytes()).map_err(|e| t!("save the {secret}: {error}", secret = secret.account(), error = e))?;
     std::fs::write(dir.join(format!("{}.bin", secret.account())), sealed)
-        .map_err(|e| format!("save the {}: {e}", secret.account()))
+        .map_err(|e| t!("save the {secret}: {error}", secret = secret.account(), error = e))
 }
 
 #[cfg(windows)]
@@ -174,9 +174,9 @@ pub fn forget(_: Secret) {}
 /// password, crate::remote), sealed the same way.
 #[cfg(windows)]
 pub fn save_named(name: &str, value: &str) -> Result<(), String> {
-    let dir = store::ensure_dir().map_err(|e| format!("save {name}: {e}"))?;
-    let sealed = store::protect(value.as_bytes()).map_err(|e| format!("save {name}: {e}"))?;
-    std::fs::write(dir.join(format!("{name}.bin")), sealed).map_err(|e| format!("save {name}: {e}"))
+    let dir = store::ensure_dir().map_err(|e| t!("save {name}: {error}", name = name, error = e))?;
+    let sealed = store::protect(value.as_bytes()).map_err(|e| t!("save {name}: {error}", name = name, error = e))?;
+    std::fs::write(dir.join(format!("{name}.bin")), sealed).map_err(|e| t!("save {name}: {error}", name = name, error = e))
 }
 
 #[cfg(windows)]
