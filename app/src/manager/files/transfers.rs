@@ -83,8 +83,8 @@ pub enum Choice {
 pub struct Ask {
     pub name: String,
     pub dir: bool,
-    /// "on the server", "on this computer".
-    pub where_: String,
+    /// On the server (else on this computer).
+    pub remote: bool,
     pub there: (u64, Option<i64>),
     pub copying: (u64, Option<i64>),
     /// How many more in this copy the choice could apply to.
@@ -146,7 +146,7 @@ pub fn get(cx: &mut App) -> Entity<Transfers> {
         j.set_details(std::rc::Rc::new(move |cx| {
             let t3 = t2.clone();
             let body = cx.new(|cx| Panel { t: t3.clone(), in_dialog: true, _o: cx.observe(&t3, |_, _, cx| cx.notify()) });
-            crate::modal::open(crate::modal::Modal { title: "Transfers".into(), body: body.into(), width: 440., icon: None, on_close: None }, cx);
+            crate::modal::open(crate::modal::Modal { title: t!("Transfers").into(), body: body.into(), width: 440., icon: None, on_close: None }, cx);
         }));
     });
     cx.set_global(Slot(t.clone()));
@@ -230,7 +230,7 @@ impl Transfers {
             *run = self.items.clone();
         }
         self.job.update(cx, |j, cx| {
-            j.set_label("Copying");
+            j.set_label(t!("Copying"));
             j.start_labelled(|_| {
                 std::thread::sleep(std::time::Duration::from_secs(3600));
                 Ok(())
@@ -245,7 +245,7 @@ impl Transfers {
         }
         let shared = self.shared.clone();
         self.job.update(cx, |j, cx| {
-            j.set_label("Copying");
+            j.set_label(t!("Copying"));
             j.start_labelled(move |sink| work(shared, sink), cx);
         });
         // Asks and changed folders reach the page while it runs.
@@ -281,8 +281,12 @@ impl Transfers {
         let done: u64 = open.iter().map(|i| i.done.load(Ordering::Relaxed)).sum();
         // The count: what is still to copy.
         let n = open.iter().filter(|i| matches!(i.st(), St::Waiting | St::Copying)).count().max(1);
-        let pct = if total > 0 { format!(" · {}%", done * 100 / total) } else { String::new() };
-        format!("Copying {n} item{}{pct}", if n == 1 { "" } else { "s" })
+        match (n == 1, total > 0) {
+            (true, true) => t!("Copying 1 item · {percent}%", percent = done * 100 / total),
+            (true, false) => t!("Copying 1 item").to_string(),
+            (false, true) => t!("Copying {n} items · {percent}%", n = n, percent = done * 100 / total),
+            (false, false) => t!("Copying {n} items", n = n),
+        }
     }
 
     pub fn cancel(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -385,10 +389,15 @@ fn work(shared: Arc<Shared>, sink: ProgressFn) -> Result<(), String> {
         report(&shared);
     }
     if failed > 0 {
-        return Err(if failed == 1 { last_err } else { format!("{failed} copies failed; the last: {last_err}") });
+        return Err(if failed == 1 { last_err } else { t!("{failed} copies failed; the last: {error}", failed = failed, error = last_err) });
     }
-    let skipped = if stopped > 0 { format!(" {stopped} cancelled or skipped.") } else { String::new() };
-    sink(Progress::Done { message: format!("Copied {ok} item{}.{skipped}", if ok == 1 { "" } else { "s" }) });
+    let message = match (ok == 1, stopped > 0) {
+        (true, false) => t!("Copied 1 item.").to_string(),
+        (false, false) => t!("Copied {n} items.", n = ok),
+        (true, true) => t!("Copied 1 item. {stopped} cancelled or skipped.", stopped = stopped),
+        (false, true) => t!("Copied {n} items. {stopped} cancelled or skipped.", n = ok, stopped = stopped),
+    };
+    sink(Progress::Done { message });
     Ok(())
 }
 
@@ -404,7 +413,7 @@ fn free_name(dst: &mut dyn Fs, to: &Place, dir: &str, name: &str) -> Result<Stri
             return Ok(cand);
         }
     }
-    Err("No free name for a second copy.".into())
+    Err(t!("No free name for a second copy.").into())
 }
 
 /// Ok(None): copied; Ok(Some(state)): skipped or cancelled.
@@ -428,14 +437,14 @@ pub(crate) fn safe_name(name: &str) -> Result<(), String> {
     let bad = name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']);
     if bad {
         let shown: String = name.chars().map(|c| if c == '\0' { '\u{2400}' } else { c }).collect();
-        return Err(format!("Not copied: the name \"{shown}\" is not a plain file name (it is empty, \".\" or \"..\", or holds /, \\ or a NUL character)."));
+        return Err(t!("Not copied: the name \"{name}\" is not a plain file name (it is empty, \".\" or \"..\", or holds /, \\ or a NUL character).", name = shown));
     }
     Ok(())
 }
 
 fn copy_item_with(item: &Item, shared: &Shared, src: &mut Box<dyn Fs>, dst: &mut Box<dyn Fs>, tick: &dyn Fn()) -> Result<Option<St>, String> {
     safe_name(&item.name)?;
-    let (is_dir, size, mtime) = src.meta(&item.src)?.ok_or_else(|| format!("{} is not there any more.", item.src))?;
+    let (is_dir, size, mtime) = src.meta(&item.src)?.ok_or_else(|| t!("{path} is not there any more.", path = item.src))?;
     let mut name = item.name.clone();
     let mut dest = item.to.join(&item.dest_dir, &name);
     let mut replace = false;
@@ -450,7 +459,7 @@ fn copy_item_with(item: &Item, shared: &Shared, src: &mut Box<dyn Fs>, dst: &mut
                     *a = Some(Ask {
                         name: name.clone(),
                         dir: there_dir,
-                        where_: if item.to.is_remote() { "on the server".into() } else { "on this computer".into() },
+                        remote: item.to.is_remote(),
                         there: (there_size, there_time),
                         copying: (size, mtime),
                         rest,
@@ -502,7 +511,7 @@ fn copy_item_with(item: &Item, shared: &Shared, src: &mut Box<dyn Fs>, dst: &mut
     let mut stack = vec![(item.src.clone(), dest.clone())];
     while let Some((s, d)) = stack.pop() {
         if item.cancel.load(Ordering::Relaxed) {
-            return Err("Cancelled".into());
+            return Err(t!("Cancelled").into());
         }
         for e in src.list(&s)?.entries {
             safe_name(&e.name)?;
@@ -568,7 +577,7 @@ fn copy_file(item: &Item, src: &mut Box<dyn Fs>, dst: &mut Box<dyn Fs>, from: &s
     }
     let got = dst.meta(&part)?.map(|m| m.1).unwrap_or(0);
     if got != size {
-        return Err(format!("The size check failed: {} of {} arrived. Copy it again to resume.", bytes_label(got), bytes_label(size)));
+        return Err(t!("The size check failed: {got} of {size} arrived. Copy it again to resume.", got = bytes_label(got), size = bytes_label(size)));
     }
     if replace {
         dst.remove_tree(dest)?;
@@ -584,7 +593,7 @@ fn pipe(item: &Item, src: &mut dyn Fs, dst: &mut dyn Fs, from: &str, to: &str, o
         let reader = s.spawn(move || src.read(from, offset, size, &mut |d| !cancel.load(Ordering::Relaxed) && tx.send(d.to_vec()).is_ok()));
         let w = dst.write(to, offset, &mut || {
             if cancel.load(Ordering::Relaxed) {
-                return Err("Cancelled".into());
+                return Err(t!("Cancelled").into());
             }
             match rx.recv() {
                 Ok(d) => {
@@ -597,7 +606,7 @@ fn pipe(item: &Item, src: &mut dyn Fs, dst: &mut dyn Fs, from: &str, to: &str, o
         });
         // The writer stopped early: the reader's channel closes with it.
         drop(rx);
-        let r = reader.join().map_err(|_| "The copy stopped unexpectedly.".to_string())?;
+        let r = reader.join().map_err(|_| t!("The copy stopped unexpectedly.").to_string())?;
         w?;
         r
     })
@@ -636,14 +645,14 @@ impl Render for Panel {
             .when(!in_dialog, |h| h.h(px(52.)).px(px(16.)).border_b_1().border_color(theme.border))
             .when(in_dialog, |h| h.pb_2())
             .items_center()
-            .child(div().flex_1().when(!in_dialog, |d| d.font_weight(FontWeight::MEDIUM).child("Transfers")))
-            .child(crate::ui::button("tr-clear").ghost().text_color(theme.primary).label("Clear finished").on_click({
+            .child(div().flex_1().when(!in_dialog, |d| d.font_weight(FontWeight::MEDIUM).child(t!("Transfers"))))
+            .child(crate::ui::button("tr-clear").ghost().text_color(theme.primary).label(t!("Clear finished")).on_click({
                 let t = t.clone();
                 move |_, _, cx| t.update(cx, |t, cx| t.clear_finished(cx))
             }));
         let mut list = v_flex().id("tr-list").max_h(px(420.));
         if items.is_empty() {
-            list = list.child(div().px(px(16.)).py_4().text_sm().text_color(theme.muted_foreground).child("No copies yet."));
+            list = list.child(div().px(px(16.)).py_4().text_sm().text_color(theme.muted_foreground).child(t!("No copies yet.")));
         }
         for (n, i) in items.iter().enumerate() {
             let st = i.st();
@@ -656,16 +665,16 @@ impl Render for Panel {
             let right: AnyElement = match &st {
                 St::Copying | St::Waiting if !i.cancel.load(Ordering::Relaxed) && st == St::Copying => {
                     let (t2, id) = (t.clone(), i.id);
-                    crate::ui::button(SharedString::from(format!("tr-cancel-{}", i.id))).outline().label("Cancel").on_click(move |_, _, cx| t2.update(cx, |t, cx| t.cancel(id, cx))).into_any_element()
+                    crate::ui::button(SharedString::from(format!("tr-cancel-{}", i.id))).outline().label(t!("Cancel")).on_click(move |_, _, cx| t2.update(cx, |t, cx| t.cancel(id, cx))).into_any_element()
                 }
                 _ => {
                     let w = match &st {
-                        St::Waiting => "Waiting",
-                        St::Copying => "Stopping…",
-                        St::Done(_) => "Done",
-                        St::Failed(_) => "Failed",
-                        St::Cancelled => "Cancelled",
-                        St::Skipped => "Skipped",
+                        St::Waiting => t!("Waiting"),
+                        St::Copying => t!("Stopping…"),
+                        St::Done(_) => t!("Done"),
+                        St::Failed(_) => t!("Failed"),
+                        St::Cancelled => t!("Cancelled"),
+                        St::Skipped => t!("Skipped"),
                     };
                     div().text_sm().text_color(if matches!(st, St::Failed(_)) { theme.danger } else { theme.muted_foreground }).child(w).into_any_element()
                 }
@@ -673,10 +682,10 @@ impl Render for Panel {
             let dest = &i.dest_dir;
             let line = match &st {
                 St::Copying => None,
-                St::Waiting => Some(format!("To {dest}")),
-                St::Done(at) => Some(format!("{} to {dest} · {}", bytes_label(total), time_of(*at))),
+                St::Waiting => Some(t!("To {dest}", dest = dest)),
+                St::Done(at) => Some(t!("{size} to {dest} · {time}", size = bytes_label(total), dest = dest, time = time_of(*at))),
                 St::Failed(e) => Some(e.clone()),
-                St::Cancelled | St::Skipped => Some(format!("To {dest}")),
+                St::Cancelled | St::Skipped => Some(t!("To {dest}", dest = dest)),
             };
             let mut row = v_flex()
                 .px(px(16.))
@@ -701,8 +710,11 @@ impl Render for Panel {
                         h_flex()
                             .text_size(px(12.5))
                             .text_color(theme.muted_foreground)
-                            .child(div().flex_1().child(format!("{} of {}{}", same_unit(done, total), bytes_label(total), rate.map(|r| format!(" · {}/s", bytes_label(r as u64))).unwrap_or_default())))
-                            .when_some(left, |r, s| r.child(if s < 60 { format!("about {s} s left") } else { format!("about {} min left", s.div_ceil(60)) })),
+                            .child(div().flex_1().child(match rate {
+                                Some(r) => t!("{done} of {total} · {rate}/s", done = same_unit(done, total), total = bytes_label(total), rate = bytes_label(r as u64)),
+                                None => t!("{done} of {total}", done = same_unit(done, total), total = bytes_label(total)),
+                            }))
+                            .when_some(left, |r, s| r.child(if s < 60 { t!("about {s} s left", s = s) } else { t!("about {min} min left", min = s.div_ceil(60)) })),
                     );
             }
             if let Some(l) = line {
@@ -732,7 +744,7 @@ fn open_ask(t: Entity<Transfers>, cx: &mut App) {
     let title = {
         let s = t.read(cx).shared.clone();
         let a = s.ask.lock().ok();
-        a.as_ref().and_then(|a| a.as_ref()).map(|a| format!("{} is already {}", a.name, a.where_)).unwrap_or_default()
+        a.as_ref().and_then(|a| a.as_ref()).map(|a| if a.remote { t!("{name} is already on the server", name = a.name) } else { t!("{name} is already on this computer", name = a.name) }).unwrap_or_default()
     };
     let dir = t.read(cx).shared.ask.lock().ok().and_then(|a| a.as_ref().map(|a| a.dir)).unwrap_or(false);
     let view = cx.new(|_| AskView { t: t.clone(), choice: Choice::Replace, rest: true });
@@ -757,7 +769,7 @@ impl Render for AskView {
         let shared = self.t.read(cx).shared.clone();
         let guard = shared.ask.lock().ok();
         let Some(a) = guard.as_ref().and_then(|g| g.as_ref()) else { return div().into_any_element() };
-        let where_ = if a.where_ == "on the server" { "On the server" } else { "On this computer" };
+        let where_ = if a.remote { t!("On the server") } else { t!("On this computer") };
         let row = |label: &'static str, value: String, line: bool| {
             h_flex()
                 .gap(px(16.))
@@ -768,15 +780,15 @@ impl Render for AskView {
                 )
         };
         let seg = crate::ui::seg_track(&theme)
-            .child(crate::ui::seg_item(&theme, "ask-replace", "Replace", self.choice == Choice::Replace).on_click(cx.listener(|v, _, _, cx| {
+            .child(crate::ui::seg_item(&theme, "ask-replace", t!("Replace"), self.choice == Choice::Replace).on_click(cx.listener(|v, _, _, cx| {
                 v.choice = Choice::Replace;
                 cx.notify();
             })))
-            .child(crate::ui::seg_item(&theme, "ask-both", "Keep both", self.choice == Choice::KeepBoth).on_click(cx.listener(|v, _, _, cx| {
+            .child(crate::ui::seg_item(&theme, "ask-both", t!("Keep both"), self.choice == Choice::KeepBoth).on_click(cx.listener(|v, _, _, cx| {
                 v.choice = Choice::KeepBoth;
                 cx.notify();
             })))
-            .child(crate::ui::seg_item(&theme, "ask-skip", "Skip", self.choice == Choice::Skip).on_click(cx.listener(|v, _, _, cx| {
+            .child(crate::ui::seg_item(&theme, "ask-skip", t!("Skip"), self.choice == Choice::Skip).on_click(cx.listener(|v, _, _, cx| {
                 v.choice = Choice::Skip;
                 cx.notify();
             })));
@@ -784,10 +796,10 @@ impl Render for AskView {
         v_flex()
             .gap(px(10.))
             .child(row(where_, when_label(a.there.0, a.there.1), true))
-            .child(row("Copying", when_label(a.copying.0, a.copying.1), false))
+            .child(row(t!("Copying"), when_label(a.copying.0, a.copying.1), false))
             .child(h_flex().pt_1().child(seg))
             .when(rest > 0, |c| {
-                c.child(Checkbox::new("ask-rest").label(format!("Do the same for the other {rest} item{}", if rest == 1 { "" } else { "s" })).checked(self.rest).on_change(cx.listener(|v, val: &bool, _, cx| {
+                c.child(Checkbox::new("ask-rest").label(if rest == 1 { t!("Do the same for the other 1 item").to_string() } else { t!("Do the same for the other {n} items", n = rest) }).checked(self.rest).on_change(cx.listener(|v, val: &bool, _, cx| {
                     v.rest = *val;
                     cx.notify();
                 })))
@@ -808,12 +820,12 @@ impl Render for AskFooter {
             .w_full()
             .gap(crate::ui::button_gap())
             .justify_end()
-            .child(crate::ui::probed(crate::ui::button("ask-cancel").outline().label("Cancel copy").on_click(move |_, _, cx| {
+            .child(crate::ui::probed(crate::ui::button("ask-cancel").outline().label(t!("Cancel copy")).on_click(move |_, _, cx| {
                 let t = v1.read(cx).t.clone();
                 crate::modal::close(cx);
                 t.update(cx, |t, cx| t.answer(None, cx));
             })))
-            .child(crate::ui::probed(crate::ui::button("ask-go").primary().label("Continue").on_click(move |_, _, cx| {
+            .child(crate::ui::probed(crate::ui::button("ask-go").primary().label(t!("Continue")).on_click(move |_, _, cx| {
                 let (t, c, rest) = {
                     let v = v2.read(cx);
                     (v.t.clone(), v.choice, v.rest)
@@ -833,7 +845,7 @@ pub fn debug_ask(cx: &mut App) {
     let now = chrono::Local::now().timestamp();
     t.update(cx, |t, cx| {
         if let Ok(mut a) = t.shared.ask.lock() {
-            *a = Some(Ask { name: "sentient.yml".into(), dir: false, where_: "on the server".into(), there: (24_576, Some(now - 3600 * 13)), copying: (26_624, Some(now - 600)), rest: 3, answer: tx });
+            *a = Some(Ask { name: "sentient.yml".into(), dir: false, remote: true, there: (24_576, Some(now - 3600 * 13)), copying: (26_624, Some(now - 600)), rest: 3, answer: tx });
         }
         t.asking = true;
         cx.notify();
