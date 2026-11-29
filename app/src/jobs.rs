@@ -753,7 +753,7 @@ impl Job {
         }
         self.state = match result {
             Err(message) => JobState::Failed(message.into()),
-            Ok(()) => JobState::Done(self.last_done.take().unwrap_or_else(|| "Finished".into())),
+            Ok(()) => JobState::Done(self.last_done.take().unwrap_or_else(|| t!("Finished").into())),
         };
     }
 }
