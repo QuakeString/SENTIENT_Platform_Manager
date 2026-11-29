@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SENTIENT Platform Manager</title>
+<meta name="description" content="Free, open-source desktop app to install, run, update and back up the SENTIENT IIoT platform on Windows and Linux.">
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+:root{--bg:#f6f7f7;--card:#fff;--fg:#1c1f1f;--muted:#5b6464;--line:#dde2e2;--brand:#187074;--brand-fg:#fff;--soft:#e3f0f0}
+@media (prefers-color-scheme:dark){:root{--bg:#141818;--card:#1d2222;--fg:#e8ecec;--muted:#a3adad;--line:#2f3838;--brand:#3aa5aa;--brand-fg:#081414;--soft:#1f3233}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--brand)}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+header{border-bottom:1px solid var(--line);background:var(--card)}
+header .wrap{display:flex;align-items:center;gap:12px;padding-top:12px;padding-bottom:12px;flex-wrap:wrap}
+header img{width:32px;height:32px}
+header strong{font-size:17px;margin-right:auto}
+nav a{color:var(--muted);text-decoration:none;margin-left:18px;font-size:15px}
+nav a:hover{color:var(--brand)}
+.hero{padding:64px 0 40px;text-align:center}
+.hero img{width:96px;height:96px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.15;margin:16px 0 12px}
+.lead{font-size:19px;color:var(--muted);max-width:680px;margin:0 auto 28px}
+.btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.btn{display:inline-block;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:600;border:1px solid var(--brand)}
+.btn.primary{background:var(--brand);color:var(--brand-fg)}
+.btn.ghost{color:var(--brand)}
+.shot{display:block;width:100%;border-radius:12px;border:1px solid var(--line);box-shadow:0 10px 40px rgba(0,0,0,.12)}
+section{padding:48px 0;border-top:1px solid var(--line)}
+h2{font-size:28px;margin:0 0 20px}
+h3{font-size:18px;margin:0 0 6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}
+.card p{margin:0;color:var(--muted)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media (max-width:760px){.two{grid-template-columns:1fr}nav a{margin-left:0;margin-right:14px}}
+.note{background:var(--soft);border-radius:10px;padding:14px 18px;color:var(--fg)}
+ul{padding-left:20px}
+code{font:14px ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--soft);padding:1px 5px;border-radius:4px}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <img src="img/icon.png" alt="">
+  <strong>SENTIENT Platform Manager</strong>
+  <nav><a href="#features">Features</a><a href="#download">Download</a><a href="#signing">Code signing</a><a href="#privacy">Privacy</a><a href="https://github.com/QuakeString/SENTIENT_Platform_Manager">Source</a></nav>
+</div></header>
+
+<main>
+<div class="hero wrap">
+  <img src="img/icon.png" alt="SENTIENT Platform Manager icon">
+  <h1>Install, run, update and back up SENTIENT</h1>
+  <p class="lead">A free, open-source desktop app for Windows and Linux that sets up the SENTIENT IIoT platform with its database, keeps it updated and backs it up. It manages this computer and remote servers over SSH.</p>
+  <div class="btns">
+    <a class="btn primary" href="#download">Download</a>
+    <a class="btn ghost" href="https://github.com/QuakeString/SENTIENT_Platform_Manager">View source on GitHub</a>
+  </div>
+</div>
+
+<div class="wrap"><img class="shot" src="img/update.png" alt="The Update page: channel choice, Platform Manager up to date, a Sentient Gateway update available" width="1200" height="760"></div>
+
+<section id="features"><div class="wrap">
+  <h2>What it does</h2>
+  <div class="grid">
+    <div class="card"><h3>Setup</h3><p>One wizard installs SENTIENT, its PostgreSQL / TimescaleDB or ClickHouse database and the manager itself, natively or in Docker.</p></div>
+    <div class="card"><h3>Status and logs</h3><p>Services, versions, ports and live resource use, with streamed logs for every instance.</p></div>
+    <div class="card"><h3>Updates</h3><p>Stable, release-candidate or nightly channels. Database changes run with automatic rollback if an update fails.</p></div>
+    <div class="card"><h3>Backup and restore</h3><p>One file with the database, telemetry and file stores, checksummed per part, with optional encryption and scheduled runs.</p></div>
+    <div class="card"><h3>Remote servers</h3><p>Manage SENTIENT on other machines over SSH, with the same pages as on this computer.</p></div>
+    <div class="card"><h3>Gateway</h3><p>Install and update Sentient Gateway next to the platform.</p></div>
+  </div>
+</div></section>
+
+<section><div class="wrap two">
+  <div><img class="shot" src="img/backup.png" alt="The Backup and restore page in dark mode" width="1200" height="760"></div>
+  <div><h2>Built for operators</h2>
+  <p>Written in Rust with the GPUI toolkit: a native, GPU-rendered app with no web runtime. It installs itself without third-party installer technology, works offline from a local package folder and follows the system's light or dark theme.</p>
+  <p>SENTIENT itself is separate software with its own licence; the Platform Manager is the open-source tool that installs and looks after it.</p></div>
+</div></section>
+
+<section id="download"><div class="wrap">
+  <h2>Download</h2>
+  <div class="grid">
+    <div class="card"><h3>Windows: Microsoft Store</h3><p>Recommended. Signed by Microsoft and updated by the Store.</p><p style="margin-top:12px"><a class="btn primary" href="https://apps.microsoft.com/detail/9PP6JLZV7S2R">Get it from the Store</a></p></div>
+    <div class="card"><h3>Windows: installer</h3><p><code>SENTIENT-Setup-manager-&lt;version&gt;.exe</code>, which updates itself from its Update page.</p><p style="margin-top:12px"><a class="btn ghost" href="https://github.com/QuakeString/sentient-release/releases">Releases</a></p></div>
+    <div class="card"><h3>Linux</h3><p>.deb, .rpm, Arch package, AppImage and Flatpak.</p><p style="margin-top:12px"><a class="btn ghost" href="https://github.com/QuakeString/sentient-release/releases">Releases</a></p></div>
+  </div>
+  <p class="note" style="margin-top:20px">Linux packages are signed with the release key in <a href="https://github.com/QuakeString/SENTIENT_Platform_Manager/blob/master/packaging/release-signing.pub">packaging/release-signing.pub</a>. Release notes are in the <a href="https://github.com/QuakeString/SENTIENT_Platform_Manager/blob/master/CHANGELOG.md">changelog</a>.</p>
+</div></section>
+
+<section id="signing"><div class="wrap">
+  <h2>Code signing policy</h2>
+  <p>Windows installers are built from this repository's source by its public GitHub Actions workflow (<a href="https://github.com/QuakeString/SENTIENT_Platform_Manager/blob/master/.github/workflows/build-installers.yml">build-installers.yml</a>) and signed only after an approver confirms the release. Free code signing is requested from <a href="https://signpath.io">SignPath.io</a>, with a certificate by <a href="https://signpath.org">SignPath Foundation</a>.</p>
+  <ul>
+    <li><strong>Committers and reviewers:</strong> members of the <a href="https://github.com/QuakeString/SENTIENT_Platform_Manager">QuakeString/SENTIENT_Platform_Manager</a> repository. Changes reach <code>master</code> through pull requests.</li>
+    <li><strong>Approvers:</strong> the repository owner, <a href="https://github.com/QuakeString">QuakeString</a>.</li>
+    <li>Only binaries built from tagged commits of this repository are signed. Third-party components keep their own signatures.</li>
+  </ul>
+</div></section>
+
+<section id="privacy"><div class="wrap">
+  <h2>Privacy policy</h2>
+  <p>This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It has no telemetry, analytics or advertising.</p>
+  <p>The network connections it makes, all started by the operator or by a setting they can turn off:</p>
+  <ul>
+    <li><strong>Update checks</strong> (once a day, can be turned off on the Update page): reads the public release lists on GitHub and Docker Hub. No personal data is sent.</li>
+    <li><strong>Installs and updates:</strong> downloads SENTIENT, Sentient Gateway and their database components from GitHub, Docker Hub and the components' official sites.</li>
+    <li><strong>Licence:</strong> the manager does not contact the licence server itself. Its "Request a demo" and "Buy" links open in the browser; the licence server address it writes is used by SENTIENT, which is separate software.</li>
+    <li><strong>Remote servers:</strong> SSH connections only to servers the operator adds. Credentials are kept in the system keyring.</li>
+  </ul>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  © 2016-2026 The SENTIENT Authors (INVENIA SYSTEMS). SENTIENT Platform Manager is open source under the <a href="https://github.com/QuakeString/SENTIENT_Platform_Manager/blob/master/LICENSE">Apache License 2.0</a>.
+</div></footer>
+</body>
+</html>

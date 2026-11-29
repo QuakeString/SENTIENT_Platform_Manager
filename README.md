@@ -14,6 +14,8 @@ three things, depending on how it is started:
 
 ## Get it
 
+Website: https://quakestring.github.io/SENTIENT_Platform_Manager/
+
 - **Windows:** the [Microsoft Store](https://apps.microsoft.com/detail/9PP6JLZV7S2R)
   (updates come from the Store), or `SENTIENT-Setup-manager-<version>.exe`
   from [sentient-release](https://github.com/QuakeString/sentient-release/releases)
