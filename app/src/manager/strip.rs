@@ -116,7 +116,10 @@ pub fn install(cx: &mut App) -> Entity<Strip> {
 /// Whether a job labelled `label` (of `instance`, None: this computer)
 /// starts SENTIENT: Start or Restart.
 pub fn is_start_label(label: &str, instance: Option<&str>) -> bool {
-    instance.is_none() && (label.starts_with("Starting SENTIENT") || label.starts_with("Restarting SENTIENT"))
+    // The label as the window shows it (crate::manager::status::run), or
+    // in English (a label not translated).
+    instance.is_none()
+        && [t!("Starting SENTIENT"), t!("Restarting SENTIENT"), "Starting SENTIENT", "Restarting SENTIENT"].iter().any(|w| label.starts_with(w))
 }
 
 /// SENTIENT on this computer is being started (or restarted) by a job
@@ -193,13 +196,13 @@ impl Strip {
                 }
                 // Every job starts with its name (Job::start); "Job" is never
                 // shown in practice.
-                let label = self.label.clone().unwrap_or_else(|| "Job".into());
+                let label = self.label.clone().unwrap_or_else(|| t!("Job").into());
                 // The bell's line: the diagnosed cause, else the headline.
                 let head = j.diagnosis().filter(|d| d.is_known()).map(|d| d.cause.clone()).unwrap_or_else(|| crate::remote::split_failure(&m).0);
                 if let Some(d) = j.diagnosis() {
                     text = format!("{}{}{}", head, crate::remote::DETAILS, d.details);
                 }
-                let id = self.push_event(j.instance(), true, format!("{label} failed"), head, text);
+                let id = self.push_event(j.instance(), true, t!("{job} failed", job = label), head, text);
                 let (retry, ended) = (j.retry(), j.instance().map(|i| i.0));
                 if let Some(r) = retry {
                     self.retries.insert(id, r);
@@ -221,7 +224,7 @@ impl Strip {
                 // worth a line in the bell; a start or stop is not.
                 if let Some(l) = self.label.clone().filter(|l| ["Backing up", "Restoring", "Updating", "Taking over", "Moving", "Changing the database"].iter().any(|w| l.starts_with(w))) {
                     let inst = job.read(cx).instance();
-                    self.push_event(inst, false, format!("{l}: done"), m.to_string(), m.to_string());
+                    self.push_event(inst, false, t!("{job}: done", job = l), m.to_string(), m.to_string());
                 }
                 self._hide = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(SHOW_DONE).await;
@@ -247,7 +250,7 @@ impl Strip {
 }
 
 fn open_details(job: Entity<Job>, label: Option<SharedString>, cx: &mut App) {
-    let title = label.clone().unwrap_or_else(|| "Details".into());
+    let title = label.clone().unwrap_or_else(|| t!("Details").into());
     let view = cx.new(|cx| JobDetails::new(job, cx));
     crate::modal::open(crate::modal::Modal { title, body: view.into(), width: 760., icon: None, on_close: None }, cx);
 }
@@ -257,7 +260,7 @@ impl Strip {
         let id = self.events.iter().map(|e| e.id).max().unwrap_or(0) + 1;
         let (instance, instance_name, color) = match inst {
             Some((i, n, c)) => (Some(i), n, c),
-            None => (None, "This computer".into(), crate::remote::LOCAL_COLOR.into()),
+            None => (None, t!("This computer").into(), crate::remote::LOCAL_COLOR.into()),
         };
         self.events.insert(0, Event { id, failed, title, detail: detail.lines().next().unwrap_or("").to_string(), text, at: chrono::Utc::now().timestamp(), read: false, instance, instance_name, color });
         self.events.truncate(50);
@@ -412,13 +415,13 @@ impl Render for Strip {
                 let name = match (&self.label, step.is_empty()) {
                     (Some(l), true) => l.to_string(),
                     // The step adds something only when the name does not say it.
-                    (Some(l), false) if !l.to_lowercase().contains(&step.to_lowercase()) => format!("{l}: {step}"),
+                    (Some(l), false) if !l.to_lowercase().contains(&step.to_lowercase()) => t!("{job}: {step}", job = l, step = step),
                     (Some(l), false) => l.to_string(),
                     (None, _) => step.to_string(),
                 };
                 (Tone::Neutral, name, true)
             }
-            JobState::Done(_) => (Tone::Good, "Done".to_string(), false),
+            JobState::Done(_) => (Tone::Good, t!("Done").to_string(), false),
             JobState::Failed(m) => (Tone::Bad, crate::remote::split_failure(m).0, false),
             JobState::Idle => return div().into_any_element(),
         };
@@ -531,7 +534,7 @@ impl Render for Strip {
                     .underline()
                     .cursor_pointer()
                     .hover(|d| d.bg(white().opacity(0.12)))
-                    .child("Details")
+                    .child(t!("Details"))
                     .on_click(move |_, _, cx| match job_e.read(cx).details() {
                         Some(open) => open(cx),
                         None => open_details(job_e.clone(), label.clone(), cx),
@@ -591,8 +594,8 @@ impl Render for JobDetails {
         };
         let retry = matches!(job.state(), JobState::Failed(_)).then(|| job.retry()).flatten();
         let again = match job.state() {
-            JobState::Failed(m) => crate::ui::retry_label(m, "Retry"),
-            _ => "Retry",
+            JobState::Failed(m) => crate::ui::retry_label(m, t!("Retry")),
+            _ => t!("Retry"),
         };
         let lines: Vec<SharedString> = job.steps().iter().map(|s| SharedString::from(format!("▸ {s}"))).chain(job.log().iter().cloned()).collect();
         let mut text = lines.iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n");
@@ -615,21 +618,21 @@ impl Render for JobDetails {
                     .bg(theme.muted)
                     .font_family(theme.mono_font_family.clone())
                     .text_size(px(12.5))
-                    .when(lines.is_empty(), |d| d.child(div().text_color(theme.muted_foreground).child("No output yet.")))
+                    .when(lines.is_empty(), |d| d.child(div().text_color(theme.muted_foreground).child(t!("No output yet."))))
                     .children(lines.into_iter().map(|l| div().child(l))),
             )))
             .child(
                 h_flex()
                     .gap(crate::ui::button_gap())
                     .justify_end()
-                    .child(crate::ui::probed(crate::ui::button("job-details-copy").outline().label("Copy").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))))
+                    .child(crate::ui::probed(crate::ui::button("job-details-copy").outline().label(t!("Copy")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))))
                     .when_some(retry.clone(), |r, retry| {
                         r.child(crate::ui::probed(crate::ui::button("job-details-retry").outline().label(again).on_click(move |_, _, cx| {
                             crate::modal::close(cx);
                             retry(cx);
                         })))
                     })
-                    .child(crate::ui::probed(crate::ui::button("job-details-close").primary().label("Close").on_click(|_, _, cx| crate::modal::close(cx)))),
+                    .child(crate::ui::probed(crate::ui::button("job-details-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx)))),
             )
     }
 }

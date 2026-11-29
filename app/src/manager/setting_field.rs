@@ -26,12 +26,12 @@ pub enum FileButton {
 
 /// Settings offered as a few named values: (label, value). An empty value
 /// is SENTIENT's own.
-pub fn choices_for(env: &str) -> Option<&'static [(&'static str, &'static str)]> {
+pub fn choices_for(env: &str) -> Option<Vec<(&'static str, &'static str)>> {
     match env {
-        "RUST_LOG" => Some(&[("Errors only", "error"), ("Normal", "info"), ("Detailed", "debug")]),
-        "AUDIT_LOG_TTL_DAYS" | "NOTIFICATIONS_TTL_DAYS" => Some(&[("Forever", "0"), ("30 days", "30"), ("90 days", "90"), ("1 year", "365")]),
-        "SENTIENT__EVENT_CLEANUP__EVENTS_TTL_SECS" => Some(&[("Built-in", ""), ("7 days", "604800"), ("30 days", "2592000"), ("90 days", "7776000")]),
-        "SENTIENT__EVENT_CLEANUP__DEBUG_EVENTS_TTL_SECS" => Some(&[("Built-in", ""), ("1 day", "86400"), ("7 days", "604800"), ("30 days", "2592000")]),
+        "RUST_LOG" => Some(vec![(t!("Errors only"), "error"), (t!("Normal"), "info"), (t!("Detailed"), "debug")]),
+        "AUDIT_LOG_TTL_DAYS" | "NOTIFICATIONS_TTL_DAYS" => Some(vec![(t!("Forever"), "0"), (t!("30 days"), "30"), (t!("90 days"), "90"), (t!("1 year"), "365")]),
+        "SENTIENT__EVENT_CLEANUP__EVENTS_TTL_SECS" => Some(vec![(t!("Built-in"), ""), (t!("7 days"), "604800"), (t!("30 days"), "2592000"), (t!("90 days"), "7776000")]),
+        "SENTIENT__EVENT_CLEANUP__DEBUG_EVENTS_TTL_SECS" => Some(vec![(t!("Built-in"), ""), (t!("1 day"), "86400"), (t!("7 days"), "604800"), (t!("30 days"), "2592000")]),
         _ => None,
     }
 }
@@ -66,8 +66,8 @@ pub fn control(setting: &Setting, input: &Entity<InputState>, set: SetFn, file: 
         }
         kind => {
             let slot = match (kind, file) {
-                (ValueKind::File, FileButton::Choose(f)) => Some(ui::Slot::Button(SharedString::from(format!("file-{env}")), "Choose".into(), f)),
-                (ValueKind::File, FileButton::Check(f)) => Some(ui::Slot::Button(SharedString::from(format!("file-{env}")), "Check".into(), f)),
+                (ValueKind::File, FileButton::Choose(f)) => Some(ui::Slot::Button(SharedString::from(format!("file-{env}")), t!("Choose").into(), f)),
+                (ValueKind::File, FileButton::Check(f)) => Some(ui::Slot::Button(SharedString::from(format!("file-{env}")), t!("Check").into(), f)),
                 _ => unit_of(setting).map(|u| ui::Slot::Unit(u.into())),
             };
             ui::field_input(&theme, input, slot, setting.problem(&input.read(cx).value()), false, window, cx).into_any_element()
@@ -80,27 +80,58 @@ pub fn control(setting: &Setting, input: &Entity<InputState>, set: SetFn, file: 
 pub fn unit_of(setting: &Setting) -> Option<&'static str> {
     match setting.kind() {
         ValueKind::Number(Some(u)) => Some(ui::unit_word(u)),
-        ValueKind::Number(None) if setting.env.ends_with("_PORT") => Some("port"),
-        ValueKind::Number(None) if setting.env.ends_with("_THREADS") => Some("threads"),
+        ValueKind::Number(None) if setting.env.ends_with("_PORT") => Some(t!("port")),
+        ValueKind::Number(None) if setting.env.ends_with("_THREADS") => Some(t!("threads")),
         _ => None,
     }
 }
 
-/// A number of seconds in plain words: 86400 is "24 hours", 604800 "7
-/// days"; None when it is not a whole number of minutes.
-fn seconds_words(n: u64) -> Option<String> {
-    let plural = |n: u64, one: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
+/// The unit a number of seconds is said in.
+#[derive(Clone, Copy)]
+enum TimeUnit {
+    Day,
+    Hour,
+    Minute,
+}
+
+/// A number of seconds as a count of its unit: 86400 is 24 hours, 604800
+/// 7 days; None when it is not a whole number of minutes.
+fn seconds_in_units(n: u64) -> Option<(u64, TimeUnit)> {
     if n == 0 || n % 60 != 0 {
         return None;
     }
     // A day reads as 24 hours; two and more as days.
     Some(if n % 86_400 == 0 && n / 86_400 >= 2 {
-        plural(n / 86_400, "day")
+        (n / 86_400, TimeUnit::Day)
     } else if n % 3600 == 0 {
-        plural(n / 3600, "hour")
+        (n / 3600, TimeUnit::Hour)
     } else {
-        plural(n / 60, "minute")
+        (n / 60, TimeUnit::Minute)
     })
+}
+
+/// "24 hours", "7 days", "1 minute".
+fn duration_words(n: u64, unit: TimeUnit) -> String {
+    match (unit, n) {
+        (TimeUnit::Day, 1) => t!("1 day").to_string(),
+        (TimeUnit::Day, n) => t!("{n} days", n = n),
+        (TimeUnit::Hour, 1) => t!("1 hour").to_string(),
+        (TimeUnit::Hour, n) => t!("{n} hours", n = n),
+        (TimeUnit::Minute, 1) => t!("1 minute").to_string(),
+        (TimeUnit::Minute, n) => t!("{n} minutes", n = n),
+    }
+}
+
+/// An interval: "Every hour", "Every 24 hours".
+fn every_words(n: u64, unit: TimeUnit) -> String {
+    match (unit, n) {
+        (TimeUnit::Day, 1) => t!("Every day").to_string(),
+        (TimeUnit::Day, n) => t!("Every {n} days", n = n),
+        (TimeUnit::Hour, 1) => t!("Every hour").to_string(),
+        (TimeUnit::Hour, n) => t!("Every {n} hours", n = n),
+        (TimeUnit::Minute, 1) => t!("Every minute").to_string(),
+        (TimeUnit::Minute, n) => t!("Every {n} minutes", n = n),
+    }
 }
 
 /// The words a setting's value is shown with: a choice's own label
@@ -117,22 +148,22 @@ pub fn value_words(setting: &Setting, value: &str) -> String {
         }
     }
     if v.is_empty() {
-        return "SENTIENT's own".to_string();
+        return t!("SENTIENT's own").to_string();
     }
     match setting.kind() {
-        ValueKind::Switch if v == "true" => "On".to_string(),
-        ValueKind::Switch if v == "false" => "Off".to_string(),
+        ValueKind::Switch if v == "true" => t!("On").to_string(),
+        ValueKind::Switch if v == "false" => t!("Off").to_string(),
         ValueKind::Number(Some(u)) => {
             let n = v.parse::<u64>().ok();
             let words = match (u, n) {
-                ("s", Some(n)) => seconds_words(n),
-                ("min", Some(n)) if n > 0 && n % 60 == 0 => seconds_words(n * 60),
+                ("s", Some(n)) => seconds_in_units(n),
+                ("min", Some(n)) if n > 0 && n % 60 == 0 => seconds_in_units(n * 60),
                 _ => None,
             };
             match words {
-                Some(w) if setting.env.contains("_INTERVAL") => format!("Every {}", w.strip_prefix("1 ").unwrap_or(&w)),
-                Some(w) => w,
-                None => format!("{v} {}", ui::unit_word(u)),
+                Some((n, unit)) if setting.env.contains("_INTERVAL") => every_words(n, unit),
+                Some((n, unit)) => duration_words(n, unit),
+                None => t!("{value} {unit}", value = v, unit = ui::unit_word(u)),
             }
         }
         _ => v.to_string(),

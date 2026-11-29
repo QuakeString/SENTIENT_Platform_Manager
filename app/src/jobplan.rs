@@ -30,41 +30,60 @@ impl Shape {
     }
 }
 
+/// A step shown as `shown` (in the window's language) that a Step named
+/// `name` starts: the English the work sends, so a job's steps match its
+/// plan whatever language either side shows.
+fn step(name: &str, shown: impl Into<String>) -> PlanStep {
+    PlanStep::new(shown).also(&[name])
+}
+
+/// [`PlanStep::when`], adding to the step names it already matches.
+trait Also {
+    fn also(self, starts: &[&str]) -> Self;
+}
+
+impl Also for PlanStep {
+    fn also(mut self, starts: &[&str]) -> Self {
+        self.when.extend(starts.iter().map(|s| s.to_string()));
+        self
+    }
+}
+
 /// The first step of a job on a server: reaching it and its agent.
 pub const CONNECT: &str = "Connect to the server";
 
 pub fn connect() -> PlanStep {
-    PlanStep::new(CONNECT).detail("SSH, and the Platform Manager there brought up to date").weight(0.5)
+    step(CONNECT, t!("Connect to the server")).detail(t!("SSH, and the Platform Manager there brought up to date")).weight(0.5)
 }
 
 /// A backup with the saved settings (`backups::run`).
 pub fn backup(prefs: &BackupPrefs, automatic: bool, encrypted: bool) -> Vec<PlanStep> {
-    let mut v = vec![PlanStep::new("Connect to the database").detail("Reads what there is to back up").when(&[backups::STEP_WRITE, "Connecting and inspecting"]).weight(0.5)];
-    v.push(PlanStep::new("Dump the database").detail(if prefs.preset == Preset::Configuration { "Configuration only" } else { "Devices, dashboards, users, alarms and settings" }).when(&["Dumping database"]).weight(4.));
+    let mut v = vec![step("Connect to the database", t!("Connect to the database")).detail(t!("Reads what there is to back up")).also(&[backups::STEP_WRITE, "Connecting and inspecting"]).weight(0.5)];
+    v.push(step("Dump the database", t!("Dump the database")).detail(if prefs.preset == Preset::Configuration { "Configuration only" } else { "Devices, dashboards, users, alarms and settings" }).also(&["Dumping database"]).weight(4.));
     if prefs.preset == Preset::Everything && prefs.history != History::None {
         let what = match prefs.history {
-            History::LastDays(d) => format!("The last {d} days"),
-            _ => "All of it".into(),
+            History::LastDays(d) => t!("The last {days} days", days = d),
+            _ => t!("All of it").into(),
         };
-        v.push(PlanStep::new("Copy the telemetry history").detail(what).when(&["Exporting telemetry", "Exporting ClickHouse telemetry"]).weight(4.));
+        v.push(step("Copy the telemetry history", t!("Copy the telemetry history")).detail(what).also(&["Exporting telemetry", "Exporting ClickHouse telemetry"]).weight(4.));
     }
     if prefs.preset == Preset::Everything {
-        v.push(PlanStep::new("Archive the file stores").detail("Reports and version control").when(&["Archiving file store"]));
+        v.push(step("Archive the file stores", t!("Archive the file stores")).detail(t!("Reports and version control")).also(&["Archiving file store"]));
     }
-    let mut how = vec!["Compressed".to_string()];
+    let mut how = vec![t!("Compressed").to_string()];
     if prefs.part_gb > 0 {
-        how.push(format!("split over {} GB", prefs.part_gb));
+        how.push(t!("split over {size} GB", size = prefs.part_gb));
     }
     if encrypted {
-        how.push("encrypted".into());
+        how.push(t!("encrypted").into());
     }
-    v.push(PlanStep::new("Write the backup file").detail(how.join(", ")).when(&["Writing manifest and archive"]).weight(2.));
-    v.push(PlanStep::new("Read the file back to check it").detail("SHA-256 of every part").when(&[backups::STEP_CHECK]).weight(2.));
+    v.push(step("Write the backup file", t!("Write the backup file")).detail(how.join(", ")).also(&["Writing manifest and archive"]).weight(2.));
+    v.push(step("Read the file back to check it", t!("Read the file back to check it")).detail(t!("SHA-256 of every part")).also(&[backups::STEP_CHECK]).weight(2.));
     if let Some(to) = &prefs.copy_to {
-        v.push(PlanStep::new("Copy it to the second location").detail(to.display().to_string()).when(&[backups::STEP_COPY]));
+        v.push(step("Copy it to the second location", t!("Copy it to the second location")).detail(to.display().to_string()).also(&[backups::STEP_COPY]));
     }
     if automatic {
-        v.push(PlanStep::new("Remove older automatic backups").detail(format!("Keeps the newest {}", prefs.keep.max(1))).when(&[backups::STEP_PRUNE]).weight(0.5));
+        v.push(step("Remove older automatic backups", t!("Remove older automatic backups")).detail(t!("Keeps the newest {count}", count = prefs.keep.max(1))).also(&[backups::STEP_PRUNE]).weight(0.5));
     }
     v
 }
@@ -72,11 +91,11 @@ pub fn backup(prefs: &BackupPrefs, automatic: bool, encrypted: bool) -> Vec<Plan
 /// A backup into one file (`backup <file>`, the engine's own steps).
 pub fn backup_file() -> Vec<PlanStep> {
     vec![
-        PlanStep::new("Connect to the database").when(&["Connecting and inspecting"]).weight(0.5),
-        PlanStep::new("Dump the database").when(&["Dumping database"]).weight(4.),
-        PlanStep::new("Copy the telemetry history").when(&["Exporting telemetry", "Exporting ClickHouse telemetry"]).weight(4.),
-        PlanStep::new("Archive the file stores").when(&["Archiving file store"]),
-        PlanStep::new("Write the backup file").when(&["Writing manifest and archive"]).weight(2.),
+        step("Connect to the database", t!("Connect to the database")).also(&["Connecting and inspecting"]).weight(0.5),
+        step("Dump the database", t!("Dump the database")).also(&["Dumping database"]).weight(4.),
+        step("Copy the telemetry history", t!("Copy the telemetry history")).also(&["Exporting telemetry", "Exporting ClickHouse telemetry"]).weight(4.),
+        step("Archive the file stores", t!("Archive the file stores")).also(&["Archiving file store"]),
+        step("Write the backup file", t!("Write the backup file")).also(&["Writing manifest and archive"]).weight(2.),
     ]
 }
 
@@ -86,18 +105,24 @@ pub fn restore(req: &rf::Request) -> Vec<PlanStep> {
     rf::planned_steps(req)
         .into_iter()
         .map(|name| {
-            let (detail, weight) = match name.as_str() {
-                rf::STEP_SAFETY => ("Everything, before anything changes".to_string(), 3.),
-                rf::STEP_CHECK => (file.clone(), 1.),
-                rf::STEP_RESTORE => (if req.scope == Scope::Configuration { "Configuration only".into() } else { "PostgreSQL, telemetry and file stores".into() }, 5.),
-                rf::STEP_INTO_LIVE => (req.scope.label(), 5.),
-                rf::STEP_KEEP => ("This server's telemetry stays".into(), 2.),
-                rf::STEP_SCHEMA => (String::new(), 1.),
-                rf::STEP_SWITCH => ("SENTIENT restarts on it; the previous data comes back if it does not answer".into(), 2.),
-                rf::STEP_SETTINGS => (format!("{} setting{}", req.use_from_backup.len(), if req.use_from_backup.len() == 1 { "" } else { "s" }), 1.),
-                _ => (String::new(), 1.),
+            let n = req.use_from_backup.len();
+            let (shown, detail, weight) = match name.as_str() {
+                rf::STEP_SAFETY => (t!("Backing up the current data").to_string(), t!("Everything, before anything changes").to_string(), 3.),
+                rf::STEP_CHECK => (t!("Checking the backup file and its passphrase").to_string(), file.clone(), 1.),
+                rf::STEP_RESTORE => (
+                    t!("Restoring the backup beside the live data (and converting it)").to_string(),
+                    if req.scope == Scope::Configuration { t!("Configuration only").into() } else { t!("PostgreSQL, telemetry and file stores").into() },
+                    5.,
+                ),
+                rf::STEP_INTO_LIVE => (t!("Adding the backup's telemetry to the running data").to_string(), req.scope.label(), 5.),
+                rf::STEP_KEEP => (t!("Carrying this server's telemetry into the restored data").to_string(), t!("This server's telemetry stays").into(), 2.),
+                rf::STEP_SCHEMA => (t!("Bringing the data up to this SENTIENT's schema").to_string(), String::new(), 1.),
+                rf::STEP_SWITCH => (t!("Switching SENTIENT to the restored data and checking it answers").to_string(), t!("SENTIENT restarts on it; the previous data comes back if it does not answer").into(), 2.),
+                rf::STEP_SETTINGS => (t!("Applying the settings taken from the backup").to_string(), if n == 1 { t!("1 setting").to_string() } else { t!("{n} settings", n = n) }, 1.),
+                rf::STEP_DELETE => (t!("Deleting the data from before").to_string(), String::new(), 1.),
+                _ => (name.clone(), String::new(), 1.),
             };
-            PlanStep::new(name).detail(detail).weight(weight)
+            step(&name, shown).detail(detail).weight(weight)
         })
         .collect()
 }
@@ -107,22 +132,22 @@ pub fn restore(req: &rf::Request) -> Vec<PlanStep> {
 pub fn update(shape: Shape, download: Option<&str>, to: Option<&str>) -> Vec<PlanStep> {
     let mut v = Vec::new();
     if shape.docker {
-        v.push(PlanStep::new("Getting the new SENTIENT image").detail(to.map(|t| format!("SENTIENT {t}")).unwrap_or_default()).weight(3.));
-        v.push(PlanStep::new("Stopping SENTIENT"));
+        v.push(step("Getting the new SENTIENT image", t!("Getting the new SENTIENT image")).detail(to.map(|t| format!("SENTIENT {t}")).unwrap_or_default()).weight(3.));
+        v.push(step("Stopping SENTIENT", t!("Stopping SENTIENT")));
     } else {
         if let Some(d) = download {
-            v.push(PlanStep::new(format!("Downloading SENTIENT {d}")).detail("Checked against its SHA-256 and signature").when(&["Downloading SENTIENT"]).weight(3.));
+            v.push(PlanStep::new(t!("Downloading SENTIENT {version}", version = d)).detail(t!("Checked against its SHA-256 and signature")).also(&["Downloading SENTIENT"]).weight(3.));
         }
-        v.push(PlanStep::new("Unpacking the new SENTIENT").when(&["Unpacking"]));
-        v.push(PlanStep::new("Stopping SENTIENT").when(&["Stopping"]));
+        v.push(step("Unpacking the new SENTIENT", t!("Unpacking the new SENTIENT")).also(&["Unpacking"]));
+        v.push(step("Stopping SENTIENT", t!("Stopping SENTIENT")).also(&["Stopping"]));
     }
-    v.push(PlanStep::new("Checking the new version's database changes (dry run)").detail("Nothing changes if they would fail").weight(2.));
-    v.push(PlanStep::new("Copying the database before the update").detail("Kept until the next update, to go back to").when(&["Copying the database"]).weight(3.));
+    v.push(step("Checking the new version's database changes (dry run)", t!("Checking the new version's database changes (dry run)")).detail(t!("Nothing changes if they would fail")).weight(2.));
+    v.push(step("Copying the database before the update", t!("Copying the database before the update")).detail(t!("Kept until the next update, to go back to")).also(&["Copying the database"]).weight(3.));
     if !shape.docker {
-        v.push(PlanStep::new("Replacing the program files"));
+        v.push(step("Replacing the program files", t!("Replacing the program files")));
     }
-    v.push(PlanStep::new("Applying the database changes").weight(2.));
-    v.push(PlanStep::new("Starting SENTIENT").detail("And checking it stays up").when(&["Starting SENTIENT", "Checking SENTIENT stays up", "Waiting for SENTIENT"]).weight(2.));
+    v.push(step("Applying the database changes", t!("Applying the database changes")).weight(2.));
+    v.push(step("Starting SENTIENT", t!("Starting SENTIENT")).detail(t!("And checking it stays up")).also(&["Starting SENTIENT", "Checking SENTIENT stays up", "Waiting for SENTIENT"]).weight(2.));
     v
 }
 
@@ -130,7 +155,7 @@ pub fn update(shape: Shape, download: Option<&str>, to: Option<&str>) -> Vec<Pla
 /// the update, the update then the new image tag, or the tag alone.
 pub fn docker_to(shape: Shape, to: &str, how: crate::updating::DockerStep) -> Vec<PlanStep> {
     use crate::updating::DockerStep;
-    let tag = PlanStep::new(format!("Setting the image tag to {to}")).detail("The compose file names this release from now on").when(&["Setting the image tag", "Tagging the image SENTIENT runs", "Writing "]);
+    let tag = PlanStep::new(t!("Setting the image tag to {tag}", tag = to)).detail(t!("The compose file names this release from now on")).also(&["Setting the image tag", "Tagging the image SENTIENT runs", "Writing "]);
     match how {
         DockerStep::Update | DockerStep::AlreadyRunning => update(shape, None, Some(to)),
         DockerStep::UpdateAndPin => {
@@ -140,7 +165,7 @@ pub fn docker_to(shape: Shape, to: &str, how: crate::updating::DockerStep) -> Ve
         }
         DockerStep::QuickPin => vec![
             tag,
-            PlanStep::new("Starting SENTIENT").detail("Under the new tag, and checking it stays up").when(&["Starting SENTIENT", "Checking SENTIENT stays up", "Waiting for SENTIENT"]).weight(2.),
+            step("Starting SENTIENT", t!("Starting SENTIENT")).detail(t!("Under the new tag, and checking it stays up")).also(&["Starting SENTIENT", "Checking SENTIENT stays up", "Waiting for SENTIENT"]).weight(2.),
         ],
     }
 }
@@ -148,10 +173,10 @@ pub fn docker_to(shape: Shape, to: &str, how: crate::updating::DockerStep) -> Ve
 /// Going back to the version the last update replaced.
 pub fn rollback(shape: Shape) -> Vec<PlanStep> {
     vec![
-        PlanStep::new("Stopping SENTIENT").when(&["Stopping"]),
-        PlanStep::new(if shape.docker { "Putting the previous image back" } else { "Putting the previous program files back" }),
-        PlanStep::new("Putting the database from before the update back").detail("The one in use now is kept aside").when(&["Putting the database from before the update back"]).weight(3.),
-        PlanStep::new("Starting SENTIENT").when(&["Starting SENTIENT", "Checking SENTIENT stays up", "Waiting for SENTIENT"]).weight(2.),
+        step("Stopping SENTIENT", t!("Stopping SENTIENT")).also(&["Stopping"]),
+        if shape.docker { step("Putting the previous image back", t!("Putting the previous image back")) } else { step("Putting the previous program files back", t!("Putting the previous program files back")) },
+        step("Putting the database from before the update back", t!("Putting the database from before the update back")).detail(t!("The one in use now is kept aside")).also(&["Putting the database from before the update back"]).weight(3.),
+        step("Starting SENTIENT", t!("Starting SENTIENT")).also(&["Starting SENTIENT", "Checking SENTIENT stays up", "Waiting for SENTIENT"]).weight(2.),
     ]
 }
 
@@ -161,10 +186,10 @@ pub const STEP_REPAIR: &str = "Repairing SENTIENT";
 pub fn repair(shape: Shape, clickhouse_wsl: bool) -> Vec<PlanStep> {
     let mut v = Vec::new();
     if shape.windows && !shape.docker && clickhouse_wsl {
-        v.push(PlanStep::new("Making ClickHouse safe against unclean stops").when(&["Stopping ClickHouse cleanly"]));
+        v.push(step("Making ClickHouse safe against unclean stops", t!("Making ClickHouse safe against unclean stops")).also(&["Stopping ClickHouse cleanly"]));
     }
-    v.push(PlanStep::new(STEP_REPAIR).detail(if shape.docker { "Its compose file written again, the containers started" } else { "Its service and configuration written again, then started" }).weight(4.));
-    v.push(PlanStep::new("Restoring the Platform Manager").detail("Its program, menu entry and operator screen"));
+    v.push(step(STEP_REPAIR, t!("Repairing SENTIENT")).detail(if shape.docker { t!("Its compose file written again, the containers started") } else { t!("Its service and configuration written again, then started") }).weight(4.));
+    v.push(step("Restoring the Platform Manager", t!("Restoring the Platform Manager")).detail(t!("Its program, menu entry and operator screen")));
     v
 }
 
@@ -173,28 +198,28 @@ pub const STEP_UNINSTALL: &str = "Removing SENTIENT";
 
 pub fn uninstall(keep_data: bool) -> Vec<PlanStep> {
     vec![
-        PlanStep::new(STEP_UNINSTALL).detail(if keep_data { "The database is kept for a new install" } else { "With its database and telemetry" }).weight(4.),
-        PlanStep::new("Removing SENTIENT's shortcuts").detail("Menu entries, the operator screen and sign-in"),
+        step(STEP_UNINSTALL, t!("Removing SENTIENT")).detail(if keep_data { t!("The database is kept for a new install") } else { t!("With its database and telemetry") }).weight(4.),
+        step("Removing SENTIENT's shortcuts", t!("Removing SENTIENT's shortcuts")).detail(t!("Menu entries, the operator screen and sign-in")),
     ]
 }
 
 /// The change of database type (crate::migration::run).
 pub fn migration() -> Vec<PlanStep> {
     vec![
-        PlanStep::new("A full backup, history included").when(&["Backing up"]).weight(3.),
-        PlanStep::new("SENTIENT stops").when(&["Stopping", "Preparing ClickHouse", "Preparing the database"]),
-        PlanStep::new("SENTIENT starts on the new type").when(&["Starting SENTIENT on"]).weight(2.),
-        PlanStep::new("The history is copied month by month").when(&["Copying the history"]).weight(4.),
+        step("A full backup, history included", t!("A full backup, history included")).also(&["Backing up"]).weight(3.),
+        step("SENTIENT stops", t!("SENTIENT stops")).also(&["Stopping", "Preparing ClickHouse", "Preparing the database"]),
+        step("SENTIENT starts on the new type", t!("SENTIENT starts on the new type")).also(&["Starting SENTIENT on"]).weight(2.),
+        step("The history is copied month by month", t!("The history is copied month by month")).also(&["Copying the history"]).weight(4.),
     ]
 }
 
 /// Taking over a compose file someone else wrote (crate::adopt).
 pub fn takeover() -> Vec<PlanStep> {
     vec![
-        PlanStep::new("Writing the Platform Manager's compose file").when(&["Writing the Platform Manager's compose file"]),
-        PlanStep::new("Stopping SENTIENT").detail("Its containers are kept until the new ones answer").when(&["Stopping SENTIENT"]),
-        PlanStep::new("Starting SENTIENT from the Platform Manager's compose file").weight(3.),
-        PlanStep::new("Saving the installation record").when(&["Looking at the instance again", "Checking the Platform Manager can reach", "Saving the installation record"]),
+        step("Writing the Platform Manager's compose file", t!("Writing the Platform Manager's compose file")).also(&["Writing the Platform Manager's compose file"]),
+        step("Stopping SENTIENT", t!("Stopping SENTIENT")).detail(t!("Its containers are kept until the new ones answer")).also(&["Stopping SENTIENT"]),
+        step("Starting SENTIENT from the Platform Manager's compose file", t!("Starting SENTIENT from the Platform Manager's compose file")).weight(3.),
+        step("Saving the installation record", t!("Saving the installation record")).also(&["Looking at the instance again", "Checking the Platform Manager can reach", "Saving the installation record"]),
     ]
 }
 
@@ -206,35 +231,40 @@ pub fn move_steps(moves: &[Move], ov: Option<&Overview>, windows: bool) -> Vec<(
     if windows {
         let to = moves.first().map(|m| m.to.clone()).unwrap_or_default();
         return vec![
-            ("Stop the SENTIENT service".into(), "Stopping SENTIENT".into()),
-            ("Shut down the WSL distribution sentient (wsl --terminate, as sentient-clickhouse)".into(), "Shutting down".into()),
-            (format!("Copy ext4.vhdx to {to} and compare SHA-256"), "Copying".into()),
-            ("Point the distribution at the new file (wsl --manage sentient --move; export and import on WSL before 2.0)".into(), "Pointing".into()),
-            ("Start ClickHouse, then the SENTIENT service".into(), "Starting".into()),
-            ("Check SENTIENT and ClickHouse answer".into(), "Checking".into()),
+            (t!("Stop the SENTIENT service").into(), "Stopping SENTIENT".into()),
+            (t!("Shut down the WSL distribution sentient (wsl --terminate, as sentient-clickhouse)").into(), "Shutting down".into()),
+            (t!("Copy ext4.vhdx to {folder} and compare SHA-256", folder = to), "Copying".into()),
+            (t!("Point the distribution at the new file (wsl --manage sentient --move; export and import on WSL before 2.0)").into(), "Pointing".into()),
+            (t!("Start ClickHouse, then the SENTIENT service").into(), "Starting".into()),
+            (t!("Check SENTIENT and ClickHouse answer").into(), "Checking".into()),
         ];
     }
     if stops {
-        v.push(("Stop SENTIENT".to_string(), "Stopping SENTIENT".to_string()));
+        v.push((t!("Stop SENTIENT").to_string(), "Stopping SENTIENT".to_string()));
     }
     for m in moves {
-        v.push((format!("Copy {} data to {}", m.store.label(), m.to), format!("Copying {} data", m.store.label())));
+        v.push((t!("Copy {store} data to {folder}", store = m.store.label(), folder = m.to), format!("Copying {} data", m.store.label())));
     }
     for m in moves {
         v.push((
-            if moves.len() == 1 { "Verify sizes and checksums".to_string() } else { format!("Verify {} (sizes and checksums)", m.store.label()) },
+            if moves.len() == 1 { t!("Verify sizes and checksums").to_string() } else { t!("Verify {store} (sizes and checksums)", store = m.store.label()) },
             format!("Verifying {}", m.store.label()),
         ));
     }
     for m in moves.iter().filter(|m| m.store != Store::Backups) {
         let vol = ov.and_then(|ov| ov.places.iter().find(|p| p.store == m.store)).map(|p| p.volume.clone()).unwrap_or_default();
         let key = if vol.is_empty() { format!("Pointing the {}", m.store.label()) } else { format!("Pointing the {vol} volume") };
-        v.push((format!("Point the {} volume at the new folder (bind mount)", if vol.is_empty() { m.store.label() } else { vol.as_str() }), key));
+        v.push((t!("Point the {volume} volume at the new folder (bind mount)", volume = if vol.is_empty() { m.store.label() } else { vol.as_str() }), key));
     }
     if stops {
-        v.push(("Start SENTIENT".to_string(), "Starting SENTIENT".to_string()));
+        v.push((t!("Start SENTIENT").to_string(), "Starting SENTIENT".to_string()));
         let dbs: Vec<&str> = moves.iter().filter(|m| m.store.is_database()).map(|m| m.store.label()).collect();
-        let t = if dbs.is_empty() { "Check SENTIENT answers".to_string() } else { format!("Check SENTIENT answers and {} {} the same rows", dbs.join(" and "), if dbs.len() == 1 { "holds" } else { "hold" }) };
+        let t = match dbs.as_slice() {
+            [] => t!("Check SENTIENT answers").to_string(),
+            [one] => t!("Check SENTIENT answers and {database} holds the same rows", database = one),
+            [first, second] => t!("Check SENTIENT answers and {first} and {second} hold the same rows", first = first, second = second),
+            more => t!("Check SENTIENT answers and {databases} hold the same rows", databases = more.join(" and ")),
+        };
         v.push((t, "Checking SENTIENT answers".to_string()));
     }
     v
@@ -245,14 +275,24 @@ pub fn move_data(moves: &[Move], ov: Option<&Overview>, windows: bool) -> Vec<Pl
         .into_iter()
         .map(|(title, key)| {
             let w = if key.starts_with("Copying") || key.starts_with("Verifying") { 4. } else { 1. };
-            PlanStep::new(title).when(&[key.as_str()]).weight(w)
+            PlanStep::new(title).also(&[key.as_str()]).weight(w)
         })
         .collect()
 }
 
 /// The changes a newer Platform Manager makes in the installation.
 pub fn changes(pending: &[crate::changes::Change]) -> Vec<PlanStep> {
-    crate::changes::planned_steps(pending).into_iter().map(PlanStep::new).collect()
+    use crate::changes::{START, STOP};
+    let restarts = pending.iter().any(|c| c.restarts);
+    let mut v = Vec::new();
+    if restarts {
+        v.push(step(STOP, t!("Stopping SENTIENT")));
+    }
+    v.extend(pending.iter().map(|c| step(c.step, c.shown_step)));
+    if restarts {
+        v.push(step(START, t!("Starting SENTIENT")));
+    }
+    v
 }
 
 /// Restarting a server (crate::manager::server_card): the window drives
@@ -269,12 +309,12 @@ pub const STEP_SHUTDOWN_SENT: &str = "Shut down sent";
 #[cfg_attr(not(feature = "gui"), allow(dead_code))]
 pub fn server_restart(windows: bool) -> Vec<PlanStep> {
     vec![
-        PlanStep::new(STEP_RESTART_SENT).detail(format!("SENTIENT and its database stopped cleanly first, then {}", if windows { "shutdown /r" } else { "systemctl reboot" })).weight(1.),
-        PlanStep::new(STEP_WENT_DOWN).detail("Until the connection really drops").weight(0.5),
-        PlanStep::new(STEP_COMING_BACK).detail("Reconnecting; gives up after 10 min").weight(3.),
-        PlanStep::new(STEP_RESTARTED).detail("Its start time is new").weight(0.5),
-        PlanStep::new(STEP_RUNNING).weight(2.),
-        PlanStep::new(STEP_ANSWERS).weight(1.),
+        step(STEP_RESTART_SENT, t!("Restart sent")).detail(t!("SENTIENT and its database stopped cleanly first, then {command}", command = if windows { "shutdown /r" } else { "systemctl reboot" })).weight(1.),
+        step(STEP_WENT_DOWN, t!("Server went down")).detail(t!("Until the connection really drops")).weight(0.5),
+        step(STEP_COMING_BACK, t!("Waiting for the server to come back")).detail(t!("Reconnecting; gives up after 10 min")).weight(3.),
+        step(STEP_RESTARTED, t!("Check it really restarted")).detail(t!("Its start time is new")).weight(0.5),
+        step(STEP_RUNNING, t!("SENTIENT and database running")).weight(2.),
+        step(STEP_ANSWERS, t!("SENTIENT answers on its web address")).weight(1.),
     ]
 }
 
@@ -282,17 +322,17 @@ pub fn server_restart(windows: bool) -> Vec<PlanStep> {
 #[cfg_attr(not(feature = "gui"), allow(dead_code))]
 pub fn server_shutdown(windows: bool) -> Vec<PlanStep> {
     vec![
-        PlanStep::new(STEP_SHUTDOWN_SENT).detail(format!("SENTIENT and its database stopped cleanly first, then {}", if windows { "shutdown /s" } else { "systemctl poweroff" })),
-        PlanStep::new(STEP_WENT_DOWN).detail("Until the connection really drops").weight(0.5),
+        step(STEP_SHUTDOWN_SENT, t!("Shut down sent")).detail(t!("SENTIENT and its database stopped cleanly first, then {command}", command = if windows { "shutdown /s" } else { "systemctl poweroff" })),
+        step(STEP_WENT_DOWN, t!("Server went down")).detail(t!("Until the connection really drops")).weight(0.5),
     ]
 }
 
 /// Restarting Docker (crate::server_ops).
 pub fn docker_restart(sentient_on_docker: bool) -> Vec<PlanStep> {
     use crate::server_ops as so;
-    let mut v = vec![PlanStep::new(so::STEP_DOCKER_RESTART).detail("Its containers stop and start with it"), PlanStep::new(so::STEP_DOCKER_WAIT).weight(0.5)];
+    let mut v = vec![step(so::STEP_DOCKER_RESTART, t!("Restart Docker")).detail(t!("Its containers stop and start with it")), step(so::STEP_DOCKER_WAIT, t!("Wait for Docker to answer")).weight(0.5)];
     if sentient_on_docker {
-        v.push(PlanStep::new(so::STEP_DOCKER_SENTIENT).detail("Its containers started").weight(2.));
+        v.push(step(so::STEP_DOCKER_SENTIENT, t!("SENTIENT running again")).detail(t!("Its containers started")).weight(2.));
     }
     v
 }
@@ -301,9 +341,9 @@ pub fn docker_restart(sentient_on_docker: bool) -> Vec<PlanStep> {
 pub fn system_updates() -> Vec<PlanStep> {
     use crate::server_ops as so;
     vec![
-        PlanStep::new(so::STEP_UPD_LOOK).detail("The package lists read again"),
-        PlanStep::new(so::STEP_UPD_INSTALL).weight(6.),
-        PlanStep::new(so::STEP_UPD_CHECK).weight(0.3),
+        step(so::STEP_UPD_LOOK, t!("Look for updates")).detail(t!("The package lists read again")),
+        step(so::STEP_UPD_INSTALL, t!("Download and install the updates")).weight(6.),
+        step(so::STEP_UPD_CHECK, t!("Check whether a restart is needed")).weight(0.3),
     ]
 }
 

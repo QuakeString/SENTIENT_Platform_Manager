@@ -67,7 +67,7 @@ pub struct JobView {
 impl JobView {
     /// `title` names the action ("Backing up DEV-01").
     pub fn new(id: &'static str, title: impl Into<String>, job: &Entity<Job>) -> Self {
-        Self { id, title: title.into(), job: job.clone(), pill: None, result: None, extra: Vec::new(), actions: Vec::new(), cancel: Cancel::Cannot(NO_CANCEL), hide_line: None, paused: None }
+        Self { id, title: title.into(), job: job.clone(), pill: None, result: None, extra: Vec::new(), actions: Vec::new(), cancel: Cancel::Cannot(t!("This job cannot be stopped half-way without leaving SENTIENT in between; it puts things back itself when a step fails.")), hide_line: None, paused: None }
     }
 
     /// A pill of the page's own ("Rolled back") instead of Running/Done/Failed.
@@ -120,10 +120,10 @@ impl JobView {
         let running = matches!(state, JobState::Running);
         let warning = job.warning().map(|(m, _)| m.clone()).filter(|_| matches!(state, JobState::Done(_)));
         let (pill, tone) = self.pill.clone().unwrap_or(match &state {
-            JobState::Running | JobState::Idle => ("Running".into(), Tone::Neutral),
-            JobState::Done(_) if warning.is_some() => ("Done".into(), Tone::Warn),
-            JobState::Done(_) => ("Done".into(), Tone::Good),
-            JobState::Failed(_) => ("Failed".into(), Tone::Bad),
+            JobState::Running | JobState::Idle => (t!("Running").into(), Tone::Neutral),
+            JobState::Done(_) if warning.is_some() => (t!("Done").into(), Tone::Warn),
+            JobState::Done(_) => (t!("Done").into(), Tone::Good),
+            JobState::Failed(_) => (t!("Failed").into(), Tone::Bad),
         });
         let rows = job.rows();
         let n = rows.len();
@@ -133,19 +133,19 @@ impl JobView {
         let paused = self.paused.clone().filter(|_| matches!(state, JobState::Failed(_)));
         let nums = match &state {
             JobState::Failed(_) if paused.is_some() => match at {
-                Some(i) if n > 0 => format!("Continues at step {} of {n} after the restart · {elapsed}", i + 1),
-                _ => format!("Continues after the restart · {elapsed}"),
+                Some(i) if n > 0 => t!("Continues at step {step} of {count} after the restart · {elapsed}", step = i + 1, count = n, elapsed = elapsed),
+                _ => t!("Continues after the restart · {elapsed}", elapsed = elapsed),
             },
-            JobState::Done(_) if n > 0 => format!("All {n} steps · {elapsed}"),
-            JobState::Done(_) => format!("Finished · {elapsed}"),
+            JobState::Done(_) if n > 0 => t!("All {count} steps · {elapsed}", count = n, elapsed = elapsed),
+            JobState::Done(_) => t!("Finished · {elapsed}", elapsed = elapsed),
             JobState::Failed(_) => match at {
-                Some(i) if n > 0 => format!("Stopped at step {} of {n} · {elapsed}", i + 1),
-                _ => format!("Stopped · {elapsed}"),
+                Some(i) if n > 0 => t!("Stopped at step {step} of {count} · {elapsed}", step = i + 1, count = n, elapsed = elapsed),
+                _ => t!("Stopped · {elapsed}", elapsed = elapsed),
             },
             _ => match at {
-                Some(i) => format!("Step {} of {n} · {elapsed} · {pct:.0}%", i + 1),
-                None if n > 0 => format!("Starting · {n} steps · {elapsed}"),
-                None => format!("Starting · {elapsed}"),
+                Some(i) => t!("Step {step} of {count} · {elapsed} · {percent}%", step = i + 1, count = n, elapsed = elapsed, percent = format!("{pct:.0}")),
+                None if n > 0 => t!("Starting · {count} steps · {elapsed}", count = n, elapsed = elapsed),
+                None => t!("Starting · {elapsed}", elapsed = elapsed),
             },
         };
         let bar_color = match &state {
@@ -173,7 +173,7 @@ impl JobView {
                 _ => r.step.detail.clone(),
             };
             let time = match r.state {
-                RowState::Skipped => "Skipped".to_string(),
+                RowState::Skipped => t!("Skipped").to_string(),
                 RowState::Pending => String::new(),
                 _ => r.time().map(clock).unwrap_or_default(),
             };
@@ -207,15 +207,15 @@ impl JobView {
         let mut foot: Vec<AnyElement> = Vec::new();
         if running {
             match self.cancel {
-                Cancel::Can(on) => foot.push(ui::button(SharedString::from(format!("{}-cancel", self.id))).outline().label("Cancel").on_click(move |_, w, cx| on(w, cx)).into_any_element()),
+                Cancel::Can(on) => foot.push(ui::button(SharedString::from(format!("{}-cancel", self.id))).outline().label(t!("Cancel")).on_click(move |_, w, cx| on(w, cx)).into_any_element()),
                 Cancel::Cannot(why) => foot.push(
                     div()
                         .id(SharedString::from(format!("{}-cancel-why", self.id)))
-                        .child(ui::button(SharedString::from(format!("{}-cancel", self.id))).outline().label("Cancel").disabled(true))
+                        .child(ui::button(SharedString::from(format!("{}-cancel", self.id))).outline().label(t!("Cancel")).disabled(true))
                         .tooltip(crate::ui::tooltip(why))
                         .into_any_element(),
                 ),
-                Cancel::Hide(on) => foot.push(ui::button(SharedString::from(format!("{}-hide", self.id))).outline().label("Hide").on_click(move |_, w, cx| on(w, cx)).into_any_element()),
+                Cancel::Hide(on) => foot.push(ui::button(SharedString::from(format!("{}-hide", self.id))).outline().label(t!("Hide")).on_click(move |_, w, cx| on(w, cx)).into_any_element()),
             }
         } else {
             foot.extend(self.actions);
@@ -245,8 +245,6 @@ impl JobView {
         v_flex().gap(px(ui::GAP)).child(status).child(log_card(theme, self.id, &self.job, job, running, self.hide_line))
     }
 }
-
-const NO_CANCEL: &str = "This job cannot be stopped half-way without leaving SENTIENT in between; it puts things back itself when a step fails.";
 
 /// "1:05", "12:40", "1:02:03".
 pub fn clock(d: std::time::Duration) -> String {
@@ -303,7 +301,7 @@ fn log_card(theme: &gpui_kit::component::Theme, id: &'static str, entity: &Entit
     if follow.get() && count > 0 {
         handle.scroll_to_item(count - 1, gpui_kit::ScrollStrategy::Bottom);
     }
-    let kept_note = (job.log_total() > count).then(|| format!("The last {count} of {} lines; Save has them all", job.log_total()));
+    let kept_note = (job.log_total() > count).then(|| t!("The last {count} of {total} lines; Save has them all", count = count, total = job.log_total()));
     let (copy_job, save_job) = (entity.clone(), entity.clone());
     let colors = (theme.foreground, theme.primary, theme.danger, theme.muted_foreground);
     let list_job = entity.clone();
@@ -340,13 +338,13 @@ fn log_card(theme: &gpui_kit::component::Theme, id: &'static str, entity: &Entit
             h_flex()
                 .gap(ui::button_gap())
                 .items_center()
-                .child(div().flex_1().min_w_0().font_weight(FontWeight::MEDIUM).child("Log"))
+                .child(div().flex_1().min_w_0().font_weight(FontWeight::MEDIUM).child(t!("Log")))
                 .when_some(kept_note, |r, t| r.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.)).text_color(theme.muted_foreground).child(t)))
-                .child(ui::probed(ui::button(SharedString::from(format!("{id}-log-copy"))).outline().label("Copy").disabled(count == 0).on_click(move |_, _, cx| {
+                .child(ui::probed(ui::button(SharedString::from(format!("{id}-log-copy"))).outline().label(t!("Copy")).disabled(count == 0).on_click(move |_, _, cx| {
                     let text = copy_job.read(cx).log_text();
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                 })))
-                .child(ui::probed(ui::button(SharedString::from(format!("{id}-log-save"))).outline().label("Save").disabled(count == 0).on_click(move |_, _, cx| save_log(&save_job, cx)))),
+                .child(ui::probed(ui::button(SharedString::from(format!("{id}-log-save"))).outline().label(t!("Save")).disabled(count == 0).on_click(move |_, _, cx| save_log(&save_job, cx)))),
         )
         .child(
             div()
@@ -368,12 +366,12 @@ fn log_card(theme: &gpui_kit::component::Theme, id: &'static str, entity: &Entit
                 .line_height(px(LINE_H))
                 .overflow_hidden()
                 .child(if count == 0 {
-                    div().p_3().text_color(theme.muted_foreground).child(if running { "Waiting for the first lines…" } else { "No log lines." }).into_any_element()
+                    div().p_3().text_color(theme.muted_foreground).child(if running { t!("Waiting for the first lines…") } else { t!("No log lines.") }).into_any_element()
                 } else {
                     list.into_any_element()
                 })
                 .when(!follow.get() && count > 0, |d| {
-                    d.child(div().absolute().right(px(14.)).bottom(px(12.)).child(ui::probed(ui::button(SharedString::from(format!("{id}-log-latest"))).primary().icon(IconName::ChevronDown).label("Latest").on_click(move |_, _, cx| {
+                    d.child(div().absolute().right(px(14.)).bottom(px(12.)).child(ui::probed(ui::button(SharedString::from(format!("{id}-log-latest"))).primary().icon(IconName::ChevronDown).label(t!("Latest")).on_click(move |_, _, cx| {
                         at_end.set(true);
                         let n = jump_job.read(cx).log().len();
                         if n > 0 {
@@ -401,7 +399,7 @@ fn save_log(job: &Entity<Job>, cx: &mut App) {
             _ => std::fs::write(&path, text),
         };
         if let Err(e) = r {
-            cx.update(|cx| ui::show_error("The log was not saved", format!("{}: {e}", path.display()), cx));
+            cx.update(|cx| ui::show_error(t!("The log was not saved"), format!("{}: {e}", path.display()), cx));
         }
     })
     .detach();
@@ -409,7 +407,7 @@ fn save_log(job: &Entity<Job>, cx: &mut App) {
 
 /// "Back to <page>".
 pub fn back_button(id: &'static str, page: &str, on: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
-    crate::ui::button(id).outline().label(format!("Back to {page}")).on_click(move |_, window, cx| on(window, cx)).into_any_element()
+    crate::ui::button(id).outline().label(t!("Back to {page}", page = page)).on_click(move |_, window, cx| on(window, cx)).into_any_element()
 }
 
 /// Screens and the layout test: SPM_DEBUG_JOB_LOG=<lines>[:<step>] fills
