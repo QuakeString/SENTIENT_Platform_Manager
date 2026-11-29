@@ -1085,21 +1085,23 @@ impl LicencePage {
             return None;
         }
         let what = st.over_limit_entities.first().cloned().or_else(|| r.usage.as_ref().and_then(|u| u.over_limit.first().cloned()))?;
-        let noun = crate::licence::entity_noun(&what);
         let days = st.days_over_limit.unwrap_or(0);
-        let lead = if days == 1 { t!("Over the {noun} limit for 1 day.", noun = noun) } else { t!("Over the {noun} limit for {days} days.", noun = noun, days = days) };
         let lkey = crate::licence::ALL_LIMITS.iter().find(|(_, _, u)| *u == Some(what.as_str())).map(|(_, k, _)| *k).unwrap_or("");
+        // The limit's own label ("Devices"): every language says it as a
+        // heading, with no plural to build around a noun.
+        let label = if lkey.is_empty() { what.clone() } else { crate::licence::limit_label(lkey).to_string() };
+        let lead = if days == 1 { t!("{what}: over the licence limit for 1 day.", what = label) } else { t!("{what}: over the licence limit for {days} days.", what = label, days = days) };
         let max = r.status.limits.as_ref().and_then(|l| l.get(lkey)).and_then(serde_json::Value::as_i64);
         let used = r.usage.as_ref().and_then(|u| u.usage.get(&what)).and_then(serde_json::Value::as_i64);
         let mut text = match (used, max) {
-            (Some(u), Some(m)) => t!("{used} {noun}s on a {max}-{noun} licence.", used = crate::licence::grouped(u), max = crate::licence::grouped(m), noun = noun) + " ",
+            (Some(u), Some(m)) => t!("{used} in use; the licence allows {max}.", used = crate::licence::grouped(u), max = crate::licence::grouped(m)) + " ",
             _ => String::new(),
         };
         text += &match st.days_until_blocked {
-            Some(0) => t!("SENTIENT blocks new {noun}s now, until {noun}s are removed or the licence is raised.", noun = noun),
-            Some(1) => t!("SENTIENT is blocked in 1 day unless {noun}s are removed or the licence is raised.", noun = noun),
-            Some(d) => t!("SENTIENT is blocked in {days} days unless {noun}s are removed or the licence is raised.", days = d, noun = noun),
-            None => t!("Remove {noun}s or raise the licence.", noun = noun),
+            Some(0) => t!("SENTIENT blocks adding more now, until the number is brought down or the licence is raised.").to_string(),
+            Some(1) => t!("SENTIENT is blocked in 1 day unless the number is brought down or the licence is raised.").to_string(),
+            Some(d) => t!("SENTIENT is blocked in {days} days unless the number is brought down or the licence is raised.", days = d),
+            None => t!("Bring the number down or raise the licence.").to_string(),
         };
         let buy = ui::button("licence-over-buy").outline().icon(icon("cart")).label(t!("Buy a licence")).on_click(|_, _, cx| ui::open_url(crate::licence::BUY_URL, cx)).into_any_element();
         Some(banner(theme, Tone::Bad, Some(&lead), text, Some(buy)))

@@ -1021,10 +1021,10 @@ impl RestoreFlow {
                         false,
                         t!("This backup is damaged"),
                         match (names.len() == 1, sound == 1) {
-                            (true, true) => t!("{parts} does not match its SHA-256. The other {n} part are sound.", parts = names.join(", "), n = sound),
+                            (true, true) => t!("{parts} does not match its SHA-256. The other part is sound.", parts = names.join(", "), n = sound),
                             (true, false) => t!("{parts} does not match its SHA-256. The other {n} parts are sound.", parts = names.join(", "), n = sound),
-                            (false, true) => t!("{parts} do not match its SHA-256. The other {n} part are sound.", parts = names.join(", "), n = sound),
-                            (false, false) => t!("{parts} do not match its SHA-256. The other {n} parts are sound.", parts = names.join(", "), n = sound),
+                            (false, true) => t!("{parts} do not match their SHA-256. The other part is sound.", parts = names.join(", "), n = sound),
+                            (false, false) => t!("{parts} do not match their SHA-256. The other {n} parts are sound.", parts = names.join(", "), n = sound),
                         },
                         &steps,
                         acts,

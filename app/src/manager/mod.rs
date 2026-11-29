@@ -1724,7 +1724,7 @@ impl Manager {
             let this = crate::updates::manager_version();
             let text = if pending > 0 {
                 if pending == 1 {
-                    t!("Platform Manager updated to {version} (from {from}). 1 change for this installation are waiting on the Update screen.", version = this, from = from)
+                    t!("Platform Manager updated to {version} (from {from}). 1 change for this installation is waiting on the Update screen.", version = this, from = from)
                 } else {
                     t!("Platform Manager updated to {version} (from {from}). {n} changes for this installation are waiting on the Update screen.", version = this, from = from, n = pending)
                 }
