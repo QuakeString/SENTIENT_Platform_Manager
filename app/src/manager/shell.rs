@@ -88,11 +88,11 @@ pub fn see_through_why_not() -> Option<&'static str> {
         return None;
     }
     if GL_ONLY.with(|g| g.get()) {
-        return Some("The menu cannot be translucent without Vulkan graphics: install your graphics card's Vulkan driver (on Arch vulkan-intel, vulkan-radeon or nvidia-utils; on Debian and Ubuntu mesa-vulkan-drivers), then start the Platform Manager again.");
+        return Some(t!("The menu cannot be translucent without Vulkan graphics: install your graphics card's Vulkan driver (on Arch vulkan-intel, vulkan-radeon or nvidia-utils; on Debian and Ubuntu mesa-vulkan-drivers), then start the Platform Manager again."));
     }
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase();
     let blurs = desktop.contains("KDE") || desktop.contains("HYPRLAND") || picom_runs();
-    if blurs { None } else { Some("Needs a desktop that blurs what is behind a window: KDE Plasma, Hyprland, picom, or Windows. Here the menu is solid.") }
+    if blurs { None } else { Some(t!("Needs a desktop that blurs what is behind a window: KDE Plasma, Hyprland, picom, or Windows. Here the menu is solid.")) }
 }
 
 pub fn see_through_supported() -> bool {
@@ -525,7 +525,7 @@ impl Manager {
         let items = Page::menu(self.open_gateway_only()).into_iter().map(|page| {
             row(page.id(), page.icon(), page.title().into(), page == current)
                 .when(page == Page::Files && files_new && !rail, |r| {
-                    r.child(div().flex_1()).child(div().px(px(7.)).rounded_full().bg(theme.muted).text_size(px(11.)).text_color(theme.muted_foreground).child("New"))
+                    r.child(div().flex_1()).child(div().px(px(7.)).rounded_full().bg(theme.muted).text_size(px(11.)).text_color(theme.muted_foreground).child(t!("New")))
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
                 // Platform settings with changes not applied asks first
@@ -588,7 +588,7 @@ impl Manager {
                             this.logo_hover = false;
                             cx.notify();
                         }))
-                        .tooltip(crate::ui::tooltip("Unfold menu"))
+                        .tooltip(crate::ui::tooltip(t!("Unfold menu")))
                 })
                 // The swap cross-fades (150 ms, the app's ease-out): the logo
                 // fades and shrinks a little as the unfold button fades in,
@@ -647,7 +647,7 @@ impl Manager {
                             .text_color(theme.muted_foreground)
                             .hover(|d| d.bg(theme.list_hover))
                             .child(menu_icon("panel-left-close").size(px(ICON)))
-                            .tooltip(crate::ui::tooltip("Fold menu"))
+                            .tooltip(crate::ui::tooltip(t!("Fold menu")))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if forced {
                                     this.menu_overlay = false;
@@ -684,7 +684,7 @@ impl Manager {
                 .cursor_pointer()
                 .when(!on, |d| d.hover(|d| d.bg(theme.list_hover)))
                 .child(menu_icon("sliders-horizontal").size(px(ICON)))
-                .tooltip(crate::ui::tooltip("About and preferences"))
+                .tooltip(crate::ui::tooltip(t!("About and preferences")))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.page = Page::About;
                     this.menu_overlay = false;
@@ -731,7 +731,7 @@ impl Manager {
                                                         .text_size(px(11.))
                                                         .font_weight(FontWeight::SEMIBOLD)
                                                         .cursor_pointer()
-                                                        .child("Update")
+                                                        .child(t!("Update"))
                                                         .on_click(cx.listener(|this, _, _, cx| {
                                                             this.page = Page::Update;
                                                             this.menu_overlay = false;

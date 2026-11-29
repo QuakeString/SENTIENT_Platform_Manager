@@ -69,29 +69,29 @@ impl AboutPage {
             })
         };
         let tray_help = if p.show_tray && !crate::bg_app::tray_up(cx) {
-            "This desktop shows no tray icons (on GNOME, the AppIndicator extension adds them): the Platform Manager runs as without a tray."
+            t!("This desktop shows no tray icons (on GNOME, the AppIndicator extension adds them): the Platform Manager runs as without a tray.")
         } else {
-            "An icon by the clock: click it to open or close the window; its menu has the latest notifications, the instances and Exit. The instances are checked in the background."
+            t!("An icon by the clock: click it to open or close the window; its menu has the latest notifications, the instances and Exit. The instances are checked in the background.")
         };
         let mut rows = vec![
-            pref_row(theme, "Show in the system tray", Some(tray_help), Switch::new("bg-tray").checked(p.show_tray).on_click(set(|p, v| p.show_tray = v))).into_any_element(),
+            pref_row(theme, t!("Show in the system tray"), Some(tray_help), Switch::new("bg-tray").checked(p.show_tray).on_click(set(|p, v| p.show_tray = v))).into_any_element(),
             pref_row(
                 theme,
-                "Start at sign-in",
-                Some("In the background, with the tray icon; the window opens when you click it."),
+                t!("Start at sign-in"),
+                Some(t!("In the background, with the tray icon; the window opens when you click it.")),
                 Switch::new("bg-signin").checked(p.show_tray && crate::background::autostart_on()).disabled(!p.show_tray).on_click(set(|p, v| p.start_at_signin = v)),
             )
             .into_any_element(),
             pref_row(
                 theme,
-                "Closing the window quits",
-                Some("Off: closing the window leaves the Platform Manager in the tray. Exit from the tray menu quits."),
+                t!("Closing the window quits"),
+                Some(t!("Off: closing the window leaves the Platform Manager in the tray. Exit from the tray menu quits.")),
                 Switch::new("bg-close").checked(!p.show_tray || p.close_quits).disabled(!p.show_tray).on_click(set(|p, v| p.close_quits = v)),
             )
             .into_any_element(),
         ];
         if let Some(e) = &self.bg_error {
-            rows.push(ui::outcome(theme, Tone::Bad, format!("Could not change starting at sign-in: {e}")).into_any_element());
+            rows.push(ui::outcome(theme, Tone::Bad, t!("Could not change starting at sign-in: {error}", error = e)).into_any_element());
         }
         rows
     }
@@ -137,19 +137,19 @@ impl AboutPage {
         // On the label's line (ui::row_text).
         let value = |t: String| ui::row_text(t).into_any_element();
         let host = company::WEBSITE.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/');
-        let build = format!(
-            "{} · commit {} · built {} · {}",
-            crate::updates::manager_version(),
-            crate::updates::build_commit(),
-            crate::updates::build_date(),
-            crate::updates::build_profile()
+        let build = t!(
+            "{version} · commit {commit} · built {date} · {profile}",
+            version = crate::updates::manager_version(),
+            commit = crate::updates::build_commit(),
+            date = crate::updates::build_date(),
+            profile = crate::updates::build_profile()
         );
         let rows = vec![
-            ui::SettingRow::wide("Website", None, link("about-website", host, company::WEBSITE.to_string())),
-            ui::SettingRow::wide("Support", None, link("about-email", company::SUPPORT_EMAIL, format!("mailto:{}", company::SUPPORT_EMAIL))),
+            ui::SettingRow::wide(t!("Website"), None, link("about-website", host, company::WEBSITE.to_string())),
+            ui::SettingRow::wide(t!("Support"), None, link("about-email", company::SUPPORT_EMAIL, format!("mailto:{}", company::SUPPORT_EMAIL))),
             ui::SettingRow::wide(
-                "Build",
-                Some("The version, the commit it was built from, the day it was built and whether it is a release or a debug build. Copy version info puts this on the clipboard for a support request.".into()),
+                t!("Build"),
+                Some(t!("The version, the commit it was built from, the day it was built and whether it is a release or a debug build. Copy version info puts this on the clipboard for a support request.").into()),
                 value(build),
             ),
         ];
@@ -192,12 +192,12 @@ impl AboutPage {
                         crate::ui::button("about-copy-version")
                             .outline()
                             .icon(if self.copied { IconName::Check } else { IconName::Copy })
-                            .label(if self.copied { "Copied" } else { "Copy version info" })
+                            .label(if self.copied { t!("Copied") } else { t!("Copy version info") })
                             .on_click(cx.listener(|this, _, _, cx| this.copy_version_info(cx)))
                             .into_any_element(),
                         crate::ui::button("about-licences")
                             .outline()
-                            .label("Third-party licences")
+                            .label(t!("Third-party licences"))
                             .on_click(|_, _, cx| open_licences(cx))
                             .into_any_element(),
                     ])
@@ -285,17 +285,17 @@ impl Render for AboutPage {
         let store = crate::store::is_store();
         let state: Option<(Tone, &str)> = match (&u.found, u.manager()) {
             _ if store => None,
-            (_, Some(_)) => Some((Tone::Warn, "Update available")),
-            (Some(f), None) if f.manager.is_ok() => Some((Tone::Good, "Up to date")),
+            (_, Some(_)) => Some((Tone::Warn, t!("Update available"))),
+            (Some(f), None) if f.manager.is_ok() => Some((Tone::Good, t!("Up to date"))),
             _ => None,
         };
         // The version alone until a check has answered, then what it found.
-        let checked_line = match (&u.found, u.manager()) {
-            _ if store => format!(". {}", crate::updates::STORE_UPDATES),
-            _ if checking => " · checking for updates…".to_string(),
-            (_, Some(o)) => format!(" · {} available", o.version),
-            (Some(f), None) if f.manager.is_ok() => " · up to date".to_string(),
-            _ => String::new(),
+        let version_line = match (&u.found, u.manager()) {
+            _ if store => t!("Version {version}. {store_updates}", version = version, store_updates = crate::updates::store_updates()),
+            _ if checking => t!("Version {version} · checking for updates…", version = version),
+            (_, Some(o)) => t!("Version {version} · {new} available", version = version, new = o.version),
+            (Some(f), None) if f.manager.is_ok() => t!("Version {version} · up to date", version = version),
+            _ => t!("Version {version}", version = version),
         };
         let _ = &last;
         // The mockup's K6: one centred column; the product line with its
@@ -312,7 +312,7 @@ impl Render for AboutPage {
                         .flex_1()
                         .min_w(px(200.))
                         .child(div().text_size(px(16.)).font_weight(FontWeight::MEDIUM).child("SENTIENT Platform Manager"))
-                        .child(div().text_sm().text_color(theme.muted_foreground).child(format!("Version {version}{checked_line}"))),
+                        .child(div().text_sm().text_color(theme.muted_foreground).child(version_line)),
                 )
                 .child(
                     h_flex()
@@ -320,12 +320,12 @@ impl Render for AboutPage {
                         .flex_wrap()
                         .items_center()
                         .when_some(state, |r, (tone, text)| r.child(ui::pill(&theme, tone, text)))
-                        .child(crate::ui::probed(crate::ui::button("about-notes").outline().label("What's new").on_click(cx.listener(|_, _, _, cx| cx.emit(ShowWhatsNew)))))
+                        .child(crate::ui::probed(crate::ui::button("about-notes").outline().label(t!("What's new")).on_click(cx.listener(|_, _, _, cx| cx.emit(ShowWhatsNew)))))
                         .when(!store, |r| {
                             r.child(crate::ui::probed(
                                 crate::ui::button("about-check")
                                     .outline()
-                                    .label(if checking { "Checking" } else { "Check for updates" })
+                                    .label(if checking { t!("Checking") } else { t!("Check for updates") })
                                     .disabled(checking)
                                     .on_click(cx.listener(|this, _, _, cx| this.updates.update(cx, |u, cx| u.check_now(cx)))),
                             ))
@@ -337,8 +337,8 @@ impl Render for AboutPage {
                 .on_click(cx.listener(move |this, _, _, cx| this.updates.update(cx, |u, cx| u.set_channel(c, cx))))
         }));
         let checks = ui::seg_track(&theme)
-            .child(ui::seg_item(&theme, "about-daily", "Daily", daily).on_click(cx.listener(|this, _, _, cx| this.updates.update(cx, |u, cx| u.set_daily(true, cx)))))
-            .child(ui::seg_item(&theme, "about-by-hand", "Manually", !daily).on_click(cx.listener(|this, _, _, cx| this.updates.update(cx, |u, cx| u.set_daily(false, cx)))));
+            .child(ui::seg_item(&theme, "about-daily", t!("Daily"), daily).on_click(cx.listener(|this, _, _, cx| this.updates.update(cx, |u, cx| u.set_daily(true, cx)))))
+            .child(ui::seg_item(&theme, "about-by-hand", t!("Manually"), !daily).on_click(cx.listener(|this, _, _, cx| this.updates.update(cx, |u, cx| u.set_daily(false, cx)))));
         // Appearance (the shell mockup's S7): the theme, and the menu showing
         // the desktop behind the window where the desktop can blur it.
         let choice = crate::theme::Choice::saved();
@@ -362,11 +362,11 @@ impl Render for AboutPage {
         let appearance = ui::panel(&theme)
             .gap_0()
             .py_1()
-            .child(pref_row(&theme, "Theme", None, themes).border_t_0())
+            .child(pref_row(&theme, t!("Theme"), None, themes).border_t_0())
             .child(pref_row(
                 &theme,
-                "Translucent menu",
-                Some(crate::manager::shell::see_through_why_not().unwrap_or("Shows the desktop blurred behind the menu (KDE Plasma, Hyprland, picom, Windows). On X11 a change shows after the Platform Manager starts again.")),
+                t!("Translucent menu"),
+                Some(crate::manager::shell::see_through_why_not().unwrap_or(t!("Shows the desktop blurred behind the menu (KDE Plasma, Hyprland, picom, Windows). On X11 a change shows after the Platform Manager starts again."))),
                 see_through,
             ));
         let prefs = ui::panel(&theme)
@@ -401,8 +401,8 @@ impl Render for AboutPage {
                     }) }
             }).border_t_0())
             .when(!store, |p| {
-                p.child(pref_row(&theme, "Update channel", Some("Release candidates arrive earlier and are less tested."), channels))
-                    .child(pref_row(&theme, "Check for updates", None, checks))
+                p.child(pref_row(&theme, t!("Update channel"), Some(t!("Release candidates arrive earlier and are less tested.")), channels))
+                    .child(pref_row(&theme, t!("Check for updates"), None, checks))
             })
             .children(self.background_rows(&theme, cx));
         crate::ui::set_stacked(f32::from(_window.viewport_size().width) < crate::ui::ROW_STACK_W);
@@ -415,26 +415,26 @@ impl Render for AboutPage {
                     .gap_3()
                     .flex_wrap()
                     .items_stretch()
-                    .child(tile(&theme, "about-log", IconName::File, "Open the log", "Every action and error, with timestamps.").on_click(move |_, window, cx| {
+                    .child(tile(&theme, "about-log", IconName::File, t!("Open the log"), t!("Every action and error, with timestamps.")).on_click(move |_, window, cx| {
                         // In the app, with the Logs page's tools: never an
                         // outside program that may fail silently.
                         let path = log_path.clone();
                         let view = cx.new(|cx| crate::manager::logs::LogView::file(path, window, cx));
-                        crate::modal::open(crate::modal::Modal { title: "Platform Manager log".into(), body: view.into(), width: 1000., icon: None, on_close: None }, cx);
+                        crate::modal::open(crate::modal::Modal { title: t!("Platform Manager log").into(), body: view.into(), width: 1000., icon: None, on_close: None }, cx);
                     }))
                     .child(
-                        tile(&theme, "about-support", IconName::ArrowDown, "Create a support file", if self.making { "Collecting…" } else { "Logs, versions and settings in one file. Passwords are left out." })
+                        tile(&theme, "about-support", IconName::ArrowDown, t!("Create a support file"), if self.making { t!("Collecting…") } else { t!("Logs, versions and settings in one file. Passwords are left out.") })
                             .on_click(cx.listener(|this, _, _, cx| this.make_support_file(cx))),
                     )
-                    .child(tile(&theme, "about-docs", IconName::BookOpen, "Documentation", format!("Guides and help on {}.", company::DOCS.trim_start_matches("https://"))).on_click(|_, _, cx| ui::open_url(company::DOCS, cx))),
+                    .child(tile(&theme, "about-docs", IconName::BookOpen, t!("Documentation"), t!("Guides and help on {site}.", site = company::DOCS.trim_start_matches("https://"))).on_click(|_, _, cx| ui::open_url(company::DOCS, cx))),
             )
             .children(self.support.as_ref().map(|r| match r {
-                Ok(p) => ui::outcome(&theme, Tone::Good, format!("Support file saved: {}", p.display())).into_any_element(),
-                Err(e) => ui::outcome(&theme, Tone::Bad, format!("The support file could not be made: {e}")).into_any_element(),
+                Ok(p) => ui::outcome(&theme, Tone::Good, t!("Support file saved: {path}", path = p.display())).into_any_element(),
+                Err(e) => ui::outcome(&theme, Tone::Bad, t!("The support file could not be made: {error}", error = e)).into_any_element(),
             }));
         let caption = |t: &'static str| div().px_0p5().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(t.to_uppercase());
         // The paths: one line each, the middle cut when long, and Copy.
-        let place = |id: &'static str, label: &'static str, path: String| {
+        let place = |id: &'static str, line: String, path: String| {
             let copy = path.clone();
             h_flex()
                 .max_w_full()
@@ -443,15 +443,24 @@ impl Render for AboutPage {
                 .justify_center()
                 .text_size(px(13.))
                 .text_color(theme.muted_foreground)
-                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!("{label} {}", ui::middle_ellipsis(&path, 64))))
-                .child(crate::ui::button(id).ghost().label("Copy").on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))))
+                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(line))
+                .child(crate::ui::button(id).ghost().label(t!("Copy")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))))
         };
         let footer = v_flex()
             .gap_0p5()
             // The Microsoft Store build: the app is the Store's; the copy
             // that does the work lives in ProgramData (crate::store).
-            .child(place("copy-installed", if crate::store::is_store() { "From the Microsoft Store; helper in" } else { "Installed in" }, crate::self_install::manager_dir().display().to_string()))
-            .child(place("copy-data", "Data in", crate::updates::prefs_dir().display().to_string()));
+            .child({
+                let path = crate::self_install::manager_dir().display().to_string();
+                let short = ui::middle_ellipsis(&path, 64);
+                let line = if crate::store::is_store() { t!("From the Microsoft Store; helper in {path}", path = short) } else { t!("Installed in {path}", path = short) };
+                place("copy-installed", line, path)
+            })
+            .child({
+                let path = crate::updates::prefs_dir().display().to_string();
+                let line = t!("Data in {path}", path = ui::middle_ellipsis(&path, 64));
+                place("copy-data", line, path)
+            });
         v_flex()
             .id("about")
             .flex_1()
@@ -467,10 +476,10 @@ impl Render for AboutPage {
                     .max_w(px(800.))
                     .gap(px(14.))
                     .child(hero)
-                    .child(v_flex().gap_2().child(caption("Appearance")).child(appearance))
-                    .child(v_flex().gap_2().child(caption("Preferences")).child(prefs))
-                    .child(v_flex().gap_2().child(caption("Support")).child(support))
-                    .child(v_flex().gap_2().child(caption("About")).child(company))
+                    .child(v_flex().gap_2().child(caption(t!("Appearance"))).child(appearance))
+                    .child(v_flex().gap_2().child(caption(t!("Preferences"))).child(prefs))
+                    .child(v_flex().gap_2().child(caption(t!("Support"))).child(support))
+                    .child(v_flex().gap_2().child(caption(t!("About"))).child(company))
                     .child(footer),
             )
     }
@@ -485,7 +494,7 @@ impl Render for AboutPage {
 pub fn open_licences(cx: &mut App) {
     let view = cx.new(|_| Licences { scroll: UniformListScrollHandle::new() });
     let footer = cx.new(|_| LicencesFooter);
-    crate::modal::open(crate::modal::Modal { title: "Third-party licences".into(), body: view.into(), width: 820., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: t!("Third-party licences").into(), body: view.into(), width: 820., icon: None, on_close: None }, cx);
     crate::modal::set_footer(footer.into(), cx);
     crate::modal::set_list_body(cx);
 }
@@ -543,10 +552,10 @@ impl Render for Licences {
                     .gap_1()
                     .items_center()
                     .text_sm()
-                    .child(format!("The Platform Manager is built with {count} open-source components."))
+                    .child(t!("The Platform Manager is built with {count} open-source components.", count = count))
                     .child(crate::ui::info(
                         "licences-help".into(),
-                        "Each is used under the licence shown (where there is a choice, any one of them). A row opens the component's source, where its licence text is.\n\nThe list is made from the program's dependencies when it is built.".into(),
+                        t!("Each is used under the licence shown (where there is a choice, any one of them). A row opens the component's source, where its licence text is.\n\nThe list is made from the program's dependencies when it is built.").into(),
                     )),
             )
             .child(
@@ -566,9 +575,9 @@ impl Render for Licences {
                             .bg(theme.muted)
                             .border_b_1()
                             .border_color(theme.border)
-                            .child(div().flex_1().min_w(px(LIC_MIN_W)).child(head("Component")))
-                            .child(div().w(px(LIC_VERSION_W)).flex_shrink_0().child(head("Version")))
-                            .child(div().w(px(LIC_LICENCE_W)).min_w(px(LIC_MIN_W)).child(head("Licence"))),
+                            .child(div().flex_1().min_w(px(LIC_MIN_W)).child(head(t!("Component"))))
+                            .child(div().w(px(LIC_VERSION_W)).flex_shrink_0().child(head(t!("Version"))))
+                            .child(div().w(px(LIC_LICENCE_W)).min_w(px(LIC_MIN_W)).child(head(t!("Licence")))),
                     )
                     .child(list),
             )
@@ -579,6 +588,6 @@ struct LicencesFooter;
 
 impl Render for LicencesFooter {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        h_flex().justify_end().child(ui::probed(ui::button("licences-close").outline().label("Close").on_click(|_, _, cx| crate::modal::close(cx))))
+        h_flex().justify_end().child(ui::probed(ui::button("licences-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
     }
 }
