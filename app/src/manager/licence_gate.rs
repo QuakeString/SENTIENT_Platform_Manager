@@ -75,7 +75,7 @@ pub fn pill(theme: &gpui_kit::component::Theme, read: &LicenceRead, build: &str)
         Coverage::NeedsNew => Tone::Warn,
         Coverage::NoLicence | Coverage::NotChecked => Tone::Neutral,
     };
-    ui::pill(theme, tone, c.label())
+    ui::pill(theme, tone, crate::i18n::tr_dyn(c.label()))
 }
 
 /// The label's words after a version in a menu ("4.5.0.1 · Needs a new

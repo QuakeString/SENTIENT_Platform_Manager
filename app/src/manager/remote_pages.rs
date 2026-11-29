@@ -2002,7 +2002,7 @@ impl RemotePages {
         let channel = self.updates.read(cx).prefs.channel;
         let checking = matches!(self.offer, Read::Loading);
         let channels = ui::seg_track(&theme).children(sentient_installer_core::releases::Channel::ALL.into_iter().map(|c| {
-            ui::seg_item(&theme, SharedString::from(format!("r-channel-{}", c.label())), c.label(), c == channel).on_click(cx.listener(move |this, _, _, cx| {
+            ui::seg_item(&theme, SharedString::from(format!("r-channel-{}", c.label())), crate::i18n::tr_dyn(c.label()), c == channel).on_click(cx.listener(move |this, _, _, cx| {
                 this.updates.update(cx, |u, cx| u.set_channel(c, cx));
                 this.reload(cx);
             }))

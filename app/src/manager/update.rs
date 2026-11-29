@@ -875,7 +875,7 @@ impl UpdatePage {
 
         let seg_theme = cx.theme().clone();
         let channels = crate::ui::seg_track(&seg_theme).children(Channel::ALL.into_iter().map(|c| {
-            crate::ui::seg_item(&seg_theme, SharedString::from(format!("channel-{}", c.label())), c.label(), c == channel).on_click(cx.listener(move |this, _, _, cx| {
+            crate::ui::seg_item(&seg_theme, SharedString::from(format!("channel-{}", c.label())), crate::i18n::tr_dyn(c.label()), c == channel).on_click(cx.listener(move |this, _, _, cx| {
                 this.updates.update(cx, |u, cx| u.set_channel(c, cx));
             }))
         }));

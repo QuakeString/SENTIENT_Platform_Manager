@@ -517,7 +517,8 @@ impl Manager {
                 .child(ui::layout_probe("menu-row"))
                 .when(on, |r| r.child(selected_probe(id)))
                 .child(div().relative().flex_shrink_0().child(icon.size(px(ICON)).text_color(if on { theme.primary } else { theme.muted_foreground })).child(ui::layout_probe("menu-icon")))
-                .when(!rail, |r| r.child(div().relative().whitespace_nowrap().opacity(names).child(title.clone()).child(ui::layout_probe(if on { "menu-label-on" } else { "menu-label" }))))
+                // A long name (in some languages) ends in "…" inside the menu.
+                .when(!rail, |r| r.child(div().relative().min_w_0().flex_shrink(1.).truncate().opacity(names).child(title.clone()).child(ui::layout_probe(if on { "menu-label-on" } else { "menu-label" }))))
                 .when(rail, move |r| r.tooltip(crate::ui::tooltip(title.clone())))
         };
         // "New" on Files for one day from its first showing (crate::new_marks).
