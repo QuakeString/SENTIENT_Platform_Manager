@@ -350,7 +350,7 @@ pub fn run(inst: &Instance, remote: &str, once: Option<&str>) -> Result<String, 
             Err(conn::Fail::PerCall) => {}
         }
     }
-    let out = ssh(inst, remote, once).output().map_err(|e| format!("start ssh: {e}"))?;
+    let out = ssh(inst, remote, once).output().map_err(|e| t!("start ssh: {error}", error = e))?;
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     if out.status.success() {
         return Ok(stdout);
@@ -425,17 +425,17 @@ pub const FORGOTTEN: &str = "The passphrase or password is not kept on this comp
 pub(crate) fn explain(err: &str) -> Option<String> {
     let e = err.to_lowercase();
     Some(if e.contains("remote host identification has changed") || e.contains("host key verification failed") {
-        "The server's key is not the one accepted before. The connection was refused: if the server was reinstalled, remove and add the instance again; otherwise someone may be in between.".into()
+        t!("The server's key is not the one accepted before. The connection was refused: if the server was reinstalled, remove and add the instance again; otherwise someone may be in between.").into()
     } else if e.contains("permission denied") {
-        "The server refused the sign-in (user, key or password).".into()
+        t!("The server refused the sign-in (user, key or password).").into()
     } else if ["client_loop", "broken pipe", "connection reset", "closed by remote host", "timeout, server", "kex_exchange_identification"].iter().any(|w| e.contains(w)) {
-        "The connection to the server keeps dropping: the network or VPN between here and the server is losing packets. Check it, then try again.".into()
+        t!("The connection to the server keeps dropping: the network or VPN between here and the server is losing packets. Check it, then try again.").into()
     } else if e.contains("connection timed out") || e.contains("operation timed out") {
-        "The server did not answer (address, port or firewall).".into()
+        t!("The server did not answer (address, port or firewall).").into()
     } else if e.contains("connection refused") {
-        "The server refused the connection: no SSH service on that port.".into()
+        t!("The server refused the connection: no SSH service on that port.").into()
     } else if e.contains("could not resolve") || e.contains("name or service not known") {
-        "That address is not known on this network.".into()
+        t!("That address is not known on this network.").into()
     } else {
         return None;
     })
@@ -446,7 +446,7 @@ pub fn scan(host: &str, port: u16) -> Result<(String, String), String> {
     let out = Command::new("ssh-keyscan").args(["-p", &port.to_string(), "-T", "8", "-t", "ed25519,ecdsa,rsa", host]).output().map_err(|e| missing_ssh("ssh-keyscan", e))?;
     let keys: String = String::from_utf8_lossy(&out.stdout).lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).map(|l| format!("{l}\n")).collect();
     if keys.is_empty() {
-        return Err(format!("{host}:{port} did not answer as an SSH server."));
+        return Err(t!("{host}:{port} did not answer as an SSH server.", host = host, port = port));
     }
     // The fingerprint of the strongest key it offers (ed25519, then ECDSA,
     // then RSA; ssh-keyscan's order is not that: the rc6 build 5 VM showed
@@ -486,7 +486,7 @@ pub fn host_key_file(keys: &str) -> &'static str {
 /// (a minimal Arch had no ssh-keyscan: "No such file or directory").
 fn missing_ssh(program: &str, e: std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::NotFound {
-        format!("OpenSSH is not installed on this computer ({program} was not found). Install the openssh package (openssh-client on Debian and Ubuntu) and try again.")
+        t!("OpenSSH is not installed on this computer ({program} was not found). Install the openssh package (openssh-client on Debian and Ubuntu) and try again.", program = program)
     } else {
         format!("{program}: {e}")
     }
@@ -767,7 +767,7 @@ fn resolve(inst: &Instance) -> Result<Agent, String> {
 /// "Use it anyway": the installed Platform Manager found on the server does
 /// the jobs from now on (for its version and build).
 pub fn use_installed(inst: &Instance) -> Result<(), String> {
-    let found = reuse::found(&inst.id).ok_or("No installed Platform Manager was found on this server. Check again.")?;
+    let found = reuse::found(&inst.id).ok_or(t!("No installed Platform Manager was found on this server. Check again."))?;
     reuse::accept(&inst.id, &found.info)
 }
 
@@ -780,7 +780,7 @@ pub fn choose_user_install(inst: &Instance) -> Result<(), String> {
 fn deploy_user(inst: &Instance, staging: &str, sink: &ProgressFn) -> Result<(), String> {
     sink(Progress::Log { line: format!("{} has no administrator rights on the server: the agent goes in its home folder, and jobs that need root will say so.", inst.user) });
     run(inst, &format!("mkdir -p \"{USER_JOBS}\" && install -m 0755 {staging} \"{USER_SPM}\""), None)
-        .map_err(|e| failed("The agent could not be put in the account's home folder. The agent there is unchanged.", &e))?;
+        .map_err(|e| failed(t!("The agent could not be put in the account's home folder. The agent there is unchanged."), &e))?;
     conn::close(&inst.id);
     Ok(())
 }
@@ -860,7 +860,7 @@ fn deploy_locked(inst: &Instance, sink: &ProgressFn) -> Result<(), String> {
         }
         _ => {}
     }
-    let det = inst.detected.clone().ok_or("Connect to the server first.")?;
+    let det = inst.detected.clone().ok_or(t!("Connect to the server first."))?;
     // An installed Platform Manager that does the jobs: nothing to copy.
     // One that cannot is left as it is, and this version's agent goes
     // beside it (crate::remote::reuse).
@@ -881,7 +881,7 @@ fn deploy_locked(inst: &Instance, sink: &ProgressFn) -> Result<(), String> {
     let arch = match det.arch.as_str() {
         "x86_64" | "amd64" => Arch::X86_64,
         "aarch64" | "arm64" => Arch::Aarch64,
-        other => return Err(failed(&format!("There is no server agent for Linux on {other} processors. The agent runs on x86_64 and ARM64 (aarch64) servers."), "")),
+        other => return Err(failed(&t!("There is no server agent for Linux on {processor} processors. The agent runs on x86_64 and ARM64 (aarch64) servers.", processor = other), "")),
     };
     let me = agent_file(System::Linux(arch), sink)?;
     // Where it goes as administrator: REMOTE_SPM, or beside an installed
@@ -908,17 +908,17 @@ fn deploy_locked(inst: &Instance, sink: &ProgressFn) -> Result<(), String> {
     let staged = run(inst, &format!("sha256sum {staging} 2>/dev/null | cut -d' ' -f1"), None).unwrap_or_default();
     if staged.trim() != want {
         clean(inst);
-        sftp_copy(inst, &me, &staging).map_err(|e| failed("The agent could not be copied to the server. Nothing on the server was changed.", &e))?;
+        sftp_copy(inst, &me, &staging).map_err(|e| failed(t!("The agent could not be copied to the server. Nothing on the server was changed."), &e))?;
         let got = run(inst, &format!("sha256sum {staging} | cut -d' ' -f1"), None)?;
         if got.trim() != want {
             clean(inst);
-            return Err("The copy on the server does not match (checksum); nothing was replaced. Try again.".into());
+            return Err(t!("The copy on the server does not match (checksum); nothing was replaced. Try again.").into());
         }
     }
     // It must start on the server before it replaces anything.
     if let Err(e) = run(inst, &format!("chmod +x {staging} && {staging} --job monitor-json"), None) {
         clean(inst);
-        return Err(failed(&format!("The Platform Manager agent does not start on {}. Nothing on the server was changed.", if det.os_name.is_empty() { inst.name.as_str() } else { det.os_name.as_str() }), &e));
+        return Err(failed(&t!("The Platform Manager agent does not start on {system}. Nothing on the server was changed.", system = if det.os_name.is_empty() { inst.name.as_str() } else { det.os_name.as_str() }), &e));
     }
     // Where it goes: the system place when sudo works; the account's home
     // when it has no sudo, or chose that earlier (a per-user agent and no
@@ -928,7 +928,7 @@ fn deploy_locked(inst: &Instance, sink: &ProgressFn) -> Result<(), String> {
         Admin::Yes => {
             if let Err(e) = sudo_run(inst, &format!("install -D -m 0755 {staging} {target} && mkdir -p {REMOTE_JOBS}"), None) {
                 clean(inst);
-                return Err(failed(&format!("The agent could not be put in place at {target} (as administrator). The agent there is unchanged."), &e));
+                return Err(failed(&t!("The agent could not be put in place at {target} (as administrator). The agent there is unchanged.", target = target), &e));
             }
             // The connection's agent is the old one: the next request starts the new one.
             conn::close(&inst.id);
@@ -1020,7 +1020,7 @@ fn sftp_batch(inst: &Instance, command: &str) -> Result<(), String> {
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("The copy to the server failed: {}", String::from_utf8_lossy(&out.stderr).trim()))
+        Err(t!("The copy to the server failed: {error}", error = String::from_utf8_lossy(&out.stderr).trim()))
     }
 }
 
@@ -1047,7 +1047,7 @@ fn agent_run(inst: &Instance, args: &str) -> Result<String, String> {
         c.stdin(Stdio::piped());
     }
     c.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = c.spawn().map_err(|e| format!("start ssh: {e}"))?;
+    let mut child = c.spawn().map_err(|e| t!("start ssh: {error}", error = e))?;
     if let (Some(pw), Some(mut s)) = (&pw, child.stdin.take()) {
         use std::io::Write as _;
         let _ = writeln!(s, "{pw}");
@@ -1068,7 +1068,7 @@ fn agent_failure(inst: &Instance, user: bool, password: impl FnOnce() -> bool, e
     if user {
         let lower = err.to_lowercase();
         if lower.contains("permission denied") || lower.contains("operation not permitted") || lower.contains("must be root") || lower.contains("as root") {
-            return failed(&format!("This takes root on the server, and {} has no sudo there. Sign in as an account with sudo, or as root, to do it.", inst.user), err);
+            return failed(&t!("This takes root on the server, and {user} has no sudo there. Sign in as an account with sudo, or as root, to do it.", user = inst.user), err);
         }
         return explain(err).unwrap_or(err.to_string());
     }
@@ -1102,7 +1102,7 @@ fn sudo_run(inst: &Instance, cmd: &str, _login: Option<&str>) -> Result<String, 
         c.stdin(Stdio::piped());
     }
     c.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = c.spawn().map_err(|e| format!("start ssh: {e}"))?;
+    let mut child = c.spawn().map_err(|e| t!("start ssh: {error}", error = e))?;
     if let (Some(pw), Some(mut s)) = (password, child.stdin.take()) {
         use std::io::Write as _;
         let _ = writeln!(s, "{pw}");
@@ -1161,14 +1161,19 @@ pub fn not_admin(inst: &Instance) -> String {
 }
 
 pub fn not_admin_message(user: &str, host: &str) -> String {
-    format!(
-        "The account {user} on {host} is not an administrator. The Platform Manager needs an administrator account there: add it to the Administrators group, or use an administrator account for this instance."
+    t!(
+        "The account {user} on {host} is not an administrator. The Platform Manager needs an administrator account there: add it to the Administrators group, or use an administrator account for this instance.",
+        user = user,
+        host = host
     )
 }
 
-/// Whether an error is [`not_admin`].
+/// Whether an error is [`not_admin`]: in English (an agent's answer), or in
+/// the language shown (the text after `{host}`).
 pub fn is_not_admin(e: &str) -> bool {
-    e.contains(" is not an administrator. The Platform Manager needs an administrator account there")
+    let shown = t!("The account {user} on {host} is not an administrator. The Platform Manager needs an administrator account there: add it to the Administrators group, or use an administrator account for this instance.");
+    let shown = shown.split_once("{host}").map(|(_, rest)| rest.trim()).unwrap_or("");
+    e.contains(" is not an administrator. The Platform Manager needs an administrator account there") || (!shown.is_empty() && e.contains(shown))
 }
 
 /// The server's state, from its own Platform Manager (`--job status-json`).
@@ -1207,8 +1212,8 @@ fn status_now(inst: &Instance) -> Result<RemoteStatus, String> {
     }
     resolve(inst)?;
     let out = spm_job(inst, "status-json")?;
-    let line = out.lines().rev().find(|l| l.trim_start().starts_with('{')).ok_or("The server's Platform Manager gave no status.")?;
-    let mut st: RemoteStatus = serde_json::from_str(line).map_err(|e| format!("unexpected status from the server: {e}"))?;
+    let line = out.lines().rev().find(|l| l.trim_start().starts_with('{')).ok_or(t!("The server's Platform Manager gave no status."))?;
+    let mut st: RemoteStatus = serde_json::from_str(line).map_err(|e| t!("unexpected status from the server: {error}", error = e))?;
     st.running_job = running_job(inst);
     Ok(st)
 }
@@ -1319,12 +1324,12 @@ fn no_answer(out: &str) -> String {
     let lines: Vec<&str> = out.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     if lines.is_empty() {
         failed(
-            "The server's Platform Manager printed nothing for this request.",
-            "It may have stopped at once (a missing file or a blocked program), or it is a windowed build that was not waited for. Run Set up again; if it stays, run it there by hand with --job status-json and look at what it says.",
+            t!("The server's Platform Manager printed nothing for this request."),
+            t!("It may have stopped at once (a missing file or a blocked program), or it is a windowed build that was not waited for. Run Set up again; if it stays, run it there by hand with --job status-json and look at what it says."),
         )
     } else {
         let tail = lines[lines.len().saturating_sub(6)..].join("\n");
-        failed("The server's Platform Manager answered, but not with the data asked for. What it printed:", &tail)
+        failed(t!("The server's Platform Manager answered, but not with the data asked for. What it printed:"), &tail)
     }
 }
 
@@ -1337,7 +1342,7 @@ fn read_json<T: serde::de::DeserializeOwned>(inst: &Instance, job: &str) -> Resu
         return Err(NOT_ADDED.into());
     }
     let line = out.lines().rev().find(|l| { let t = l.trim_start(); t.starts_with('{') || t.starts_with('[') }).ok_or_else(|| no_answer(&out))?;
-    serde_json::from_str(line).map_err(|e| format!("unexpected answer from the server: {e}"))
+    serde_json::from_str(line).map_err(|e| t!("unexpected answer from the server: {error}", error = e))
 }
 
 /// What the server's Uninstall dialog shows (crate::uninstall::Facts); the
@@ -1443,7 +1448,7 @@ pub fn put_text(inst: &Instance, path: &str, text: &str) -> Result<(), String> {
     }
     let mut c = ssh(inst, &cmd, None);
     c.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
-    let mut child = c.spawn().map_err(|e| format!("start ssh: {e}"))?;
+    let mut child = c.spawn().map_err(|e| t!("start ssh: {error}", error = e))?;
     if let Some(mut s) = child.stdin.take() {
         use std::io::Write as _;
         s.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
@@ -1469,7 +1474,7 @@ pub fn gateway(inst: &Instance) -> Result<HashMap<String, String>, String> {
         return Ok(t.split([' ', '+']).filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect());
     }
     let out = spm_job(inst, "gateway-status")?;
-    let line = out.lines().rev().find(|l| l.starts_with("installed=")).ok_or("The server's Platform Manager gave no gateway state.")?;
+    let line = out.lines().rev().find(|l| l.starts_with("installed=")).ok_or(t!("The server's Platform Manager gave no gateway state."))?;
     // Values with spaces come %20-escaped (headless's gateway-status).
     Ok(line.split(' ').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), v.replace("%20", " ").replace("%25", "%"))).collect())
 }
@@ -1491,8 +1496,8 @@ pub fn gateway_settings(inst: &Instance) -> Result<sentient_installer_core::gate
 
 /// The settings line in a `gateway-settings-json` job's output.
 pub fn settings_of_output(out: &str) -> Result<sentient_installer_core::gateway_settings::GwSettings, String> {
-    let line = out.lines().rev().find_map(|l| l.trim().strip_prefix(crate::headless::GW_SETTINGS_LINE).map(str::to_string)).ok_or("The server's Platform Manager gave no gateway settings.")?;
-    serde_json::from_str(&line).map_err(|e| format!("The gateway settings could not be read: {e}"))
+    let line = out.lines().rev().find_map(|l| l.trim().strip_prefix(crate::headless::GW_SETTINGS_LINE).map(str::to_string)).ok_or(t!("The server's Platform Manager gave no gateway settings."))?;
+    serde_json::from_str(&line).map_err(|e| t!("The gateway settings could not be read: {error}", error = e))
 }
 
 /// Set the server's gateway page password: the agent's
@@ -1730,7 +1735,7 @@ pub fn start_job_as(inst: &Instance, args: &[&str], tag: Option<&str>) -> Result
     // One job at a time on a server.
     let busy = run(inst, &running_script(), None).unwrap_or_default();
     if !busy.trim().is_empty() {
-        return Err("Another job is still running on this server. Wait until it ends.".into());
+        return Err(t!("Another job is still running on this server. Wait until it ends.").into());
     }
     let quoted: Vec<String> = args.iter().map(|a| format!("'{}'", a.replace('\'', ""))).collect();
     let system = run(inst, &format!("{} [ -x $A ] && echo \"$A\" || echo no", pick_system_agent()), None)?.trim().to_string();
@@ -1768,7 +1773,7 @@ pub(crate) fn ended_as(out: &str) -> Result<(), String> {
         return Ok(());
     }
     let why = err.lines().map(|l| l.trim().trim_start_matches("✗ ").trim()).filter(|l| !l.is_empty()).last().map(str::to_string);
-    Err(why.unwrap_or_else(|| format!("The job stopped (exit code {code}).")))
+    Err(why.unwrap_or_else(|| t!("The job stopped (exit code {code}).", code = code)))
 }
 
 /// Follow a job's progress until it ends, reconnecting when the connection
@@ -1785,7 +1790,7 @@ pub fn follow(inst: &Instance, id: &str, sink: &ProgressFn) -> Result<(), String
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("start ssh: {e}"))?;
+            .map_err(|e| t!("start ssh: {error}", error = e))?;
         let stdout = child.stdout.take().expect("piped");
         let mut ended = false;
         let mut failure: Option<String> = None;
@@ -1896,7 +1901,7 @@ fn job_with_input(inst: &Instance, argv: &[String], input: Option<&str>) -> Resu
         (ssh(inst, &agent_cmd(inst, &format!("--job {}", quoted.join(" ")), pw.is_some()), None), pw)
     };
     c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = c.spawn().map_err(|e| format!("start ssh: {e}"))?;
+    let mut child = c.spawn().map_err(|e| t!("start ssh: {error}", error = e))?;
     if let Some(mut s) = child.stdin.take() {
         // sudo reads its password line first; the job reads the next one.
         if let Some(pw) = &sudo_pw {
@@ -1924,10 +1929,10 @@ fn job_answer(ok: bool, out: &str, err: &str) -> Result<String, String> {
     }
     match (ok, done) {
         (true, Some(m)) => Ok(m),
-        (true, None) => Ok(last.unwrap_or_else(|| "Added.".into())),
+        (true, None) => Ok(last.unwrap_or_else(|| t!("Added.").into())),
         (false, _) => {
             let e = clean_stderr(err);
-            Err(if !e.is_empty() { explain(&e).unwrap_or(e) } else { last.unwrap_or_else(|| "The server did not say why.".into()) })
+            Err(if !e.is_empty() { explain(&e).unwrap_or(e) } else { last.unwrap_or_else(|| t!("The server did not say why.").into()) })
         }
     }
 }
@@ -1942,7 +1947,7 @@ pub fn logs(inst: &Instance, lines: u32) -> Result<String, String> {
 pub fn logs_from(inst: &Instance, source: crate::logsource::Source, lines: u32, today: bool) -> Result<String, String> {
     #[cfg(debug_assertions)]
     if let Some(t) = std::env::var_os("SPM_DEBUG_REMOTE_LOGS") {
-        return std::fs::read_to_string(std::path::Path::new(&t).join(format!("{}.log", source.key()))).map_err(|_| format!("Could not read the {} log.", source.label()));
+        return std::fs::read_to_string(std::path::Path::new(&t).join(format!("{}.log", source.key()))).map_err(|_| t!("Could not read the {source} log.", source = source.label()));
     }
     spm_job(inst, &format!("logs {lines} --source {}{}", source.key(), if today { " --today" } else { "" }))
 }
@@ -1955,7 +1960,7 @@ pub fn logs_from(inst: &Instance, source: crate::logsource::Source, lines: u32, 
 pub fn logs_follow(inst: &Instance, source: crate::logsource::Source, emit: &mut dyn FnMut(&str) -> bool, going: &dyn Fn() -> bool) -> Result<(), String> {
     let mut st = match conn::stream(inst, vec!["logs-follow".into(), "--source".into(), source.key().into()]) {
         Ok(st) => st,
-        Err(conn::Fail::PerCall) => return Err("The server's agent does not follow logs.".into()),
+        Err(conn::Fail::PerCall) => return Err(t!("The server's agent does not follow logs.").into()),
         Err(conn::Fail::Err(e)) => return Err(e),
     };
     loop {
@@ -1972,10 +1977,10 @@ pub fn logs_follow(inst: &Instance, source: crate::logsource::Source, emit: &mut
                     }
                 }
                 // Its last answer: it ended there.
-                None => return Err(if r.err.trim().is_empty() { "The server stopped following the log.".into() } else { r.err.trim().to_string() }),
+                None => return Err(if r.err.trim().is_empty() { t!("The server stopped following the log.").into() } else { r.err.trim().to_string() }),
             },
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("The connection to the server was lost.".into()),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(t!("The connection to the server was lost.").into()),
         }
     }
 }
@@ -1984,8 +1989,8 @@ pub fn logs_follow(inst: &Instance, source: crate::logsource::Source, emit: &mut
 /// download (`logs-file`): (its path there, log bytes, file bytes).
 pub fn logs_file(inst: &Instance, source: crate::logsource::Source, lines: u32, today: bool) -> Result<(String, u64, u64), String> {
     let out = spm_job(inst, &format!("logs-file {lines} --source {}{}", source.key(), if today { " --today" } else { "" }))?;
-    let v: serde_json::Value = out.lines().rev().find_map(|l| serde_json::from_str(l.trim()).ok()).ok_or("The server did not say where it saved the log.")?;
-    let path = v["path"].as_str().ok_or("The server did not say where it saved the log.")?.to_string();
+    let v: serde_json::Value = out.lines().rev().find_map(|l| serde_json::from_str(l.trim()).ok()).ok_or(t!("The server did not say where it saved the log."))?;
+    let path = v["path"].as_str().ok_or(t!("The server did not say where it saved the log."))?.to_string();
     Ok((path, v["bytes"].as_u64().unwrap_or(0), v["packed"].as_u64().unwrap_or(0)))
 }
 
@@ -2101,8 +2106,8 @@ pub fn takeover_plan(inst: &Instance, compose: Option<&str>) -> Result<sentient_
     if out.lines().any(|l| l.trim() == "null") {
         return Err(NOT_ADDED.into());
     }
-    let line = out.lines().rev().find(|l| l.trim_start().starts_with('{')).ok_or("The server's Platform Manager gave no plan.")?;
-    serde_json::from_str(line).map_err(|e| format!("unexpected answer from the server: {e}"))
+    let line = out.lines().rev().find(|l| l.trim_start().starts_with('{')).ok_or(t!("The server's Platform Manager gave no plan."))?;
+    serde_json::from_str(line).map_err(|e| t!("unexpected answer from the server: {error}", error = e))
 }
 
 /// The plan, updating an agent too old to answer it first (the same update
@@ -2118,7 +2123,7 @@ pub(crate) fn after_agent_update<T>(mut ask: impl FnMut() -> Result<T, String>, 
         Err(e) if e == AGENT_OLD => {
             update().map_err(|e| {
                 let (head, details) = split_failure(&e);
-                failed(&format!("The server agent is out of date and could not be updated first: {head}"), details.as_deref().unwrap_or(""))
+                failed(&t!("The server agent is out of date and could not be updated first: {reason}", reason = head), details.as_deref().unwrap_or(""))
             })?;
             ask()
         }
@@ -2153,7 +2158,7 @@ pub fn licence_api(inst: &Instance, req: &crate::licence::Request) -> Result<cra
     let text = serde_json::to_string(req).map_err(|e| e.to_string())?;
     let answer = |out: &str| -> Result<crate::licence::Reply, String> {
         let line = out.lines().rev().find(|l| l.trim_start().starts_with('{')).ok_or_else(|| no_answer(out))?;
-        serde_json::from_str(line).map_err(|e| format!("unexpected answer from the server: {e}"))
+        serde_json::from_str(line).map_err(|e| t!("unexpected answer from the server: {error}", error = e))
     };
     match job_on_stdin(inst, &licence_stdin_args(), &format!("{text}\n")) {
         Ok(out) => return answer(&out),
@@ -2283,11 +2288,11 @@ pub fn split_failure(m: &str) -> (String, Option<String>) {
         return (m.to_string(), None);
     }
     let headline = if m.contains("no such file") || m.contains("not found") && m.contains(".yml") {
-        "A compose file SENTIENT's stack needs is missing."
+        t!("A compose file SENTIENT's stack needs is missing.")
     } else if m.contains("permission denied") || m.contains("Permission denied") {
-        "The server refused the action: not enough rights."
+        t!("The server refused the action: not enough rights.")
     } else {
-        "The action did not finish on the server."
+        t!("The action did not finish on the server.")
     };
     (headline.to_string(), Some(m.to_string()))
 }
@@ -2350,28 +2355,29 @@ pub enum NoAgent {
 
 impl std::fmt::Display for NoAgent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let fix = |s: &System| format!("Install the Platform Manager on that computer, or use a Platform Manager package that includes the {} agent.", s.label());
-        match self {
-            NoAgent::NotPublished { system, version } => write!(
-                f,
-                "This package has no {} agent, and this build ({version}) is not a published release, so none can be downloaded. {}",
-                system.label(),
-                fix(system)
+        let fix = |s: &System| t!("Install the Platform Manager on that computer, or use a Platform Manager package that includes the {system} agent.", system = s.label());
+        let text = match self {
+            NoAgent::NotPublished { system, version } => t!(
+                "This package has no {system} agent, and this build ({version}) is not a published release, so none can be downloaded. {fix}",
+                system = system.label(),
+                version = version,
+                fix = fix(system)
             ),
-            NoAgent::NotInRelease { system, version } => write!(f, "This package has no {} agent, and the published release {version} has none either. {}", system.label(), fix(system)),
-            NoAgent::Download { system, version, .. } => write!(
-                f,
-                "This package has no {} agent, and the one published with {version} could not be downloaded. Check this computer's internet connection and try again. {}",
-                system.label(),
-                fix(system)
+            NoAgent::NotInRelease { system, version } => t!("This package has no {system} agent, and the published release {version} has none either. {fix}", system = system.label(), version = version, fix = fix(system)),
+            NoAgent::Download { system, version, .. } => t!(
+                "This package has no {system} agent, and the one published with {version} could not be downloaded. Check this computer's internet connection and try again. {fix}",
+                system = system.label(),
+                version = version,
+                fix = fix(system)
             ),
-            NoAgent::Checksum { system, version } => write!(
-                f,
-                "This package has no {} agent, and the one downloaded for {version} does not match its published checksum, so it was not used. Try again. {}",
-                system.label(),
-                fix(system)
+            NoAgent::Checksum { system, version } => t!(
+                "This package has no {system} agent, and the one downloaded for {version} does not match its published checksum, so it was not used. Try again. {fix}",
+                system = system.label(),
+                version = version,
+                fix = fix(system)
             ),
-        }
+        };
+        f.write_str(&text)
     }
 }
 
@@ -2582,7 +2588,7 @@ mod win {
         }
         let mut c = ssh(inst, &winshell::encoded(script), None);
         c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = c.spawn().map_err(|e| format!("start ssh: {e}"))?;
+        let mut child = c.spawn().map_err(|e| t!("start ssh: {error}", error = e))?;
         if let Some(mut s) = child.stdin.take() {
             use std::io::Write as _;
             let _ = s.write_all(input.as_bytes());
@@ -2622,7 +2628,7 @@ mod win {
         let staged = ps(inst, &format!("if (Test-Path '{upload}') {{ (Get-FileHash -Algorithm SHA256 '{upload}').Hash }}")).unwrap_or_default();
         if !staged.trim().eq_ignore_ascii_case(&want) {
             let _ = ps(inst, &format!("Remove-Item -Force -ErrorAction SilentlyContinue '{upload}'"));
-            super::sftp_copy(inst, &file, &sftp_path).map_err(|e| super::failed("The agent could not be copied to the server. Nothing on the server was changed.", &e))?;
+            super::sftp_copy(inst, &file, &sftp_path).map_err(|e| super::failed(t!("The agent could not be copied to the server. Nothing on the server was changed."), &e))?;
         }
         let got = ps(inst, &format!("if (Test-Path '{upload}') {{ (Get-FileHash -Algorithm SHA256 '{upload}').Hash }}"))?;
         if !got.trim().eq_ignore_ascii_case(&want) {
@@ -2634,16 +2640,16 @@ mod win {
                 return Ok(());
             }
             let _ = ps(inst, &format!("Remove-Item -Force -ErrorAction SilentlyContinue '{upload}'"));
-            return Err("The copy on the server does not match (checksum); nothing was replaced. Try again.".into());
+            return Err(t!("The copy on the server does not match (checksum); nothing was replaced. Try again.").into());
         }
         // Windows PowerShell 5.1's Move-Item -Force does not replace a file
         // ("Cannot create a file when that file already exists"): the old
         // agent is renamed aside (a running exe can be), the new one moved
         // in, the old one put back on a failure, and removed when it can be
         // (a running one stays until the next deploy removes it).
-        let put = ps(inst, &replace_script(&upload, EXE)).map_err(|e| super::failed("The agent could not be put in place. The agent there is unchanged.", &e))?;
+        let put = ps(inst, &replace_script(&upload, EXE)).map_err(|e| super::failed(t!("The agent could not be put in place. The agent there is unchanged."), &e))?;
         if !put.lines().any(|l| l.trim().eq_ignore_ascii_case(&want)) {
-            return Err(super::failed("The agent put in place does not match (checksum). Try again.", put.trim()));
+            return Err(super::failed(t!("The agent put in place does not match (checksum). Try again."), put.trim()));
         }
         set_exe(&inst.id, &Agent::Own);
         // The connection's agent is the old one (or none): made again.
@@ -2681,8 +2687,8 @@ mod win {
         if not_elevated(&out) {
             return Err(not_admin(inst));
         }
-        let line = out.lines().rev().find(|l| l.trim_start().starts_with('{')).ok_or("The server's Platform Manager gave no status.")?;
-        let mut st: RemoteStatus = serde_json::from_str(line).map_err(|e| format!("unexpected status from the server: {e}"))?;
+        let line = out.lines().rev().find(|l| l.trim_start().starts_with('{')).ok_or(t!("The server's Platform Manager gave no status."))?;
+        let mut st: RemoteStatus = serde_json::from_str(line).map_err(|e| t!("unexpected status from the server: {error}", error = e))?;
         st.running_job = running_job(inst);
         super::remember_user_distro(inst, st.wsl_distro.as_deref());
         Ok(st)
@@ -2735,10 +2741,10 @@ mod win {
                 ),
             )?;
             if busy.contains("BUSY") {
-                return Err("Another job is still running on this server. Wait until it ends.".into());
+                return Err(t!("Another job is still running on this server. Wait until it ends.").into());
             }
             if !busy.contains("READY") {
-                return Err(format!("The job did not start on the server: {}", busy.trim()));
+                return Err(t!("The job did not start on the server: {error}", error = busy.trim()));
             }
             let script = format!(
                 "& '{}' --job --json {} > '{JOBS}\\{id}.log' 2> '{JOBS}\\{id}.err'; Set-Content -Encoding ascii '{JOBS}\\{id}.done' \"$LASTEXITCODE\"",
@@ -2777,10 +2783,10 @@ mod win {
         );
         let out = ps(inst, &script)?;
         if out.contains("BUSY") {
-            return Err("Another job is still running on this server. Wait until it ends.".into());
+            return Err(t!("Another job is still running on this server. Wait until it ends.").into());
         }
         if !out.contains("STARTED") {
-            return Err(format!("The job did not start on the server: {}", out.trim()));
+            return Err(t!("The job did not start on the server: {error}", error = out.trim()));
         }
         Ok(())
     }
@@ -2825,9 +2831,10 @@ mod win {
                     // end marker (the connection dropped): it stopped there.
                     if !ended {
                         if let Some(Some(Err(e))) = in_session_state(id) {
-                            failure.get_or_insert(format!(
-                                "The job ran in the connection's session and stopped when the connection to {} ended: {e}",
-                                inst.name
+                            failure.get_or_insert(t!(
+                                "The job ran in the connection's session and stopped when the connection to {name} ended: {error}",
+                                name = inst.name,
+                                error = e
                             ));
                             ended = true;
                         }
@@ -3747,7 +3754,7 @@ pub fn run_followed(inst: &Instance, args: &[String], sink: &ProgressFn) -> Resu
     }
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match (start_job(inst, &a).and_then(|id| follow(inst, &id, sink)), updated) {
-        (Err(e), Err(u)) if e == AGENT_OLD || e.contains("usage: --job") => Err(failed("The agent on this server could not be updated, and the one there is too old for this.", &split_failure(&u).1.unwrap_or(u.clone()))),
+        (Err(e), Err(u)) if e == AGENT_OLD || e.contains("usage: --job") => Err(failed(t!("The agent on this server could not be updated, and the one there is too old for this."), &split_failure(&u).1.unwrap_or(u.clone()))),
         (r, _) => r,
     }
 }
@@ -3760,7 +3767,7 @@ pub fn restore_history(inst: &Instance) -> Result<Vec<crate::restore_flow::Entry
     }
     let out = spm_job(inst, "restore-history-json")?;
     let line = out.lines().rev().find(|l| l.trim_start().starts_with('[')).ok_or_else(|| no_answer(&out))?;
-    serde_json::from_str(line).map_err(|e| format!("unexpected answer from the server: {e}"))
+    serde_json::from_str(line).map_err(|e| t!("unexpected answer from the server: {error}", error = e))
 }
 
 /// One restore's log on the server.
@@ -3929,7 +3936,7 @@ pub fn copy_between(src: &Instance, dst: &Instance, path: &str, folder: &str, wa
     };
     r?;
     if remote_size(dst, &part) != total {
-        return Err(format!("The copy on {} is {} bytes, the backup on {} {total}. Try again.", dst.name, remote_size(dst, &part), src.name));
+        return Err(t!("The copy on {target} is {size} bytes, the backup on {source} {total}. Try again.", target = dst.name, size = remote_size(dst, &part), source = src.name, total = total));
     }
     rename_remote(dst, &part, &dest)?;
     // The checksum file and the secrets key go along (small).
@@ -3948,16 +3955,16 @@ pub fn copy_between(src: &Instance, dst: &Instance, path: &str, folder: &str, wa
 /// `ssh src cat` into `ssh dst cat >>`, resuming a part already there.
 fn pipe_copy(src: &Instance, dst: &Instance, path: &str, part: &str) -> Result<(), String> {
     let have = remote_size(dst, part);
-    let mut reader = ssh(src, &format!("tail -c +{} {}", have + 1, shell_quote(path)), None).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("start ssh: {e}"))?;
+    let mut reader = ssh(src, &format!("tail -c +{} {}", have + 1, shell_quote(path)), None).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| t!("start ssh: {error}", error = e))?;
     let out = reader.stdout.take().ok_or("no output")?;
-    let mut writer = ssh(dst, &format!("cat >> {}", shell_quote(part)), None).stdin(Stdio::from(out)).stderr(Stdio::piped()).spawn().map_err(|e| format!("start ssh: {e}"))?;
+    let mut writer = ssh(dst, &format!("cat >> {}", shell_quote(part)), None).stdin(Stdio::from(out)).stderr(Stdio::piped()).spawn().map_err(|e| t!("start ssh: {error}", error = e))?;
     let w = writer.wait().map_err(|e| e.to_string())?;
     let r = reader.wait_with_output().map_err(|e| e.to_string())?;
     if !r.status.success() {
-        return Err(format!("Reading the backup on {} failed: {}", src.name, String::from_utf8_lossy(&r.stderr).trim()));
+        return Err(t!("Reading the backup on {name} failed: {error}", name = src.name, error = String::from_utf8_lossy(&r.stderr).trim()));
     }
     if !w.success() {
-        return Err(format!("Writing the copy on {} failed.", dst.name));
+        return Err(t!("Writing the copy on {name} failed.", name = dst.name));
     }
     Ok(())
 }
@@ -3991,7 +3998,7 @@ fn pinned_host_keys(dst: &Instance) -> Result<String, String> {
     let out = Command::new("ssh-keygen").args(["-F", &pattern, "-f"]).arg(known_hosts()).output().map_err(|e| format!("ssh-keygen: {e}"))?;
     let lines = pinned_lines(&String::from_utf8_lossy(&out.stdout), &pattern);
     if lines.is_empty() {
-        return Err(format!("This computer has no pinned host key for {0}, so the other server could not check whom it sends the backup to. Connect to {0} from here once, or copy through this computer instead.", dst.name));
+        return Err(t!("This computer has no pinned host key for {name}, so the other server could not check whom it sends the backup to. Connect to {name} from here once, or copy through this computer instead.", name = dst.name));
     }
     Ok(lines)
 }
@@ -4020,7 +4027,7 @@ fn direct_copy(src: &Instance, dst: &Instance, path: &str, part: &str) -> Result
     let made = Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-C", &tag, "-f"]).arg(&key).output().map_err(|e| format!("ssh-keygen: {e}"))?;
     if !made.status.success() {
         let _ = std::fs::remove_dir_all(&dir);
-        return Err("A key for the copy could not be made on this computer.".into());
+        return Err(t!("A key for the copy could not be made on this computer.").into());
     }
     let public = std::fs::read_to_string(key.with_extension("pub")).map_err(|e| e.to_string())?;
     let private = std::fs::read_to_string(&key).map_err(|e| e.to_string())?;
@@ -4037,7 +4044,7 @@ fn direct_copy(src: &Instance, dst: &Instance, path: &str, part: &str) -> Result
         put_text(src, &known_at, &known_keys)?;
         run(src, &direct_copy_command(dst, &key_at, &known_at, path, part), None)
             .map(|_| ())
-            .map_err(|e| format!("{} could not send it to {} ({e}). Copy through this computer instead.", src.name, dst.name))
+            .map_err(|e| t!("{source} could not send it to {target} ({error}). Copy through this computer instead.", source = src.name, target = dst.name, error = e))
     })();
     cleanup();
     r
@@ -4085,7 +4092,7 @@ pub fn backups_in(inst: &Instance, folder: &str) -> Result<Vec<crate::backups::E
     }
     let out = spm_job(inst, &format!("backup-list {}", job_arg(folder)?))?;
     let line = out.lines().rev().find(|l| l.trim_start().starts_with('[')).ok_or_else(|| no_answer(&out))?;
-    serde_json::from_str(line).map_err(|e| format!("unexpected answer from the server: {e}"))
+    serde_json::from_str(line).map_err(|e| t!("unexpected answer from the server: {error}", error = e))
 }
 
 /// Copy a backup from a server into `folder` on this computer (another
@@ -4110,7 +4117,7 @@ pub fn download_backup(src: &Instance, path: &str, folder: &Path, progress: &(dy
     });
     r?;
     if std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0) != total {
-        return Err("The copy here does not have the backup's size. Try again.".into());
+        return Err(t!("The copy here does not have the backup's size. Try again.").into());
     }
     std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
     let _ = sftp_batch(src, &format!("get \"{}.sha256\" \"{}.sha256\"", sftp_path(src, path), dest.display()));

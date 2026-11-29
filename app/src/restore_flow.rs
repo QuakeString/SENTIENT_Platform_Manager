@@ -71,7 +71,7 @@ fn log(sink: &ProgressFn, line: impl Into<String>) {
 }
 
 fn block_on<F: std::future::Future>(future: F) -> Result<F::Output, String> {
-    tokio::runtime::Builder::new_current_thread().enable_all().build().map(|rt| rt.block_on(future)).map_err(|e| format!("start the runtime: {e}"))
+    tokio::runtime::Builder::new_current_thread().enable_all().build().map(|rt| rt.block_on(future)).map_err(|e| t!("start the runtime: {error}", error = e))
 }
 
 // ---------------------------------------------------------------------------
@@ -252,8 +252,8 @@ pub enum Unreadable {
 impl Unreadable {
     pub fn message(&self) -> String {
         match self {
-            Unreadable::Passphrase => "This backup is encrypted: type its passphrase to read it.".into(),
-            Unreadable::WrongPassphrase => "The passphrase is wrong, or the file is damaged.".into(),
+            Unreadable::Passphrase => t!("This backup is encrypted: type its passphrase to read it.").into(),
+            Unreadable::WrongPassphrase => t!("The passphrase is wrong, or the file is damaged.").into(),
             Unreadable::NotABackup(m) | Unreadable::Other(m) => m.clone(),
         }
     }
@@ -593,7 +593,7 @@ fn disk_rows(entries: Vec<(&str, Place, Vec<(String, u64)>)>) -> Vec<DiskRow> {
     let mut rows: Vec<(String, DiskRow)> = Vec::new();
     for (role, place, uses) in entries {
         let Some((device, mount, free)) = measure(&place) else {
-            rows.push((format!("?{role}"), DiskRow { disk: role.to_string(), detail: "free space not read".into(), uses: uses.clone(), need: uses.iter().map(|u| u.1).sum(), free: None }));
+            rows.push((format!("?{role}"), DiskRow { disk: role.to_string(), detail: t!("free space not read").into(), uses: uses.clone(), need: uses.iter().map(|u| u.1).sum(), free: None }));
             continue;
         };
         #[cfg(not(windows))]
@@ -646,7 +646,7 @@ fn probe(places: Vec<(String, Place)>) -> impl Fn() -> Vec<DiskFree> + Send + Sy
 /// Labels of the catalog settings, by name.
 fn setting_label(key: &str) -> String {
     if let Some((_, l)) = crate::settings::PORTS.iter().find(|(k, _)| *k == key) {
-        return format!("{l} port");
+        return t!("{name} port", name = l);
     }
     crate::catalog::groups().into_iter().flat_map(|g| g.settings).find(|s| s.env == key).map(|s| s.label).unwrap_or_else(|| key.to_string())
 }
@@ -656,24 +656,24 @@ fn setting_label(key: &str) -> String {
 fn classify(key: &str) -> (bool, &'static str) {
     let k = key.to_ascii_uppercase();
     if k.starts_with("PORT:") || k.ends_with("_PORT") || k == "PORT" || k == "HOST" || k.ends_with("_HOST") {
-        (false, "Tied to this machine and its firewall")
+        (false, t!("Tied to this machine and its firewall"))
     } else if k.starts_with("PG:") {
-        (false, "Sized for this machine's memory")
+        (false, t!("Sized for this machine's memory"))
     } else if k.contains("SSL_PEM") {
-        (false, "A certificate belongs to the host name")
+        (false, t!("A certificate belongs to the host name"))
     } else if k.contains("CORS") || k.contains("URL") {
-        (false, "Devices and links reach this server by its own name")
+        (false, t!("Devices and links reach this server by its own name"))
     } else if k.starts_with("LICENSE") {
-        (false, "Licensing belongs to this server")
+        (false, t!("Licensing belongs to this server"))
     } else if k.contains("POOL") || k.contains("MAX_CONNECTIONS") || k.contains("BATCH") || k.starts_with("CACHE_") || k.contains("THREADS") || k.contains("WORKERS") || k.contains("CONSUMERS") || k == "PARTITION_COUNT" || k.contains("CACHE") {
-        (false, "Sized for this machine")
+        (false, t!("Sized for this machine"))
     } else {
-        (true, "A setting of the plant, not the machine")
+        (true, t!("A setting of the plant, not the machine"))
     }
 }
 
-fn expiry_day(rfc: &Option<String>) -> String {
-    rfc.as_deref().and_then(|e| chrono::DateTime::parse_from_rfc3339(e).ok()).map(|d| format!(", until {}", d.format("%-d %b %Y"))).unwrap_or_default()
+fn expiry_day(rfc: &Option<String>) -> Option<String> {
+    rfc.as_deref().and_then(|e| chrono::DateTime::parse_from_rfc3339(e).ok()).map(|d| d.format("%-d %b %Y").to_string())
 }
 
 /// The settings that differ between the backup and the instance (R14), and
@@ -682,14 +682,14 @@ pub fn settings_rows(m: &Manifest, backup_type: &str, here: &Here, now: &Platfor
     let mut rows = Vec::new();
     let mut same = 0usize;
     let row = |key: &str, label: &str, b: String, h: String, kind: SettingKind, why: &str| SettingRow { key: key.into(), label: label.into(), backup: b, here: h, kind, why: why.into() };
-    let theirs = m.source.sentient_version.clone().unwrap_or_else(|| "Not recorded".into());
+    let theirs = m.source.sentient_version.clone().unwrap_or_else(|| t!("Not recorded").into());
     if theirs != here.sentient_version {
-        rows.push(row("sentient_version", "SENTIENT version", theirs, here.sentient_version.clone(), SettingKind::Fixed, "This server's; the data is upgraded"));
+        rows.push(row("sentient_version", t!("SENTIENT version"), theirs, here.sentient_version.clone(), SettingKind::Fixed, t!("This server's; the data is upgraded")));
     } else {
         same += 1;
     }
     if backup_type != here.database_type {
-        rows.push(row("database_type", "Database type", backup_type.into(), here.database_type.clone(), SettingKind::DatabaseType, "Converted to this server's type. To use the backup's, change the type in Migration first"));
+        rows.push(row("database_type", t!("Database type"), backup_type.into(), here.database_type.clone(), SettingKind::DatabaseType, t!("Converted to this server's type. To use the backup's, change the type in Migration first")));
     } else {
         same += 1;
     }
@@ -698,7 +698,7 @@ pub fn settings_rows(m: &Manifest, backup_type: &str, here: &Here, now: &Platfor
         for fs in &m.file_stores {
             let mine = now.file_store_paths.get(&fs.id).cloned().unwrap_or_default();
             if fs.source_path != mine {
-                rows.push(row(&format!("files:{}", fs.id), if fs.id == "reports" { "Report files" } else { "Version control files" }, fs.source_path.clone(), mine, SettingKind::Choice { backup_default: false }, "Paths of this machine"));
+                rows.push(row(&format!("files:{}", fs.id), if fs.id == "reports" { t!("Report files") } else { t!("Version control files") }, fs.source_path.clone(), mine, SettingKind::Choice { backup_default: false }, t!("Paths of this machine")));
             }
         }
         return (rows, same);
@@ -711,35 +711,45 @@ pub fn settings_rows(m: &Manifest, backup_type: &str, here: &Here, now: &Platfor
             continue;
         }
         let (backup_default, why) = classify(key);
-        let shown = |v: String| if v.is_empty() { "Default".to_string() } else { v };
+        let shown = |v: String| if v.is_empty() { t!("Default").to_string() } else { v };
         rows.push(row(key, &setting_label(key), shown(b), shown(h), SettingKind::Choice { backup_default }, why));
     }
     if p.public_url != now.public_url {
-        rows.push(row("public_url", "Public URL", p.public_url.clone().unwrap_or_else(|| "—".into()), now.public_url.clone().unwrap_or_else(|| "—".into()), SettingKind::Choice { backup_default: false }, "Devices and links reach this server by its own name"));
+        rows.push(row("public_url", t!("Public URL"), p.public_url.clone().unwrap_or_else(|| "—".into()), now.public_url.clone().unwrap_or_else(|| "—".into()), SettingKind::Choice { backup_default: false }, t!("Devices and links reach this server by its own name")));
     } else {
         same += 1;
     }
-    let tls = |t: &Option<TlsInfo>| t.as_ref().map(|t| format!("{}{}", t.name, expiry_day(&t.expires))).unwrap_or_else(|| "—".into());
+    let tls = |t: &Option<TlsInfo>| {
+        t.as_ref()
+            .map(|t| match expiry_day(&t.expires) {
+                Some(day) => t!("{name}, until {date}", name = t.name, date = day),
+                None => t.name.clone(),
+            })
+            .unwrap_or_else(|| "—".into())
+    };
     if p.tls != now.tls {
-        rows.push(row("tls", "TLS certificate", tls(&p.tls), tls(&now.tls), SettingKind::Choice { backup_default: false }, "A certificate belongs to the host name"));
+        rows.push(row("tls", t!("TLS certificate"), tls(&p.tls), tls(&now.tls), SettingKind::Choice { backup_default: false }, t!("A certificate belongs to the host name")));
     } else {
         same += 1;
     }
     let lic = |l: &Option<LicenceInfo>, bound: bool| match l {
-        Some(l) if bound => format!("{}, bound to {}", l.kind, l.bound_to.clone().unwrap_or_else(|| "its server".into())),
-        Some(l) => format!("{}, bound to this server", l.kind),
-        None => "None".into(),
+        Some(l) if bound => match &l.bound_to {
+            Some(to) => t!("{kind}, bound to {server}", kind = l.kind, server = to),
+            None => t!("{kind}, bound to its server", kind = l.kind),
+        },
+        Some(l) => t!("{kind}, bound to this server", kind = l.kind),
+        None => t!("None").into(),
     };
     if p.licence.is_some() || now.licence.is_some() {
-        rows.push(row("licence", "Licence", lic(&p.licence, true), lic(&now.licence, false), SettingKind::Locked, "Bound to the hardware: not carried over"));
+        rows.push(row("licence", t!("Licence"), lic(&p.licence, true), lic(&now.licence, false), SettingKind::Locked, t!("Bound to the hardware: not carried over")));
     }
     if !p.gateways.is_empty() && p.gateways != now.gateways {
-        rows.push(row("gateways", "Gateway connections", p.gateways.join(", "), if now.gateways.is_empty() { "—".into() } else { now.gateways.join(", ") }, SettingKind::Gateway, "Gateways keep their own address; point them here after"));
+        rows.push(row("gateways", t!("Gateway connections"), p.gateways.join(", "), if now.gateways.is_empty() { "—".into() } else { now.gateways.join(", ") }, SettingKind::Gateway, t!("Gateways keep their own address; point them here after")));
     }
     for (id, path) in &p.file_store_paths {
         let mine = now.file_store_paths.get(id).cloned().unwrap_or_default();
         if *path != mine {
-            rows.push(row(&format!("files:{id}"), if id == "reports" { "Report files" } else { "Version control files" }, path.clone(), mine, SettingKind::Choice { backup_default: false }, "Paths of this machine"));
+            rows.push(row(&format!("files:{id}"), if id == "reports" { t!("Report files") } else { t!("Version control files") }, path.clone(), mine, SettingKind::Choice { backup_default: false }, t!("Paths of this machine")));
         } else {
             same += 1;
         }
@@ -780,21 +790,21 @@ pub fn precheck(record: &InstallationRecord, req: &Request, passphrase: Option<&
     let mut ch_uses: Vec<(String, u64)> = Vec::new();
     match &req.scope {
         Scope::Everything => {
-            pg_uses.push(("Restored database beside the live one".into(), config_bytes + if hybrid { 0 } else { history }));
+            pg_uses.push((t!("Restored database beside the live one").into(), config_bytes + if hybrid { 0 } else { history }));
             if hybrid {
-                ch_uses.push(("Restored history beside the live one".into(), history));
+                ch_uses.push((t!("Restored history beside the live one").into(), history));
             }
         }
         Scope::Configuration => {
-            pg_uses.push(("Restored database beside the live one".into(), config_bytes));
+            pg_uses.push((t!("Restored database beside the live one").into(), config_bytes));
             if req.keep_telemetry && !hybrid && live_pg_ts > 0 {
-                pg_uses.push(("This server's telemetry copied into it".into(), live_pg_ts));
+                pg_uses.push((t!("This server's telemetry copied into it").into(), live_pg_ts));
             }
         }
         Scope::TelemetryOnly | Scope::Range { .. } => {
-            pg_uses.push(("Telemetry staged, then added to the live data".into(), history.saturating_mul(if hybrid { 1 } else { 2 })));
+            pg_uses.push((t!("Telemetry staged, then added to the live data").into(), history.saturating_mul(if hybrid { 1 } else { 2 })));
             if hybrid {
-                ch_uses.push(("Telemetry added to the live history".into(), history));
+                ch_uses.push((t!("Telemetry added to the live history").into(), history));
             }
         }
     }
@@ -803,9 +813,9 @@ pub fn precheck(record: &InstallationRecord, req: &Request, passphrase: Option<&
     let pg_bytes = status.pg.as_ref().map(|p| p.db_bytes).unwrap_or(0);
     let (safety_bytes, safety_secs) = crate::backups::estimate(&crate::backups::BackupPrefs::default(), pg_bytes, live_ch, live_pg_ts);
     let temp_place = Place::Host(req.temp_dir.clone().or_else(|| req.file.parent().map(Path::to_path_buf)).unwrap_or_else(std::env::temp_dir));
-    let mut entries: Vec<(&str, Place, Vec<(String, u64)>)> = vec![("", temp_place, vec![("Unpacking".into(), unpack)])];
+    let mut entries: Vec<(&str, Place, Vec<(String, u64)>)> = vec![("", temp_place, vec![(t!("Unpacking").into(), unpack)])];
     if req.safety_backup {
-        entries.push(("", Place::Host(safety_folder.clone()), vec![("Safety backup".into(), safety_bytes)]));
+        entries.push(("", Place::Host(safety_folder.clone()), vec![(t!("Safety backup").into(), safety_bytes)]));
     }
     for (role, place) in store_places(record, &setup) {
         let uses = if role.starts_with("ClickHouse") { std::mem::take(&mut ch_uses) } else { std::mem::take(&mut pg_uses) };
@@ -825,10 +835,12 @@ pub fn precheck(record: &InstallationRecord, req: &Request, passphrase: Option<&
     let carry = if req.scope == Scope::Configuration && req.keep_telemetry && !hybrid { live_pg_ts } else { 0 };
     let estimate = rs::estimate(file_bytes, restored, if req.safety_backup { safety_bytes } else { 0 }, carry, &req.scope, here.native);
     let upgrade = match (m.source.schema_version, here.schema_version) {
-        (Some(t), Some(o)) if t < o && !req.scope.into_live() => Some(format!(
-            "Schema upgrade {t} → {o} (SENTIENT {} → {})",
-            m.source.sentient_version.clone().unwrap_or_else(|| "older".into()),
-            here.sentient_version
+        (Some(t), Some(o)) if t < o && !req.scope.into_live() => Some(t!(
+            "Schema upgrade {from} → {to} (SENTIENT {old} → {new})",
+            from = t,
+            to = o,
+            old = m.source.sentient_version.clone().unwrap_or_else(|| t!("older").into()),
+            new = here.sentient_version
         )),
         _ => None,
     };
@@ -867,7 +879,7 @@ fn live_facts(setup: &Setup, status: &crate::dbstatus::DbStatus, hybrid: bool) -
         dashboards: counts.get(1).copied().unwrap_or(0),
         users: counts.get(2).copied().unwrap_or(0),
         telemetry_bytes: pg_ts + status.ch.as_ref().map(|c| c.disk_bytes).unwrap_or(0),
-        ch_problem: if hybrid { status.ch_error.clone().map(|e| format!("ClickHouse did not answer: {e}")) } else { None },
+        ch_problem: if hybrid { status.ch_error.clone().map(|e| t!("ClickHouse did not answer: {error}", error = e)) } else { None },
     }
 }
 
@@ -880,7 +892,7 @@ const CANCELLED: &str = "the restore (cancelled)";
 
 /// A cancel in plain words, for the messages that carry the watch's.
 fn plain(e: String) -> String {
-    if e.contains(CANCELLED) { "Cancelled.".into() } else { e }
+    if e.contains(CANCELLED) { t!("Cancelled.").into() } else { e }
 }
 
 pub const STEP_SAFETY: &str = "Backing up the current data";
@@ -935,10 +947,10 @@ pub enum Result_ {
 impl Result_ {
     pub fn label(self) -> &'static str {
         match self {
-            Result_::Done => "Done",
-            Result_::Failed => "Failed",
-            Result_::RolledBack => "Rolled back",
-            Result_::Stopped => "Stopped",
+            Result_::Done => t!("Done"),
+            Result_::Failed => t!("Failed"),
+            Result_::RolledBack => t!("Rolled back"),
+            Result_::Stopped => t!("Stopped"),
         }
     }
 }
@@ -1018,9 +1030,9 @@ fn append_history(e: &Entry) {
 /// A run's log, by its id.
 pub fn log_text(id: &str) -> Result<String, String> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        return Err("Not a restore id.".into());
+        return Err(t!("Not a restore id.").into());
     }
-    std::fs::read_to_string(logs_dir().join(format!("{id}.log"))).map_err(|e| format!("The log of this restore is not there: {e}"))
+    std::fs::read_to_string(logs_dir().join(format!("{id}.log"))).map_err(|e| t!("The log of this restore is not there: {error}", error = e))
 }
 
 /// What a resumed run can skip (X1).
@@ -1046,8 +1058,11 @@ fn state_path() -> PathBuf {
 
 /// Who runs a restore from here: "ops on OPS-LAPTOP".
 pub fn by_here() -> String {
-    let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "someone".into());
-    format!("{user} on {}", crate::backup_jobs::host_name().unwrap_or_else(|| "this computer".into()))
+    let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| t!("someone").into());
+    match crate::backup_jobs::host_name() {
+        Some(host) => t!("{user} on {host}", user = user, host = host),
+        None => t!("{user} on this computer", user = user),
+    }
 }
 
 /// Drop a half-restored database (PostgreSQL and ClickHouse).
@@ -1074,7 +1089,7 @@ pub fn remove_restored(record: &InstallationRecord, name: &str, sink: &ProgressF
     let live = setup.pg().dbname;
     let ok = name.strip_prefix(&format!("{live}_restore_")).is_some_and(|s| (s.len() == 12 || s.len() == 14) && s.chars().all(|c| c.is_ascii_digit()));
     if !ok {
-        return Err(format!("{name} is not a database a restore left."));
+        return Err(t!("{name} is not a database a restore left.", name = name));
     }
     drop_restored(&setup, name, sink);
     let still = block_on(async {
@@ -1084,7 +1099,7 @@ pub fn remove_restored(record: &InstallationRecord, name: &str, sink: &ProgressF
     })
     .ok()
     .flatten();
-    if still.as_deref() == Some("0") { Ok(()) } else { Err(format!("{name} could not be removed.")) }
+    if still.as_deref() == Some("0") { Ok(()) } else { Err(t!("{name} could not be removed.", name = name)) }
 }
 
 /// Run the restore (blocking). The history gets the run whatever happens.
@@ -1111,8 +1126,8 @@ pub fn run(record: InstallationRecord, req: Request, passphrase: Option<String>,
         source: req.source.clone(),
         by: if req.by.is_empty() { by_here() } else { req.by.clone() },
         scope: match (&req.scope, req.keep_telemetry) {
-            (Scope::Configuration, true) => "Configuration only, keeping this server's telemetry".into(),
-            (Scope::Configuration, false) => "Configuration only, clearing this server's telemetry".into(),
+            (Scope::Configuration, true) => t!("Configuration only, keeping this server's telemetry").into(),
+            (Scope::Configuration, false) => t!("Configuration only, clearing this server's telemetry").into(),
             (s, _) => s.label(),
         },
         manager: env!("CARGO_PKG_VERSION").to_string(),
@@ -1184,14 +1199,14 @@ fn run_inner(record: &InstallationRecord, req: &Request, passphrase: Option<Stri
     });
     let summary = summary.inspect_err(|_| fail_at(entry, STEP_CHECK))?;
     if summary.database_type != flavor_label(record.flavor()) && req.scope.restores_telemetry() {
-        entry.converted = Some(format!("history converted from {}", summary.database_type));
+        entry.converted = Some(t!("history converted from {database}", database = summary.database_type));
     }
     if !state.checked {
         let report = sentient_backup_core::restore::check(&req.file, passphrase.as_deref()).map_err(|e| e.to_string()).inspect_err(|_| fail_at(entry, STEP_CHECK))?;
         let bad: Vec<String> = report.members.iter().filter(|m| !m.ok && !req.skip_members.contains(&m.path)).map(|m| m.label.clone()).chain(report.missing.iter().filter(|p| !req.skip_members.contains(p)).map(|p| sentient_backup_core::restore::member_label(p))).collect();
         if !bad.is_empty() {
             fail_at(entry, STEP_CHECK);
-            return Err(format!("The backup is damaged: {}. Nothing on this instance changed.", bad.join(", ")));
+            return Err(t!("The backup is damaged: {parts}. Nothing on this instance changed.", parts = bad.join(", ")));
         }
         log(sink, format!("Every part matches its SHA-256 ({} parts).", report.members.len()));
         state.checked = true;
@@ -1204,7 +1219,7 @@ fn run_inner(record: &InstallationRecord, req: &Request, passphrase: Option<Stri
     if let (Some(theirs), Some(ours)) = (summary.schema_version, schema_ok) {
         if theirs > ours {
             fail_at(entry, STEP_CHECK);
-            return Err(format!("This backup is from a newer SENTIENT (schema {theirs}); this one has schema {ours}. Update SENTIENT first. Nothing on this instance changed."));
+            return Err(t!("This backup is from a newer SENTIENT (schema {theirs}); this one has schema {ours}. Update SENTIENT first. Nothing on this instance changed.", theirs = theirs, ours = ours));
         }
     }
 
@@ -1250,12 +1265,12 @@ fn run_inner(record: &InstallationRecord, req: &Request, passphrase: Option<Stri
         };
         let r = block_on(sentient_backup_core::restore::run(&live, &opts, crate::backup_jobs::bridge_pub(nested(sink))))?;
         return match r {
-            Ok(_) => Ok(format!("The telemetry from {} is in {}; SENTIENT kept running.", entry.backup, flavor_label(record.flavor()))),
+            Ok(_) => Ok(t!("The telemetry from {backup} is in {database}; SENTIENT kept running.", backup = entry.backup, database = flavor_label(record.flavor()))),
             Err(e) => {
                 let e = e.to_string();
                 stopped(&e, entry);
                 fail_at(entry, STEP_INTO_LIVE);
-                Err(format!("{} Nothing on this instance changed: the telemetry added so far was taken out again.", sentence(&plain(e))))
+                Err(t!("{error} Nothing on this instance changed: the telemetry added so far was taken out again.", error = sentence(&plain(e))))
             }
         };
     }
@@ -1301,7 +1316,7 @@ fn run_inner(record: &InstallationRecord, req: &Request, passphrase: Option<Stri
         stopped(&e, entry);
         fail_at(entry, STEP_RESTORE);
         drop_restored(&setup, &target, sink);
-        return Err(format!("{} Nothing on this instance changed: SENTIENT runs on its own data. The half-restored database was removed.", sentence(&plain(e))));
+        return Err(t!("{error} Nothing on this instance changed: SENTIENT runs on its own data. The half-restored database was removed.", error = sentence(&plain(e))));
     }
     entry.restored_db = Some(target.clone());
 
@@ -1315,20 +1330,20 @@ fn run_inner(record: &InstallationRecord, req: &Request, passphrase: Option<Stri
             stopped(&e, entry);
             fail_at(entry, STEP_KEEP);
             drop_restored(&setup, &target, sink);
-            return Err(format!("{} Nothing on this instance changed: SENTIENT runs on its own data. The half-restored database was removed.", sentence(&plain(e))));
+            return Err(t!("{error} Nothing on this instance changed: SENTIENT runs on its own data. The half-restored database was removed.", error = sentence(&plain(e))));
         }
     }
     if cancel_path().exists() {
         fail_at(entry, STEP_SCHEMA);
         drop_restored(&setup, &target, sink);
-        return Err("Cancelled before the switch. Nothing on this instance changed; the half-restored database was removed.".into());
+        return Err(t!("Cancelled before the switch. Nothing on this instance changed; the half-restored database was removed.").into());
     }
 
     step(sink, STEP_SCHEMA);
     if let Err(e) = crate::restore_switch::match_schema(record, &live, &setup.ch().password, &target, &nested(sink)).and_then(|_| crate::secrets_key::after_restore(&live, &target, &req.file, None, passphrase.as_deref(), &nested(sink))) {
         fail_at(entry, STEP_SCHEMA);
         drop_restored(&setup, &target, sink);
-        return Err(format!("{} Nothing on this instance changed. The half-restored database was removed.", sentence(&e)));
+        return Err(t!("{error} Nothing on this instance changed. The half-restored database was removed.", error = sentence(&e)));
     }
 
     step(sink, STEP_SWITCH);
@@ -1366,8 +1381,8 @@ fn run_inner(record: &InstallationRecord, req: &Request, passphrase: Option<Stri
         }
         if taken > 0 {
             match crate::settings::apply_with(record.clone(), &values, None, nested(sink)) {
-                Ok(_) => notes.push(format!("{taken} setting{} taken from the backup.", if taken == 1 { "" } else { "s" })),
-                Err(e) => notes.push(format!("The settings from the backup were not applied ({e}); this server's stay.")),
+                Ok(_) => notes.push(if taken == 1 { t!("1 setting taken from the backup.").to_string() } else { t!("{count} settings taken from the backup.", count = taken) }),
+                Err(e) => notes.push(t!("The settings from the backup were not applied ({error}); this server's stay.", error = e)),
             }
         }
     }
@@ -1384,15 +1399,21 @@ fn run_inner(record: &InstallationRecord, req: &Request, passphrase: Option<Stri
         if hybrid && !keep {
             let _ = setup.ch().with_database("default").text(&format!("DROP DATABASE IF EXISTS `{target}`"));
         }
-        notes.push(format!("The data from before was deleted ({} freed).", crate::dbstatus::bytes_label(freed.max(0) as u64)));
+        notes.push(t!("The data from before was deleted ({size} freed).", size = crate::dbstatus::bytes_label(freed.max(0) as u64)));
         entry.aside = None;
     }
-    let kept = if req.delete_old {
-        entry.safety.as_ref().map(|s| format!(" The safety backup {s} holds the data from before.")).unwrap_or_default()
-    } else {
-        format!(" The data from before is kept as {aside}{}.", entry.safety.as_ref().map(|s| format!(", and as the safety backup {s}")).unwrap_or_default())
+    let kept = match (req.delete_old, &entry.safety) {
+        (true, Some(s)) => Some(t!("The safety backup {name} holds the data from before.", name = s)),
+        (true, None) => None,
+        (false, Some(s)) => Some(t!("The data from before is kept as {aside}, and as the safety backup {safety}.", aside = aside, safety = s)),
+        (false, None) => Some(t!("The data from before is kept as {aside}.", aside = aside)),
     };
-    Ok(format!("SENTIENT runs on the data from {}.{kept}{}", entry.backup, notes.iter().map(|n| format!(" {n}")).collect::<String>()))
+    let mut text = t!("SENTIENT runs on the data from {backup}.", backup = entry.backup);
+    for n in kept.iter().chain(notes.iter()) {
+        text.push(' ');
+        text.push_str(n);
+    }
+    Ok(text)
 }
 
 #[cfg(test)]

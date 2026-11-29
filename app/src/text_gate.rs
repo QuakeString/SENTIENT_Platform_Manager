@@ -9,8 +9,9 @@
 
 use std::path::{Path, PathBuf};
 
-/// What a line that builds user-facing text contains.
-const MARKERS: &[&str] = &["Progress::Step", "Progress::Log", "Progress::Done", "Err(format!(", "Err(\"", "ui::fact", "notice(", "help: Some(", "desc: Some(", "host_source = Some(", ".why = ", "note: Some("];
+/// What a line that builds user-facing text contains (` t!(` and `(t!(`
+/// mark a translated text; `format!(` must not match).
+const MARKERS: &[&str] = &[" t!(", "(t!(", "Progress::Step", "Progress::Log", "Progress::Done", "Err(format!(", "Err(\"", "ui::fact", "notice(", "help: Some(", "desc: Some(", "host_source = Some(", ".why = ", "note: Some("];
 /// What must never be in such text.
 fn banned() -> Vec<String> {
     vec![["tb", "_"].concat(), ["TB", "_"].concat(), ["Things", "Board"].concat(), ["things", "board"].concat()]

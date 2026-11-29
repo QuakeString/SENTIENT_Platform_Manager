@@ -173,9 +173,9 @@ impl Choice {
 
     pub fn label(self) -> &'static str {
         match self {
-            Choice::Light => "Light",
-            Choice::Dark => "Dark",
-            Choice::System => "Follow system",
+            Choice::Light => t!("Light"),
+            Choice::Dark => t!("Dark"),
+            Choice::System => t!("Follow system"),
         }
     }
 
