@@ -68,15 +68,15 @@ impl Tab {
 
     fn title(self) -> &'static str {
         match self {
-            Tab::Startup => STARTUP_TITLE,
-            t => TAB_TITLES[t.session_index()],
+            Tab::Startup => t!("Startup"),
+            t => tab_title(t.session_index()),
         }
     }
 
     fn about(self) -> &'static str {
         match self {
-            Tab::Startup => STARTUP_ABOUT,
-            t => TAB_ABOUT[t.session_index()],
+            Tab::Startup => t!("What happens when this computer starts and someone signs in."),
+            t => tab_about(t.session_index()),
         }
     }
 }
@@ -94,9 +94,9 @@ impl Preset {
 
     fn label(self) -> &'static str {
         match self {
-            Preset::Small => "Small (up to 50 devices)",
-            Preset::Medium => "Medium (recommended)",
-            Preset::Large => "Large",
+            Preset::Small => t!("Small (up to 50 devices)"),
+            Preset::Medium => t!("Medium (recommended)"),
+            Preset::Large => t!("Large"),
         }
     }
 }
@@ -128,14 +128,16 @@ fn preset_values(p: Preset, groups: &[Group], ram_mb: u64) -> HashMap<&'static s
     }
 }
 
-const CERTS: [(&str, &str); 7] = [
-    ("SSL_PEM_CERT", "HTTPS certificate"),
-    ("SSL_PEM_KEY", "HTTPS private key"),
-    ("MQTT_SSL_PEM_CERT", "MQTT over TLS certificate"),
-    ("MQTT_SSL_PEM_KEY", "MQTT over TLS key"),
-    ("MQTT_SSL_PEM_CA", "MQTT over TLS CA"),
-    ("COAP_SSL_PEM_CERT", "CoAP over DTLS certificate"),
-    ("COAP_SSL_PEM_KEY", "CoAP over DTLS key"),
+/// The certificate settings and their labels (as shown: in the current
+/// language when called).
+const CERTS: [(&str, fn() -> &'static str); 7] = [
+    ("SSL_PEM_CERT", || t!("HTTPS certificate")),
+    ("SSL_PEM_KEY", || t!("HTTPS private key")),
+    ("MQTT_SSL_PEM_CERT", || t!("MQTT over TLS certificate")),
+    ("MQTT_SSL_PEM_KEY", || t!("MQTT over TLS key")),
+    ("MQTT_SSL_PEM_CA", || t!("MQTT over TLS CA")),
+    ("COAP_SSL_PEM_CERT", || t!("CoAP over DTLS certificate")),
+    ("COAP_SSL_PEM_KEY", || t!("CoAP over DTLS key")),
 ];
 
 pub struct SettingsPage {
@@ -211,7 +213,7 @@ impl SettingsPage {
                 this.update(cx, |page, cx| {
                     let Some(record) = page.record.clone() else { return };
                     page.job.update(cx, |job, cx| {
-                        job.set_label("Taking over the compose file");
+                        job.set_label(t!("Taking over the compose file"));
                         job.start_labelled(move |sink| crate::adopt::take_over_compose(record, compose.as_deref(), creds.db.as_deref(), creds.ch.as_deref(), sink).map(|_| ()), cx)
                     });
                 })
@@ -252,9 +254,9 @@ impl SettingsPage {
             })
             .collect();
         let new_name = cx.new(|cx| InputState::new(window, cx).placeholder("NAME_OF_THE_VARIABLE"));
-        let new_value = cx.new(|cx| InputState::new(window, cx).placeholder("value"));
+        let new_value = cx.new(|cx| InputState::new(window, cx).placeholder(t!("value")));
         subscriptions.push(cx.subscribe(&new_name, |_, _, _: &InputEvent, cx| cx.notify()));
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search settings and variables"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search settings and variables")));
         subscriptions.push(cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()));
         // A start job here begins or ends: the Accounts row follows it.
         let strip = crate::manager::strip::install(cx);
@@ -269,7 +271,7 @@ impl SettingsPage {
             }
             cx.notify();
         }));
-        let new_pw = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("At least 8 characters"));
+        let new_pw = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("At least 8 characters")));
         let repeat_pw = cx.new(|cx| InputState::new(window, cx).masked(true));
         subscriptions.push(cx.subscribe(&new_pw, |_, _, _: &InputEvent, cx| cx.notify()));
         subscriptions.push(cx.subscribe(&repeat_pw, |_, _, _: &InputEvent, cx| cx.notify()));
@@ -312,7 +314,7 @@ impl SettingsPage {
         // on Windows), or in the mockup's screens.
         let movable = page.record.as_ref().is_some_and(|r| crate::movedata::unsupported(r).is_none()) || (cfg!(debug_assertions) && std::env::var_os("SPM_DEBUG_MOVEDATA").is_some());
         if movable {
-            page.locations = Some(cx.new(|cx| super::movedata::LocationsCard::new(crate::movedata::Target::Local, "This computer".into(), cfg!(windows), cx)));
+            page.locations = Some(cx.new(|cx| super::movedata::LocationsCard::new(crate::movedata::Target::Local, t!("This computer").into(), cfg!(windows), cx)));
         }
         // Development aid: open on a tab (screens).
         #[cfg(debug_assertions)]
@@ -508,9 +510,9 @@ impl SettingsPage {
             this.update(cx, |page, cx| {
                 page.admin_busy = false;
                 page.admin_result = Some(match r {
-                    Ok(m) => (Tone::Good, m.lines().last().unwrap_or("Done.").to_string()),
+                    Ok(m) => (Tone::Good, m.lines().last().unwrap_or(t!("Done.")).to_string()),
                     // Stopped meanwhile: said plainly, not as a failure.
-                    Err(crate::sentient_admin::Failure::Stopped) => (Tone::Neutral, crate::sentient_admin::STOPPED.to_string()),
+                    Err(crate::sentient_admin::Failure::Stopped) => (Tone::Neutral, crate::sentient_admin::stopped().to_string()),
                     Err(crate::sentient_admin::Failure::Error(e)) => (Tone::Bad, e),
                 });
                 if page.admin_result.as_ref().is_some_and(|(t, _)| matches!(t, Tone::Good)) {
@@ -537,10 +539,10 @@ impl SettingsPage {
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let this = this.clone();
             dialog
-                .title("Sign everyone out?")
-                .description("Every open session, on every device, has to sign in again within a few seconds. SENTIENT keeps running. It is written to SENTIENT's audit log.")
+                .title(t!("Sign everyone out?"))
+                .description(t!("Every open session, on every device, has to sign in again within a few seconds. SENTIENT keeps running. It is written to SENTIENT's audit log."))
                 .confirm()
-                .ok_text("Sign everyone out")
+                .ok_text(t!("Sign everyone out"))
                 .on_ok(move |_, _, cx| {
                     this.update(cx, |page, cx| page.admin_action(crate::sentient_admin::sign_out_all, cx)).ok();
                     true
@@ -707,7 +709,7 @@ impl SettingsPage {
         let mut names: Vec<String> = self.inputs.keys().filter(|k| self.is_changed(k, cx)).cloned().collect();
         names.sort();
         if self.custom_values(cx) != self.custom_applied {
-            names.push("added variables".into());
+            names.push(t!("added variables").into());
         }
         names
     }
@@ -771,8 +773,8 @@ impl SettingsPage {
         let start = crate::chooser::start_for(&self.value(&key, cx), None);
         let rx = crate::chooser::open(
             cx,
-            crate::chooser::Ask { title: "Choose the file", start: start.as_deref(), directory: false },
-            PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Use this file".into()) },
+            crate::chooser::Ask { title: t!("Choose the file"), start: start.as_deref(), directory: false },
+            PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(t!("Use this file").into()) },
         );
         let handle = window.window_handle();
         cx.spawn(async move |this, cx| {
@@ -797,15 +799,17 @@ impl SettingsPage {
         let Some(restarts) = crate::settings::restarts(&record.stack, &new_stack) else { return };
         let changed = self.changed(cx).len();
         let this = cx.entity().downgrade();
-        let text = format!(
-            "{changed} setting(s) change. {restarts}, so SENTIENT is unavailable for a minute or so. If it does not start with the new settings, the previous ones are put back."
+        let text = t!(
+            "{changed} setting(s) change. {restarts}, so SENTIENT is unavailable for a minute or so. If it does not start with the new settings, the previous ones are put back.",
+            changed = changed,
+            restarts = restarts
         );
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let this = this.clone();
             let record = record.clone();
             let values = values.clone();
             let custom = custom.clone();
-            dialog.title("Apply the new settings?").description(text.clone()).confirm().ok_text("Apply").on_ok(move |_, _, cx| {
+            dialog.title(t!("Apply the new settings?")).description(text.clone()).confirm().ok_text(t!("Apply")).on_ok(move |_, _, cx| {
                 let (record, values, custom) = (record.clone(), values.clone(), custom.clone());
                 this.update(cx, |page, cx| page.run_apply(record, values, custom, cx)).ok();
                 true
@@ -834,7 +838,7 @@ impl SettingsPage {
                     .map_err(|e| e.to_string())
                     .and_then(|j| std::fs::write(&path, j).map_err(|e| e.to_string()));
                 let args = vec!["apply-settings".to_string(), path.display().to_string()];
-                job.start("Applying the settings",
+                job.start(t!("Applying the settings"),
                     move |sink| {
                         written?;
                         let result = crate::rootjob::run(&args, &sink).map(|_| ());
@@ -844,7 +848,7 @@ impl SettingsPage {
                     cx,
                 )
             } else {
-                job.start("Applying the settings", move |sink| crate::settings::apply_with(record, &values, Some(&custom), sink).map(|_| ()), cx)
+                job.start(t!("Applying the settings"), move |sink| crate::settings::apply_with(record, &values, Some(&custom), sink).map(|_| ()), cx)
             }
         });
     }
@@ -897,9 +901,6 @@ impl StartHold {
     }
 }
 
-/// What the Accounts row says while a job here starts SENTIENT.
-pub(crate) const STARTING: &str = "SENTIENT is starting…";
-
 /// How soon the accounts are read again after SENTIENT was found stopped,
 /// while the page shows: it may be starting (Start here, in the tray, on
 /// the Status page, with Windows). A read of a stopped SENTIENT asks
@@ -935,14 +936,19 @@ pub(crate) fn row(_theme: &gpui_kit::component::Theme, label: impl Into<SharedSt
 }
 
 /// A plain value in a wide row.
-/// "1 failed sign-in", "3 failed sign-ins": `n` and `one`, plural with an s.
-fn counted(n: i64, one: &str) -> String {
-    if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
+/// "1 failed sign-in", "3 failed sign-ins".
+fn failed_sign_ins(n: i64) -> String {
+    if n == 1 { t!("1 failed sign-in").into() } else { t!("{n} failed sign-ins", n = n) }
+}
+
+/// "1 day", "30 days".
+fn days(n: i64) -> String {
+    if n == 1 { t!("1 day").into() } else { t!("{n} days", n = n) }
 }
 
 /// A retention in days for the list of changes: "forever" (0), "1 day", "30 days".
 fn kept_days(d: i64) -> String {
-    if d == 0 { "forever".into() } else { counted(d, "day") }
+    if d == 0 { t!("forever").into() } else { days(d) }
 }
 
 fn text_value(theme: &gpui_kit::component::Theme, text: impl Into<SharedString>) -> Div {
@@ -995,7 +1001,7 @@ pub(crate) fn tab_index_of(key: &str) -> usize {
 /// A setting's line in the leave prompt: "Name: old to new".
 pub(crate) fn change_line(s: &Setting, old: &str, new: &str) -> String {
     use crate::manager::setting_field::current_words;
-    format!("{}: {} to {}", s.short_label(), current_words(s, old), current_words(s, new))
+    t!("{name}: {old} to {new}", name = s.short_label(), old = current_words(s, old), new = current_words(s, new))
 }
 
 /// The bar's small line when a field is not valid: its name and whether
@@ -1012,8 +1018,8 @@ impl SettingsPage {
     /// A catalog setting's help with its variable name, for the (i).
     fn help(&self, key: &str) -> Option<String> {
         let s = self.find(key)?;
-        let default = if s.default.is_empty() { "SENTIENT's own".to_string() } else { s.default.clone() };
-        Some(format!("{}\n\nVariable: {}. Built-in value: {default}.", s.help, s.env))
+        let default = if s.default.is_empty() { t!("SENTIENT's own").to_string() } else { s.default.clone() };
+        Some(t!("{help}\n\nVariable: {variable}. Built-in value: {default}.", help = s.help, variable = s.env, default = default))
     }
 
     /// A catalog setting's control (crate::manager::setting_field).
@@ -1067,12 +1073,12 @@ impl SettingsPage {
         ui::SettingRow {
             label: label.into(),
             help: None,
-            desc: busy.then(|| "In use by another program".to_string()),
+            desc: busy.then(|| t!("In use by another program").to_string()),
             restart: changed,
             changed,
-            control: ui::field_input(&theme, &self.inputs[key], Some(ui::Slot::Unit("port".into())), self.problem(key, cx), false, window, cx).into_any_element(),
+            control: ui::field_input(&theme, &self.inputs[key], Some(ui::Slot::Unit(t!("port").into())), self.problem(key, cx), false, window, cx).into_any_element(),
             wide: false,
-            current: Some(if applied.is_empty() { "Not set".to_string() } else { applied }),
+            current: Some(if applied.is_empty() { t!("Not set").to_string() } else { applied }),
             first: false,
         }
     }
@@ -1081,20 +1087,20 @@ impl SettingsPage {
 
     fn platform(&self, theme: &gpui_kit::component::Theme, record: &InstallationRecord, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let start = crate::self_install::autostart()
-            .map(|(on, delay)| if on { format!("With Windows, after {delay} s") } else { "Manual".into() })
-            .unwrap_or_else(|| "With the system".into());
+            .map(|(on, delay)| if on { t!("With Windows, after {delay} s", delay = delay) } else { t!("Manual").into() })
+            .unwrap_or_else(|| t!("With the system").into());
         let platform: Vec<ui::SettingRow> = vec![
-            row(theme, "Address users open", Some("Where browsers open SENTIENT. The web port is under Network and certificates.".into()), false, text_value(theme, record.url())),
+            row(theme, t!("Address users open"), Some(t!("Where browsers open SENTIENT. The web port is under Network and certificates.").into()), false, text_value(theme, record.url())),
         ]
         .into_iter()
         .chain(["RUST_LOG", "ANALYTICS_ENABLED"].iter().filter_map(|k| self.setting_row(k, None, window, cx)))
-        .chain(std::iter::once(row(theme, "Starts", Some("Start with Windows, the start delay and the operator screen are under Startup.".into()), false, text_value(theme, start))))
+        .chain(std::iter::once(row(theme, t!("Starts"), Some(t!("Start with Windows, the start delay and the operator screen are under Startup.").into()), false, text_value(theme, start))))
         .collect();
         let licence: Vec<ui::SettingRow> = ["LICENSE_SERVER_URL", "LICENSE_HEARTBEAT_INTERVAL_SECS", "LICENSE_BINDING_CHECK_INTERVAL_SECS"].iter().filter_map(|k| self.setting_row(k, None, window, cx)).collect();
         vec![
             self.admin_section(theme, cx).into_any_element(),
-            ui::group(theme, "Platform", platform, vec![], cx).into_any_element(),
-            ui::group(theme, "Licence", licence, vec![], cx).into_any_element(),
+            ui::group(theme, t!("Platform"), platform, vec![], cx).into_any_element(),
+            ui::group(theme, t!("Licence"), licence, vec![], cx).into_any_element(),
         ]
     }
 
@@ -1110,23 +1116,23 @@ impl SettingsPage {
             _ if starting => {
                 rows.push(row(
                     theme,
-                    "Accounts",
-                    Some("For when nobody can sign in. Changes go through SENTIENT's own administration command and are written to its audit log; SENTIENT keeps running.".into()),
+                    t!("Accounts"),
+                    Some(t!("For when nobody can sign in. Changes go through SENTIENT's own administration command and are written to its audit log; SENTIENT keeps running.").into()),
                     false,
-                    ui::row_text(STARTING).flex_1().min_w_0().text_color(theme.muted_foreground),
+                    ui::row_text(t!("SENTIENT is starting…")).flex_1().min_w_0().text_color(theme.muted_foreground),
                 ));
             }
             None => {
                 rows.push(row(
                     theme,
-                    "Accounts",
-                    Some("For when nobody can sign in. Changes go through SENTIENT's own administration command and are written to its audit log; SENTIENT keeps running.".into()),
+                    t!("Accounts"),
+                    Some(t!("For when nobody can sign in. Changes go through SENTIENT's own administration command and are written to its audit log; SENTIENT keeps running.").into()),
                     false,
                     h_flex()
                         .gap(crate::ui::button_gap())
                         .items_center()
-                        .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(if self.reading_admin { "Reading the accounts…" } else { "Not read. Reading asks for the administrator password." }))
-                        .when(!self.reading_admin, |r| r.child(crate::ui::probed(crate::ui::button("read-admins").outline().label("Read").on_click(cx.listener(|this, _, _, cx| this.read_admin(cx)))))),
+                        .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(if self.reading_admin { t!("Reading the accounts…") } else { t!("Not read. Reading asks for the administrator password.") }))
+                        .when(!self.reading_admin, |r| r.child(crate::ui::probed(crate::ui::button("read-admins").outline().label(t!("Read")).on_click(cx.listener(|this, _, _, cx| this.read_admin(cx)))))),
                 ));
             }
             // SENTIENT stopped: a plain line (nothing failed), and Start.
@@ -1137,8 +1143,8 @@ impl SettingsPage {
                 let stacked = ui::stacked();
                 // On the name's line: a control tall, the text centred in it
                 // (ui::row_text), the button at the line's top.
-                let line = ui::row_text(crate::sentient_admin::STOPPED).flex_1().min_w_0().text_color(theme.muted_foreground);
-                let start = div().flex_shrink_0().child(crate::ui::probed(crate::ui::button("admin-start").outline().label("Start SENTIENT").on_click(|_, _, cx| crate::manager::request("control:start", cx))));
+                let line = ui::row_text(crate::sentient_admin::stopped()).flex_1().min_w_0().text_color(theme.muted_foreground);
+                let start = div().flex_shrink_0().child(crate::ui::probed(crate::ui::button("admin-start").outline().label(t!("Start SENTIENT")).on_click(|_, _, cx| crate::manager::request("control:start", cx))));
                 let control = if stacked {
                     v_flex().flex_1().min_w_0().gap_2().items_start().child(line.w_full()).child(start).into_any_element()
                 } else {
@@ -1146,8 +1152,8 @@ impl SettingsPage {
                 };
                 rows.push(row(
                     theme,
-                    "Accounts",
-                    Some("For when nobody can sign in. Changes go through SENTIENT's own administration command and are written to its audit log; SENTIENT keeps running.".into()),
+                    t!("Accounts"),
+                    Some(t!("For when nobody can sign in. Changes go through SENTIENT's own administration command and are written to its audit log; SENTIENT keeps running.").into()),
                     false,
                     control,
                 ));
@@ -1158,16 +1164,16 @@ impl SettingsPage {
                     let email = a.email.clone().unwrap_or_default();
                     let locked = a.locked_since.is_some();
                     let state = if locked {
-                        format!("Locked after {}", counted(a.failed_sign_ins, "failed sign-in"))
+                        t!("Locked after {count}", count = failed_sign_ins(a.failed_sign_ins))
                     } else if a.failed_sign_ins > 0 {
-                        format!("Not locked · {}", counted(a.failed_sign_ins, "failed sign-in"))
+                        t!("Not locked · {count}", count = failed_sign_ins(a.failed_sign_ins))
                     } else {
-                        "Not locked".to_string()
+                        t!("Not locked").to_string()
                     };
                     let last = a
                         .last_sign_in
                         .and_then(chrono::DateTime::from_timestamp_millis)
-                        .map(|t| format!(" · last sign-in {}", t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M")))
+                        .map(|t| t!(" · last sign-in {time}", time = t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M")))
                         .unwrap_or_default();
                     let (e1, e2) = (email.clone(), email.clone());
                     rows.push(row(
@@ -1183,12 +1189,12 @@ impl SettingsPage {
                             .items_start()
                             .child(ui::row_text(format!("{state}{last}")).flex_1().min_w_0().text_color(if locked { theme.danger } else { theme.muted_foreground }))
                             .when(locked, |r| {
-                                r.child(crate::ui::probed(crate::ui::button(SharedString::from(format!("unlock-{email}"))).outline().label("Unlock").disabled(self.admin_busy).on_click(cx.listener(move |this, _, _, cx| {
+                                r.child(crate::ui::probed(crate::ui::button(SharedString::from(format!("unlock-{email}"))).outline().label(t!("Unlock")).disabled(self.admin_busy).on_click(cx.listener(move |this, _, _, cx| {
                                     let e = e1.clone();
                                     this.admin_action(move |r| crate::sentient_admin::unlock(r, &e), cx);
                                 }))))
                             })
-                            .child(crate::ui::probed(crate::ui::button(SharedString::from(format!("reset-{email}"))).outline().label("Reset password").disabled(self.admin_busy).on_click(cx.listener(move |this, _, _, cx| {
+                            .child(crate::ui::probed(crate::ui::button(SharedString::from(format!("reset-{email}"))).outline().label(t!("Reset password")).disabled(self.admin_busy).on_click(cx.listener(move |this, _, _, cx| {
                                 this.reset_for = Some(e2.clone());
                                 this.admin_result = None;
                                 cx.notify();
@@ -1197,10 +1203,10 @@ impl SettingsPage {
                 }
                 rows.push(row(
                     theme,
-                    "Everyone signed in",
-                    Some("Makes every open session sign in again, on every device.".into()),
+                    t!("Everyone signed in"),
+                    Some(t!("Makes every open session sign in again, on every device.").into()),
                     false,
-                    h_flex().child(crate::ui::probed(crate::ui::button("sign-out-all").outline().label("Sign everyone out").disabled(self.admin_busy).on_click(cx.listener(|this, _, window, cx| this.confirm_sign_out_all(window, cx))))),
+                    h_flex().child(crate::ui::probed(crate::ui::button("sign-out-all").outline().label(t!("Sign everyone out")).disabled(self.admin_busy).on_click(cx.listener(|this, _, window, cx| this.confirm_sign_out_all(window, cx))))),
                 ));
             }
         }
@@ -1208,9 +1214,9 @@ impl SettingsPage {
             let pw = self.new_pw.read(cx).value().to_string();
             let again = self.repeat_pw.read(cx).value().to_string();
             let problem = if pw.chars().count() < 8 {
-                Some("At least 8 characters.")
+                Some(t!("At least 8 characters."))
             } else if pw != again {
-                Some("The two passwords differ.")
+                Some(t!("The two passwords differ."))
             } else {
                 None
             };
@@ -1221,14 +1227,14 @@ impl SettingsPage {
                     .rounded(theme.radius)
                     .border_1()
                     .border_color(theme.primary)
-                    .child(div().font_weight(FontWeight::MEDIUM).child(format!("Reset the password of {email}")))
-                    .child(div().text_sm().text_color(theme.muted_foreground).child("The new password works at once; the account's open sessions are signed out and it is unlocked."))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(t!("Reset the password of {email}", email = email)))
+                    .child(div().text_sm().text_color(theme.muted_foreground).child(t!("The new password works at once; the account's open sessions are signed out and it is unlocked.")))
                     .child(
                         h_flex()
                             .flex_wrap()
                             .gap_3()
-                            .child(v_flex().gap_1().w(px(240.)).child(div().text_size(px(13.)).text_color(theme.muted_foreground).child("New password")).child(Input::new(&self.new_pw).mask_toggle()))
-                            .child(v_flex().gap_1().w(px(240.)).child(div().text_size(px(13.)).text_color(theme.muted_foreground).child("Repeat it")).child(Input::new(&self.repeat_pw).mask_toggle())),
+                            .child(v_flex().gap_1().w(px(240.)).child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(t!("New password"))).child(Input::new(&self.new_pw).mask_toggle()))
+                            .child(v_flex().gap_1().w(px(240.)).child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(t!("Repeat it"))).child(Input::new(&self.repeat_pw).mask_toggle())),
                     )
                     .when_some(problem.filter(|_| !pw.is_empty()), |c, p| c.child(div().text_sm().text_color(theme.danger).child(p)))
                     .child(
@@ -1236,22 +1242,22 @@ impl SettingsPage {
                         h_flex()
                             .justify_end()
                             .gap(crate::ui::button_gap())
-                            .child(crate::ui::probed(crate::ui::button("cancel-reset").outline().label("Cancel").on_click(cx.listener(|this, _, _, cx| {
+                            .child(crate::ui::probed(crate::ui::button("cancel-reset").outline().label(t!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
                                 this.reset_for = None;
                                 cx.notify();
                             }))))
-                            .child(crate::ui::probed(crate::ui::button("do-reset").primary().label("Reset password").disabled(problem.is_some() || self.admin_busy).on_click(cx.listener(|this, _, window, cx| this.reset_password(window, cx))))),
+                            .child(crate::ui::probed(crate::ui::button("do-reset").primary().label(t!("Reset password")).disabled(problem.is_some() || self.admin_busy).on_click(cx.listener(|this, _, window, cx| this.reset_password(window, cx))))),
                     )
                     .into_any_element(),
             );
         }
         if self.admin_busy {
-            extra.push(div().text_sm().text_color(theme.muted_foreground).child("Working…").into_any_element());
+            extra.push(div().text_sm().text_color(theme.muted_foreground).child(t!("Working…")).into_any_element());
         }
         if let Some((tone, text)) = &self.admin_result {
             extra.push(ui::outcome(theme, *tone, text.clone()).into_any_element());
         }
-        ui::group(theme, "System administrator", rows, extra, cx)
+        ui::group(theme, t!("System administrator"), rows, extra, cx)
     }
 
     fn database(&self, theme: &gpui_kit::component::Theme, record: &InstallationRecord, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -1262,41 +1268,41 @@ impl SettingsPage {
                 ui::seg_item(theme, SharedString::from(format!("preset-{p:?}")), p.label(), current == Some(p) && !self.custom_db)
                     .on_click(cx.listener(move |this, _, window, cx| this.apply_preset(p, window, cx)))
             }))
-            .child(ui::seg_item(theme, "preset-custom", "Custom", open_custom).on_click(cx.listener(|this, _, _, cx| {
+            .child(ui::seg_item(theme, "preset-custom", t!("Custom"), open_custom).on_click(cx.listener(|this, _, _, cx| {
                 this.custom_db = true;
                 cx.notify();
             })));
         let shown = |key: &str| {
             let v = self.value(key, cx);
             if v.is_empty() {
-                self.find(key).map(|s| if s.default.is_empty() { "SENTIENT's default".to_string() } else { s.default.clone() }).unwrap_or_default()
+                self.find(key).map(|s| if s.default.is_empty() { t!("SENTIENT's default").to_string() } else { s.default.clone() }).unwrap_or_default()
             } else {
                 v
             }
         };
         let pg_changed = PRESET_KEYS.iter().filter(|k| k.starts_with("pg:")).any(|k| self.is_changed(k, cx));
         let mut rows = vec![
-            row(theme, "This computer", None, false, text_value(theme, format!("{} of memory", crate::dbstatus::bytes_label(self.ram_mb << 20)))),
-            row(theme, "Size for", Some("Sets PostgreSQL's memory and connections and SENTIENT's connection pools together. Custom shows the exact numbers.".into()), false, h_flex().child(presets)),
+            row(theme, t!("This computer"), None, false, text_value(theme, t!("{size} of memory", size = crate::dbstatus::bytes_label(self.ram_mb << 20)))),
+            row(theme, t!("Size for"), Some(t!("Sets PostgreSQL's memory and connections and SENTIENT's connection pools together. Custom shows the exact numbers.").into()), false, h_flex().child(presets)),
         ];
         if open_custom {
             for k in DB_EXACT {
                 rows.extend(self.setting_row(k, Some(k.trim_start_matches("pg:").to_string()), window, cx));
             }
         } else {
-            for (label, k) in [("Memory for PostgreSQL", "pg:shared_buffers"), ("Memory per query", "pg:work_mem"), ("Connections allowed", "pg:max_connections"), ("SENTIENT's connection pool", "DATABASE_POOL_MAX")] {
+            for (label, k) in [(t!("Memory for PostgreSQL"), "pg:shared_buffers"), (t!("Memory per query"), "pg:work_mem"), (t!("Connections allowed"), "pg:max_connections"), (t!("SENTIENT's connection pool"), "DATABASE_POOL_MAX")] {
                 rows.push(row(theme, label, self.help(k), self.is_changed(k, cx), text_value(theme, shown(k))));
             }
         }
         let warn = if pg_changed {
-            vec![ui::outcome(theme, Tone::Warn, "Changing PostgreSQL's memory or connections restarts PostgreSQL: SENTIENT is offline for about half a minute.").into_any_element()]
+            vec![ui::outcome(theme, Tone::Warn, t!("Changing PostgreSQL's memory or connections restarts PostgreSQL: SENTIENT is offline for about half a minute.")).into_any_element()]
         } else {
             vec![]
         };
-        let mut out = vec![ui::group(theme, "PostgreSQL memory and connections", rows, warn, cx).into_any_element()];
+        let mut out = vec![ui::group(theme, t!("PostgreSQL memory and connections"), rows, warn, cx).into_any_element()];
         let title = match record.flavor() {
-            Flavor::Clickhouse => Some("Telemetry history (ClickHouse)"),
-            Flavor::Timescaledb => Some("Telemetry history (TimescaleDB)"),
+            Flavor::Clickhouse => Some(t!("Telemetry history (ClickHouse)")),
+            Flavor::Timescaledb => Some(t!("Telemetry history (TimescaleDB)")),
             _ => None,
         };
         if let Some(title) = title {
@@ -1304,17 +1310,17 @@ impl SettingsPage {
             out.push(ui::group(theme, title, rows, vec![], cx).into_any_element());
         }
         if let Some(l) = &self.locations {
-            out.push(ui::group(theme, "Where the data is", vec![], vec![l.clone().into_any_element()], cx).into_any_element());
+            out.push(ui::group(theme, t!("Where the data is"), vec![], vec![l.clone().into_any_element()], cx).into_any_element());
             return out;
         }
         out.push(
             ui::group(
                 theme,
-                "Where the data is",
-                vec![row(theme, "PostgreSQL", Some("Sizes, free disk and growth are on Status.".into()), false, text_value(theme, if record.engine == Engine::Docker {
-                    "In its Docker volume".to_string()
+                t!("Where the data is"),
+                vec![row(theme, "PostgreSQL", Some(t!("Sizes, free disk and growth are on Status.").into()), false, text_value(theme, if record.engine == Engine::Docker {
+                    t!("In its Docker volume").to_string()
                 } else {
-                    format!("{}, port {}", record.pg_dir.display(), record.stack.pg_port)
+                    t!("{folder}, port {port}", folder = record.pg_dir.display(), port = record.stack.pg_port)
                 }))],
                 vec![],
                 cx,
@@ -1325,21 +1331,21 @@ impl SettingsPage {
     }
 
     fn network(&self, theme: &gpui_kit::component::Theme, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut ports: Vec<ui::SettingRow> = PORTS.into_iter().map(|(key, label)| self.port_row(key, label, window, cx)).collect();
+        let mut ports: Vec<ui::SettingRow> = PORTS.into_iter().map(|(key, _)| self.port_row(key, crate::settings::port_label(key), window, cx)).collect();
         ports.extend(self.setting_row("EDGE_GRPC_PORT", None, window, cx));
         let certs: Vec<ui::SettingRow> = CERTS
             .into_iter()
             .filter_map(|(key, label)| {
                 let mut r = self.setting_row(key, None, window, cx)?;
-                r.label = label.into();
+                r.label = label().into();
                 Some(r)
             })
             .collect();
         let access: Vec<ui::SettingRow> = ["SENTIENT_CORS_ALLOWED_ORIGINS", "SECURITY_CLAIM_ALLOW_CLAIMING_BY_DEFAULT"].iter().filter_map(|k| self.setting_row(k, None, window, cx)).collect();
         vec![
-            ui::group(theme, "Ports", ports, vec![], cx).into_any_element(),
-            ui::group(theme, "Certificates", certs, vec![], cx).into_any_element(),
-            ui::group(theme, "Access", access, vec![], cx).into_any_element(),
+            ui::group(theme, t!("Ports"), ports, vec![], cx).into_any_element(),
+            ui::group(theme, t!("Certificates"), certs, vec![], cx).into_any_element(),
+            ui::group(theme, t!("Access"), access, vec![], cx).into_any_element(),
         ]
     }
 
@@ -1347,37 +1353,37 @@ impl SettingsPage {
         let mut keep: Vec<ui::SettingRow> = ["AUDIT_LOG_TTL_DAYS", "NOTIFICATIONS_TTL_DAYS", "SENTIENT__EVENT_CLEANUP__EVENTS_TTL_SECS", "SENTIENT__EVENT_CLEANUP__DEBUG_EVENTS_TTL_SECS"].iter().filter_map(|k| self.setting_row(k, None, window, cx)).collect();
         keep.extend(self.history_rows(theme, cx));
         let cleanup: Vec<ui::SettingRow> = ["AUDIT_LOG_CLEANUP_ENABLED", "SENTIENT__EVENT_CLEANUP__ENABLED"].iter().filter_map(|k| self.setting_row(k, None, window, cx)).collect();
-        vec![ui::group(theme, "How long data is kept", keep, vec![], cx).into_any_element(), ui::group(theme, "Cleanup", cleanup, vec![], cx).into_any_element()]
+        vec![ui::group(theme, t!("How long data is kept"), keep, vec![], cx).into_any_element(), ui::group(theme, t!("Cleanup"), cleanup, vec![], cx).into_any_element()]
     }
 
     /// Telemetry history and alarms: the default tenant profile's retention,
     /// through SENTIENT's own command (applied with the bar).
     fn history_rows(&self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> Vec<ui::SettingRow> {
-        const DAYS: [(&str, i64); 5] = [("Forever", 0), ("30 days", 30), ("90 days", 90), ("1 year", 365), ("3 years", 1095)];
-        let help = "For tenants that use the default tenant profile (a tenant with its own profile keeps its own). Older values are deleted by SENTIENT's nightly cleanup.";
-        let words = |d: i64| DAYS.iter().find(|(_, x)| *x == d).map(|(l, _)| l.to_string()).unwrap_or_else(|| counted(d, "day"));
+        let days_list: [(&'static str, i64); 5] = [(t!("Forever"), 0), (t!("30 days"), 30), (t!("90 days"), 90), (t!("1 year"), 365), (t!("3 years"), 1095)];
+        let help = t!("For tenants that use the default tenant profile (a tenant with its own profile keeps its own). Older values are deleted by SENTIENT's nightly cleanup.");
+        let words = |d: i64| days_list.iter().find(|(_, x)| *x == d).map(|(l, _)| l.to_string()).unwrap_or_else(|| days(d));
         match &self.retention_now {
             None => vec![row(
                 theme,
-                "Telemetry history and alarms",
+                t!("Telemetry history and alarms"),
                 Some(help.into()),
                 false,
                 h_flex()
                     .gap(crate::ui::button_gap())
                     .items_center()
-                    .child(div().text_sm().text_color(theme.muted_foreground).child(if self.reading_admin { "Reading…" } else { "Not read." }))
-                    .when(!self.reading_admin, |r| r.child(crate::ui::probed(crate::ui::button("read-retention").outline().label("Read").on_click(cx.listener(|this, _, _, cx| this.read_admin(cx)))))),
+                    .child(div().text_sm().text_color(theme.muted_foreground).child(if self.reading_admin { t!("Reading…") } else { t!("Not read.") }))
+                    .when(!self.reading_admin, |r| r.child(crate::ui::probed(crate::ui::button("read-retention").outline().label(t!("Read")).on_click(cx.listener(|this, _, _, cx| this.read_admin(cx)))))),
             )],
-            Some(Err(e)) => vec![row(theme, "Telemetry history and alarms", Some(help.into()), false, text_value(theme, e.message()))],
+            Some(Err(e)) => vec![row(theme, t!("Telemetry history and alarms"), Some(help.into()), false, text_value(theme, e.message()))],
             Some(Ok(now)) => {
                 let now = *now;
                 let edit = self.retention_edit;
-                let labels: Vec<&str> = DAYS.iter().map(|(l, _)| *l).collect();
+                let labels: Vec<&str> = days_list.iter().map(|(l, _)| *l).collect();
                 let mut out = Vec::new();
-                for (label, id, current, was, telemetry) in [("Telemetry history", "ret-tel", edit.telemetry_days, now.telemetry_days, true), ("Alarms", "ret-alarm", edit.alarms_days, now.alarms_days, false)] {
+                for (label, id, current, was, telemetry) in [(t!("Telemetry history"), "ret-tel", edit.telemetry_days, now.telemetry_days, true), (t!("Alarms"), "ret-alarm", edit.alarms_days, now.alarms_days, false)] {
                     let this = cx.entity().downgrade();
                     let pick = std::rc::Rc::new(move |i: usize, _: &mut Window, cx: &mut App| {
-                        let d = DAYS[i].1;
+                        let d = days_list[i].1;
                         this.update(cx, |p, cx| {
                             if telemetry { p.retention_edit.telemetry_days = d } else { p.retention_edit.alarms_days = d }
                             cx.notify();
@@ -1390,7 +1396,7 @@ impl SettingsPage {
                         desc: None,
                         restart: false,
                         changed: current != was,
-                        control: ui::chips(theme, id, &labels, DAYS.iter().position(|(_, d)| *d == current), pick).into_any_element(),
+                        control: ui::chips(theme, id, &labels, days_list.iter().position(|(_, d)| *d == current), pick).into_any_element(),
                         wide: false,
                         current: Some(words(was)),
                         first: false,
@@ -1420,8 +1426,8 @@ impl SettingsPage {
                 .px(px(18.))
                 .pt(px(14.))
                 .child(div().flex_1().min_w(px(200.)).child(Input::new(&self.search).cleanable(true)))
-                .child(crate::ui::probed(filter("filter-all", format!("All {total}"), !self.changed_only, false)))
-                .child(crate::ui::probed(filter("filter-set", format!("Set {set_here}"), self.changed_only, true)))
+                .child(crate::ui::probed(filter("filter-all", t!("All {total}", total = total), !self.changed_only, false)))
+                .child(crate::ui::probed(filter("filter-set", t!("Set {n}", n = set_here), self.changed_only, true)))
                 .into_any_element(),
         ];
         let mut any = false;
@@ -1434,8 +1440,8 @@ impl SettingsPage {
                 if !self.value(&s.env, cx).is_empty() {
                     let key = s.env.clone();
                     r.label = r.label.clone();
-                    r.desc = Some(format!("{} · set here", s.env));
-                    let reset = crate::ui::button(SharedString::from(format!("reset-{}", s.env))).ghost().label("Reset").on_click(cx.listener(move |this, _, window, cx| {
+                    r.desc = Some(t!("{variable} · set here", variable = s.env));
+                    let reset = crate::ui::button(SharedString::from(format!("reset-{}", s.env))).ghost().label(t!("Reset")).on_click(cx.listener(move |this, _, window, cx| {
                         this.set(&key, "", window, cx);
                         cx.notify();
                     }));
@@ -1445,11 +1451,11 @@ impl SettingsPage {
             }
             if !rows.is_empty() {
                 any = true;
-                out.push(ui::group(theme, &g.name, rows, vec![], cx).into_any_element());
+                out.push(ui::group(theme, crate::i18n::tr_dyn(&g.name), rows, vec![], cx).into_any_element());
             }
         }
         if !any {
-            out.push(div().px(px(18.)).py_3().text_sm().text_color(theme.muted_foreground).child("Nothing matches.").into_any_element());
+            out.push(div().px(px(18.)).py_3().text_sm().text_color(theme.muted_foreground).child(t!("Nothing matches.")).into_any_element());
         }
         let mut added: Vec<ui::SettingRow> = Vec::new();
         for (i, (n, v)) in self.custom.iter().enumerate() {
@@ -1462,7 +1468,7 @@ impl SettingsPage {
                     .gap_2()
                     .items_center()
                     .child(div().w(px(ui::FIELD_W)).child(Input::new(v)))
-                    .child(crate::ui::button(SharedString::from(format!("remove-var-{i}"))).ghost().label("Remove").on_click(cx.listener(move |this, _, _, cx| {
+                    .child(crate::ui::button(SharedString::from(format!("remove-var-{i}"))).ghost().label(t!("Remove")).on_click(cx.listener(move |this, _, _, cx| {
                         if i < this.custom.len() {
                             this.custom.remove(i);
                         }
@@ -1473,8 +1479,8 @@ impl SettingsPage {
         let name_ok = crate::settings::valid_name(&self.new_name.read(cx).value());
         added.push(row(
             theme,
-            "Add a variable",
-            Some("Variables SENTIENT reads that are not in the list above. For support and special cases.".into()),
+            t!("Add a variable"),
+            Some(t!("Variables SENTIENT reads that are not in the list above. For support and special cases.").into()),
             false,
             h_flex()
                 .flex_wrap()
@@ -1482,9 +1488,9 @@ impl SettingsPage {
                 .items_center()
                 .child(div().w(px(180.)).child(Input::new(&self.new_name)))
                 .child(div().w(px(140.)).child(Input::new(&self.new_value)))
-                .child(crate::ui::probed(crate::ui::button("add-var").outline().label("Add").disabled(!name_ok).on_click(cx.listener(|this, _, window, cx| this.add_variable(window, cx))))),
+                .child(crate::ui::probed(crate::ui::button("add-var").outline().label(t!("Add")).disabled(!name_ok).on_click(cx.listener(|this, _, window, cx| this.add_variable(window, cx))))),
         ));
-        out.push(ui::group(theme, "Added variables", added, vec![], cx).into_any_element());
+        out.push(ui::group(theme, t!("Added variables"), added, vec![], cx).into_any_element());
         out
     }
 
@@ -1528,22 +1534,22 @@ impl SettingsPage {
             match self.find(&k) {
                 Some(s) => out.push(change_line(s, &old, &new)),
                 None => {
-                    let label = PORTS.iter().find(|(p, _)| *p == k).map(|(_, l)| format!("{l} port")).unwrap_or_else(|| k.clone());
-                    out.push(format!("{label}: {} to {}", if old.is_empty() { "not set" } else { &old }, if new.is_empty() { "not set" } else { &new }));
+                    let label = PORTS.iter().find(|(p, _)| *p == k).map(|(p, _)| t!("{name} port", name = crate::settings::port_label(p))).unwrap_or_else(|| k.clone());
+                    out.push(t!("{name}: {old} to {new}", name = label, old = if old.is_empty() { t!("not set") } else { &old }, new = if new.is_empty() { t!("not set") } else { &new }));
                 }
             }
         }
         if let Some(Ok(now)) = &self.retention_now {
             if self.retention_edit.telemetry_days != now.telemetry_days {
-                out.push(format!("Telemetry history: {} to {}", kept_days(now.telemetry_days), kept_days(self.retention_edit.telemetry_days)));
+                out.push(t!("Telemetry history: {old} to {new}", old = kept_days(now.telemetry_days), new = kept_days(self.retention_edit.telemetry_days)));
             }
             if self.retention_edit.alarms_days != now.alarms_days {
-                out.push(format!("Alarms: {} to {}", kept_days(now.alarms_days), kept_days(self.retention_edit.alarms_days)));
+                out.push(t!("Alarms: {old} to {new}", old = kept_days(now.alarms_days), new = kept_days(self.retention_edit.alarms_days)));
             }
         }
         let n = self.startup.read(cx).pending_count(cx);
         if n > 0 {
-            out.push(format!("Startup: {n} change{}", if n == 1 { "" } else { "s" }));
+            out.push(if n == 1 { t!("Startup: 1 change").to_string() } else { t!("Startup: {n} changes", n = n) });
         }
         out
     }
@@ -1556,27 +1562,27 @@ impl SettingsPage {
         if let Some(k) = self.invalid_keys(cx).first() {
             let (label, number) = match self.find(k) {
                 Some(s) => first_invalid_of(s, &self.value(k, cx)),
-                None => (PORTS.iter().find(|(p, _)| p == k).map(|(_, l)| format!("{l} port")).unwrap_or_else(|| k.clone()), self.value(k, cx).parse::<u64>().is_err()),
+                None => (PORTS.iter().find(|(p, _)| p == k).map(|(p, _)| t!("{name} port", name = crate::settings::port_label(p))).unwrap_or_else(|| k.clone()), self.value(k, cx).parse::<u64>().is_err()),
             };
             return (ui::pending_line(changes, &[], restart, Some((&label, number))), restart);
         }
         if self.startup.read(cx).invalid_count(cx) > 0 {
-            return (ui::pending_line(changes, &[], restart, Some(("Start delay", true))), restart);
+            return (ui::pending_line(changes, &[], restart, Some((t!("Start delay"), true))), restart);
         }
         let mut names: Vec<String> = changed
             .iter()
-            .map(|k| self.find(k).map(|s| s.short_label()).or_else(|| PORTS.iter().find(|(p, _)| p == k).map(|(_, l)| format!("{l} port"))).unwrap_or_else(|| k.clone()))
+            .map(|k| self.find(k).map(|s| s.short_label()).or_else(|| PORTS.iter().find(|(p, _)| p == k).map(|(p, _)| t!("{name} port", name = crate::settings::port_label(p)))).unwrap_or_else(|| k.clone()))
             .collect();
         if let Some(Ok(now)) = &self.retention_now {
             if self.retention_edit.telemetry_days != now.telemetry_days {
-                names.push("Telemetry history".into());
+                names.push(t!("Telemetry history").into());
             }
             if self.retention_edit.alarms_days != now.alarms_days {
-                names.push("Alarms".into());
+                names.push(t!("Alarms").into());
             }
         }
         if self.startup.read(cx).pending_count(cx) > 0 {
-            names.push("Startup".into());
+            names.push(t!("Startup").into());
         }
         (ui::pending_line(changes, &names, restart, None), restart)
     }
@@ -1587,7 +1593,7 @@ impl Render for SettingsPage {
         let theme = cx.theme().clone();
         ui::set_stacked(f32::from(window.viewport_size().width) < ui::ROW_STACK_W);
         let Some(record) = self.record.clone() else {
-            return ui::page(&theme, "Platform settings", "How SENTIENT runs on this computer. Change a value and apply it; only what changed restarts.").child(ui::not_installed(&theme)).into_any_element();
+            return ui::page(&theme, t!("Platform settings"), t!("How SENTIENT runs on this computer. Change a value and apply it; only what changed restarts.")).child(ui::not_installed(&theme)).into_any_element();
         };
         #[cfg(debug_assertions)]
         {
@@ -1604,15 +1610,15 @@ impl Render for SettingsPage {
         let foreign = external.then(|| {
             crate::manager::remote_pages::foreign_compose_notice(
                 &theme,
-                "The settings cannot be changed now.",
-                crate::ui::button("set-take-over").outline().label("Take over the compose file").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.open_take_over(cx))).into_any_element(),
+                t!("The settings cannot be changed now."),
+                crate::ui::button("set-take-over").outline().label(t!("Take over the compose file")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.open_take_over(cx))).into_any_element(),
             )
         });
         // What no single field shows: two ports alike, an added variable's name.
         let mut problems: Vec<String> = crate::settings::check(&self.values(cx)).into_iter().filter(|p| p.contains("already used")).collect();
         for (n, _) in self.custom_values(cx) {
             if !crate::settings::valid_name(&n) {
-                problems.push(format!("{n}: not a usable variable name (letters, digits and _)"));
+                problems.push(t!("{name}: not a usable variable name (letters, digits and _)", name = n));
             }
         }
 
@@ -1651,7 +1657,7 @@ impl Render for SettingsPage {
         };
 
         let notices = (foreign.is_some() || !problems.is_empty()).then(|| v_flex().gap_2().children(foreign).children(problems.into_iter().map(|p| div().text_sm().text_color(theme.danger).child(p))));
-        settings_page(&theme, "Platform settings", self.tab.about(), notices, ui::settings_card(&theme, "settings-body", tabs, v_flex().pb(px(12.)).children(body), bar))
+        settings_page(&theme, t!("Platform settings"), self.tab.about(), notices, ui::settings_card(&theme, "settings-body", tabs, v_flex().pb(px(12.)).children(body), bar))
             .into_any_element()
     }
 }
@@ -1681,13 +1687,13 @@ pub(crate) fn settings_page(theme: &gpui_kit::component::Theme, title: &'static 
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` attribute would shadow the standard one.
-    use super::{PRESET_KEYS, Preset, Retry, STOPPED_RETRY, StartHold, admin_reading, counted, kept_days, preset_values, stopped_retry};
+    use super::{PRESET_KEYS, Preset, Retry, STOPPED_RETRY, StartHold, admin_reading, failed_sign_ins, kept_days, preset_values, stopped_retry};
 
     #[test]
     fn counts_are_singular_for_one() {
-        assert_eq!(counted(1, "failed sign-in"), "1 failed sign-in");
-        assert_eq!(counted(0, "failed sign-in"), "0 failed sign-ins");
-        assert_eq!(counted(5, "failed sign-in"), "5 failed sign-ins");
+        assert_eq!(failed_sign_ins(1), "1 failed sign-in");
+        assert_eq!(failed_sign_ins(0), "0 failed sign-ins");
+        assert_eq!(failed_sign_ins(5), "5 failed sign-ins");
         assert_eq!(kept_days(1), "1 day");
         assert_eq!(kept_days(30), "30 days");
         assert_eq!(kept_days(0), "forever");
@@ -1788,13 +1794,51 @@ mod tests {
     }
 }
 
-/// The Startup tab's title and line (this computer only).
-const STARTUP_TITLE: &str = "Startup";
-const STARTUP_ABOUT: &str = "What happens when this computer starts and someone signs in.";
-
 /// The tab titles of Platform settings a remote server has, in order; this
 /// computer's add Startup before All variables.
 pub(crate) const TAB_TITLES: [&str; 5] = ["General", "Database", "Network and certificates", "History and cleanup", "All variables"];
+
+/// [`TAB_TITLES`] as shown (in the current language).
+pub(crate) fn tab_title(i: usize) -> &'static str {
+    match i {
+        0 => t!("General"),
+        1 => t!("Database"),
+        2 => t!("Network and certificates"),
+        3 => t!("History and cleanup"),
+        4 => t!("All variables"),
+        _ => TAB_TITLES.get(i).copied().unwrap_or_default(),
+    }
+}
+
+/// [`TAB_ABOUT`] as shown (in the current language).
+pub(crate) fn tab_about(i: usize) -> &'static str {
+    match i {
+        0 => t!("How SENTIENT runs, its administrator account and the licence."),
+        1 => t!("PostgreSQL's memory and connections, and the telemetry history store."),
+        2 => t!("SENTIENT's ports, certificates and which sites may call it."),
+        3 => t!("How long data is kept and the nightly cleanup."),
+        4 => t!("Every setting SENTIENT reads, with its built-in value."),
+        _ => TAB_ABOUT.get(i).copied().unwrap_or_default(),
+    }
+}
+
+/// A [`TAB_GROUPS`] heading as shown (in the current language); the
+/// English one for a heading it does not know.
+#[allow(dead_code)]
+pub(crate) fn group_heading(english: &str) -> &str {
+    match english {
+        "Platform" => t!("Platform"),
+        "Licence" => t!("Licence"),
+        "Connection pools" => t!("Connection pools"),
+        "Telemetry history" => t!("Telemetry history"),
+        "Ports" => t!("Ports"),
+        "Certificates" => t!("Certificates"),
+        "Access" => t!("Access"),
+        "How long data is kept" => t!("How long data is kept"),
+        "Cleanup" => t!("Cleanup"),
+        other => other,
+    }
+}
 
 /// What each category holds (the page's line under its title).
 pub(crate) const TAB_ABOUT: [&str; 5] = [

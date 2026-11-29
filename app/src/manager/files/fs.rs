@@ -110,7 +110,7 @@ pub fn typed_path(typed: &str, cur: &str, home: &str, server: Option<bool>) -> R
     let t = typed.trim();
     let t = t.strip_prefix('"').and_then(|r| r.strip_suffix('"')).unwrap_or(t).trim();
     if t.is_empty() {
-        return Err("Type the folder's path.".into());
+        return Err(t!("Type the folder's path.").into());
     }
     match server {
         None => {
@@ -137,7 +137,7 @@ pub fn typed_path(typed: &str, cur: &str, home: &str, server: Option<bool>) -> R
                 }
             }
             if !out.is_absolute() {
-                return Err(format!("{t} is not a full path."));
+                return Err(t!("{path} is not a full path.", path = t));
             }
             Ok(out.to_string_lossy().to_string())
         }
@@ -318,16 +318,16 @@ impl Fs for LocalFs {
 
     fn shortcuts(&mut self) -> Vec<Shortcut> {
         let home = self.home();
-        let mut out = vec![("Home".to_string(), "house", home.clone())];
+        let mut out = vec![(t!("Home").to_string(), "house", home.clone())];
         let dl = Path::new(&home).join("Downloads");
         if dl.is_dir() {
-            out.push(("Downloads".into(), "download", dl.to_string_lossy().to_string()));
+            out.push((t!("Downloads").into(), "download", dl.to_string_lossy().to_string()));
         }
         for d in sysinfo::Disks::new_with_refreshed_list().list() {
             let m = d.mount_point().to_string_lossy().to_string();
             if d.is_removable() || m.starts_with("/media/") || m.starts_with("/run/media/") {
                 if !out.iter().any(|(_, _, p)| *p == m) {
-                    out.push(("USB disk".into(), "hard-drive", m));
+                    out.push((t!("USB disk").into(), "hard-drive", m));
                 }
             }
         }
@@ -337,9 +337,9 @@ impl Fs for LocalFs {
 
 fn local_err(path: &str, e: &std::io::Error) -> String {
     match e.kind() {
-        std::io::ErrorKind::NotFound => format!("{path} is not there."),
-        std::io::ErrorKind::PermissionDenied => format!("Permission denied: {path}."),
-        std::io::ErrorKind::AlreadyExists => format!("{path} is already there."),
+        std::io::ErrorKind::NotFound => t!("{path} is not there.", path = path),
+        std::io::ErrorKind::PermissionDenied => t!("Permission denied: {path}.", path = path),
+        std::io::ErrorKind::AlreadyExists => t!("{path} is already there.", path = path),
         _ => format!("{path}: {e}"),
     }
 }
@@ -415,7 +415,7 @@ impl RemoteFs {
         };
         CONNECTIONS.fetch_add(1, Relaxed);
         let (mut cmd, pw) = crate::remote::sftp_command(inst, admin);
-        let child = cmd.spawn().map_err(|e| format!("start ssh: {e}"))?;
+        let child = cmd.spawn().map_err(|e| t!("start ssh: {error}", error = e))?;
         let mut s = Sftp::start(child, pw.as_deref())?;
         if p.home.is_empty() {
             p.home = s.realpath(".").unwrap_or_else(|_| "/".into());
@@ -496,20 +496,20 @@ impl Fs for RemoteFs {
     fn shortcuts(&mut self) -> Vec<Shortcut> {
         let mut out = Vec::new();
         if let Some(s) = &self.p.sentient {
-            out.push(("SENTIENT folder".to_string(), "server", s.clone()));
+            out.push((t!("SENTIENT folder").to_string(), "server", s.clone()));
         }
         if let Some(b) = &self.p.backups {
-            out.push(("Backups".into(), "archive", b.clone()));
+            out.push((t!("Backups").into(), "archive", b.clone()));
         }
         if let Some(l) = &self.p.logs {
-            out.push(("Logs".into(), "scroll-text", l.clone()));
+            out.push((t!("Logs").into(), "scroll-text", l.clone()));
         }
-        out.push(("Home".into(), "house", self.p.home.clone()));
+        out.push((t!("Home").into(), "house", self.p.home.clone()));
         out
     }
 
     fn broken(&self, err: &str) -> bool {
-        err.starts_with("The connection to the server broke")
+        crate::i18n::begins_like(err, &["The connection to the server broke"])
     }
 
     fn counters(&self) -> [u64; 3] {
@@ -546,7 +546,7 @@ impl Fs for CannedFs {
         if let Some(secs) = std::env::var("SPM_DEBUG_REMOTE_SLOW").ok().and_then(|s| s.parse::<u64>().ok()) {
             std::thread::sleep(std::time::Duration::from_secs(secs));
         }
-        self.get(path).cloned().and_then(|v| serde_json::from_value(v).ok()).ok_or_else(|| format!("{path} is not there."))
+        self.get(path).cloned().and_then(|v| serde_json::from_value(v).ok()).ok_or_else(|| t!("{path} is not there.", path = path))
     }
     fn meta(&mut self, path: &str) -> Result<Option<(bool, u64, Option<i64>)>, String> {
         let up = PathBuf::from(path);

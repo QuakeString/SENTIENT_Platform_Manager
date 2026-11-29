@@ -22,7 +22,7 @@ fn add(tar: &mut tar::Builder<std::fs::File>, name: &str, bytes: &[u8]) -> Resul
     h.set_mode(0o644);
     h.set_mtime(chrono::Utc::now().timestamp().max(0) as u64);
     h.set_cksum();
-    tar.append_data(&mut h, name, bytes).map_err(|e| format!("write {name}: {e}"))
+    tar.append_data(&mut h, name, bytes).map_err(|e| t!("write {name}: {error}", name = name, error = e))
 }
 
 fn add_file(tar: &mut tar::Builder<std::fs::File>, name: &str, path: &Path) -> Result<(), String> {
@@ -35,7 +35,7 @@ fn add_file(tar: &mut tar::Builder<std::fs::File>, name: &str, path: &Path) -> R
 /// Write the support file. Blocking. Returns its path.
 pub fn create() -> Result<PathBuf, String> {
     let path = target_dir().join(format!("sentient-support-{}.tar", chrono::Local::now().format("%Y-%m-%d_%H%M")));
-    let file = std::fs::File::create(&path).map_err(|e| format!("create {}: {e}", path.display()))?;
+    let file = std::fs::File::create(&path).map_err(|e| t!("create {path}: {error}", path = path.display(), error = e))?;
     let mut tar = tar::Builder::new(file);
     let record = InstallationRecord::load();
     let versions = format!(
@@ -57,6 +57,6 @@ pub fn create() -> Result<PathBuf, String> {
         let logs = r.platform().logs(2000);
         add(&mut tar, "sentient.log", crate::maintenance_ops::strip_ansi(&logs).as_bytes())?;
     }
-    tar.finish().map_err(|e| format!("finish {}: {e}", path.display()))?;
+    tar.finish().map_err(|e| t!("finish {path}: {error}", path = path.display(), error = e))?;
     Ok(path)
 }

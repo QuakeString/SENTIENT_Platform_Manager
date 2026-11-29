@@ -244,25 +244,31 @@ impl ServerInfo {
 
     /// What needs a look, one line each (the card's amber Attention lines).
     pub fn attention(&self) -> Vec<String> {
+        self.attention_lines().into_iter().map(|(_, l)| l).collect()
+    }
+
+    /// [`attention`](Self::attention)'s lines, each with whether it is a
+    /// nearly full disk.
+    fn attention_lines(&self) -> Vec<(bool, String)> {
         let mut v = Vec::new();
         for d in &self.disks {
-            let what = if d.sentient { "Data disk".to_string() } else { d.name.clone() };
             if d.smart_ok == Some(false) {
-                v.push(format!("{what} reports a health warning"));
+                v.push((false, if d.sentient { t!("Data disk reports a health warning").to_string() } else { t!("{disk} reports a health warning", disk = d.name) }));
             } else if d.worn() {
-                v.push(format!("{what} {} % worn", d.wear.unwrap_or(0)));
+                let wear = d.wear.unwrap_or(0);
+                v.push((false, if d.sentient { t!("Data disk {wear} % worn", wear = wear) } else { t!("{disk} {wear} % worn", disk = d.name, wear = wear) }));
             }
             if d.nearly_full() {
-                v.push(format!("{what} nearly full"));
+                v.push((true, if d.sentient { t!("Data disk nearly full").to_string() } else { t!("{disk} nearly full", disk = d.name) }));
             }
         }
         if self.clock.synced == Some(false) {
-            v.push("Clock not synchronised".into());
+            v.push((false, t!("Clock not synchronised").into()));
         } else if let Some(o) = self.clock.offset.filter(|o| o.abs() > 1.) {
-            v.push(format!("Clock {} off", secs_label(o.abs())));
+            v.push((false, t!("Clock {offset} off", offset = secs_label(o.abs()))));
         }
         if self.heavy_swap() {
-            v.push("Heavy swap use: memory is short".into());
+            v.push((false, t!("Heavy swap use: memory is short").into()));
         }
         v
     }
@@ -272,7 +278,7 @@ impl ServerInfo {
     /// (the data disk's bar and free space turn amber; any other in a
     /// "Nearly full" row), so each is said once.
     pub fn card_attention(&self) -> Vec<String> {
-        self.attention().into_iter().filter(|a| !a.ends_with("nearly full")).collect()
+        self.attention_lines().into_iter().filter(|(full, _)| !full).map(|(_, l)| l).collect()
     }
 
     /// The nearly full disks besides the data disk (the card's "Nearly
@@ -287,11 +293,11 @@ pub fn secs_label(s: f64) -> String {
     if s < 10. {
         let t = format!("{s:.2}");
         let t = t.trim_end_matches('0').trim_end_matches('.');
-        format!("{} s", if t.is_empty() { "0" } else { t })
+        t!("{n} s", n = if t.is_empty() { "0" } else { t })
     } else if s < 120. {
-        format!("{s:.0} s")
+        t!("{n} s", n = format!("{s:.0}"))
     } else {
-        format!("{:.0} min", s / 60.)
+        t!("{n} min", n = format!("{:.0}", s / 60.))
     }
 }
 
@@ -355,9 +361,9 @@ pub const WINDOWS_UPDATES_LIMIT: Duration = Duration::from_secs(10 * 60);
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn windows_failed(timed_out: bool) -> String {
     if timed_out {
-        format!("Windows did not give this computer's details within {} s. Refresh to try again.", WINDOWS_SCRIPT_LIMIT.as_secs())
+        t!("Windows did not give this computer's details within {seconds} s. Refresh to try again.", seconds = WINDOWS_SCRIPT_LIMIT.as_secs())
     } else {
-        "Windows did not give this computer's details. Refresh to try again.".to_string()
+        t!("Windows did not give this computer's details. Refresh to try again.").to_string()
     }
 }
 

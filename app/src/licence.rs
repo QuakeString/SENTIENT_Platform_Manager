@@ -123,7 +123,7 @@ pub fn tier_label(t: Option<&str>) -> String {
     let mut c = t.chars();
     match c.next() {
         Some(f) => f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase(),
-        None => "Licence".into(),
+        None => t!("Licence").into(),
     }
 }
 
@@ -145,8 +145,8 @@ pub fn valid_through(date: Option<&str>, tier: Option<&str>) -> String {
     let parsed = date.and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok());
     let enterprise = tier.is_some_and(|t| t.eq_ignore_ascii_case("ENTERPRISE"));
     match parsed {
-        Some(d) if enterprise && chrono::Datelike::year(&d) > 2099 => "PERPETUAL".into(),
-        None if enterprise => "PERPETUAL".into(),
+        Some(d) if enterprise && chrono::Datelike::year(&d) > 2099 => t!("PERPETUAL").into(),
+        None if enterprise => t!("PERPETUAL").into(),
         Some(d) => d.format("%m / %Y").to_string(),
         None => "— —".into(),
     }
@@ -232,37 +232,105 @@ pub const ALL_LIMITS: &[(&str, &str, Option<&str>)] = &[
     ("Alarms", "alarmEnabled", None),
 ];
 
+/// A limit's label in the current language, by the limit's key (the
+/// tables above keep the English: `t!` is not const). For where the tables'
+/// labels are shown (crate::manager::licence).
+pub fn limit_label(key: &str) -> &'static str {
+    match key {
+        "maxTenants" => t!("Tenants"),
+        "maxUsers" => t!("Users"),
+        "maxDevices" => t!("Devices"),
+        "maxAssets" => t!("Assets"),
+        "maxCustomers" => t!("Customers"),
+        "maxEdges" => t!("Edges"),
+        "maxDashboards" => t!("Dashboards"),
+        "maxReportTemplates" => t!("Report templates"),
+        "maxReportSchedules" => t!("Report schedules"),
+        "maxRuleChains" => t!("Rule chains"),
+        "maxIntegrations" => t!("Integrations"),
+        "maxTelemetryKeys" => t!("Telemetry keys"),
+        "maxAttributeKeys" => t!("Attribute keys"),
+        "maxCalculatedFields" => t!("Calculated fields"),
+        "transportMsgLimit" => t!("Transport messages a month"),
+        "transportDataPointsLimit" => t!("Transport data points a month"),
+        "storageDataPointsLimit" => t!("Stored data points a month"),
+        "ruleEngineExecutionLimit" => t!("Rule engine runs a month"),
+        "jsExecutionLimit" => t!("JavaScript runs a month"),
+        "tbelExecutionLimit" => t!("TBEL runs a month"),
+        "emailLimit" => t!("Emails a month"),
+        "smsLimit" => t!("SMS a month"),
+        "createdAlarmsLimit" => t!("Alarms created a month"),
+        "maxDpStorageDays" => t!("Data point storage days"),
+        "maxWsSessionsPerTenant" => t!("WebSocket sessions per tenant"),
+        "maxWsSessionsPerCustomer" => t!("WebSocket sessions per customer"),
+        "maxWsSessionsPerRegularUser" => t!("WebSocket sessions per user"),
+        "maxWsSessionsPerPublicUser" => t!("WebSocket sessions per public user"),
+        "maxWsSubscriptionsPerTenant" => t!("WebSocket subscriptions per tenant"),
+        "maxWsSubscriptionsPerCustomer" => t!("WebSocket subscriptions per customer"),
+        "maxWsSubscriptionsPerRegularUser" => t!("WebSocket subscriptions per user"),
+        "maxWsSubscriptionsPerPublicUser" => t!("WebSocket subscriptions per public user"),
+        "wsMsgQueueLimitPerSession" => t!("WebSocket queue per session"),
+        "defaultStorageTtlDays" => t!("Telemetry kept (days)"),
+        "alarmsTtlDays" => t!("Alarms kept (days)"),
+        "rpcTtlDays" => t!("RPC kept (days)"),
+        "queueStatsTtlDays" => t!("Queue statistics kept (days)"),
+        "ruleEngineExceptionsTtlDays" => t!("Rule engine errors kept (days)"),
+        "maxResourcesInBytes" => t!("Resources"),
+        "maxOtaPackagesInBytes" => t!("OTA packages"),
+        "maxResourceSize" => t!("Largest resource"),
+        "transportEnabled" => t!("Transport"),
+        "dbStorageEnabled" => t!("Database storage"),
+        "ruleEngineEnabled" => t!("Rule engine"),
+        "jsExecutionEnabled" => t!("JavaScript"),
+        "tbelExecutionEnabled" => t!("TBEL"),
+        "emailEnabled" => t!("Email"),
+        "smsEnabled" => t!("SMS"),
+        "alarmEnabled" => t!("Alarms"),
+        _ => "",
+    }
+}
+
+
 /// A limit's value in words (SENTIENT's convention: 0 unlimited, below 0
 /// not allowed).
 pub fn limit_text(key: &str, v: &Value) -> String {
     match v {
-        Value::Bool(b) => if *b { "On" } else { "Off" }.into(),
+        Value::Bool(b) => if *b { t!("On") } else { t!("Off") }.into(),
         Value::Number(n) => {
             let n = n.as_i64().unwrap_or(0);
             if n == 0 {
-                "Unlimited".into()
+                t!("Unlimited").into()
             } else if n < 0 {
-                "Not allowed".into()
+                t!("Not allowed").into()
             } else if key.ends_with("InBytes") || key == "maxResourceSize" {
                 crate::dbstatus::bytes_label(n as u64)
             } else {
                 grouped(n)
             }
         }
-        Value::Null => "Not set".into(),
+        Value::Null => t!("Not set").into(),
         other => other.to_string(),
     }
 }
 
 /// The usage key's plain name for the over-limit banner ("ruleChains" → "rule chain").
 pub fn entity_noun(key: &str) -> String {
-    MAIN_LIMITS
-        .iter()
-        .map(|(l, _, u)| (*l, *u))
-        .chain(ALL_LIMITS.iter().filter_map(|(l, _, u)| u.map(|u| (*l, u))))
-        .find(|(_, u)| *u == key)
-        .map(|(l, _)| l.trim_end_matches('s').to_lowercase())
-        .unwrap_or_else(|| key.to_string())
+    match key {
+        "tenants" => t!("tenant").to_string(),
+        "users" => t!("user").to_string(),
+        "devices" => t!("device").to_string(),
+        "assets" => t!("asset").to_string(),
+        "customers" => t!("customer").to_string(),
+        "edges" => t!("edge").to_string(),
+        "dashboards" => t!("dashboard").to_string(),
+        "reportTemplates" => t!("report template").to_string(),
+        "reportSchedules" => t!("report schedule").to_string(),
+        "ruleChains" => t!("rule chain").to_string(),
+        "integrations" => t!("integration").to_string(),
+        "telemetryKeys" => t!("telemetry key").to_string(),
+        "attributeKeys" => t!("attribute key").to_string(),
+        _ => key.to_string(),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -292,17 +360,17 @@ pub struct Reply {
 
 impl Reply {
     fn json<T: serde::de::DeserializeOwned>(&self) -> Result<T, String> {
-        serde_json::from_str(&self.body).map_err(|e| format!("SENTIENT gave an answer the Platform Manager does not understand: {e}"))
+        serde_json::from_str(&self.body).map_err(|e| t!("SENTIENT gave an answer the Platform Manager does not understand: {error}", error = e))
     }
 
     /// SENTIENT's own message, or the status in words.
     pub(crate) fn message(&self) -> String {
         let msg = serde_json::from_str::<Value>(&self.body).ok().and_then(|v| v.get("message").and_then(|m| m.as_str()).map(str::to_string));
         msg.filter(|m| !m.trim().is_empty()).unwrap_or_else(|| match self.status {
-            401 => "SENTIENT refused the sign-in.".into(),
-            403 => "SENTIENT refused: this needs the system administrator.".into(),
-            404 => "This SENTIENT has no licence functions (an older version).".into(),
-            s => format!("SENTIENT answered with an error ({s})."),
+            401 => t!("SENTIENT refused the sign-in.").into(),
+            403 => t!("SENTIENT refused: this needs the system administrator.").into(),
+            404 => t!("This SENTIENT has no licence functions (an older version).").into(),
+            s => t!("SENTIENT answered with an error ({status}).", status = s),
         })
     }
 }
@@ -336,7 +404,7 @@ pub fn call(port: u16, req: &Request) -> Result<Reply, String> {
     match sent {
         Ok(resp) => Ok(Reply { status: resp.status(), body: resp.into_string().unwrap_or_default() }),
         Err(ureq::Error::Status(code, resp)) => Ok(Reply { status: code, body: resp.into_string().unwrap_or_default() }),
-        Err(ureq::Error::Transport(_)) => Err(format!("SENTIENT did not answer on port {port}. Is it running?")),
+        Err(ureq::Error::Transport(_)) => Err(t!("SENTIENT did not answer on port {port}. Is it running?", port = port)),
     }
 }
 
@@ -409,7 +477,7 @@ impl Target {
         }
         match self {
             Target::Local(Some(r)) => call(r.stack.http_port, req),
-            Target::Local(None) => Err("SENTIENT isn't installed on this computer.".into()),
+            Target::Local(None) => Err(t!("SENTIENT isn't installed on this computer.").into()),
             Target::Remote(inst) => crate::remote::licence_api(inst, req),
         }
     }
@@ -442,16 +510,16 @@ impl Target {
         })?;
         if reply.status == 401 {
             let m = reply.message();
-            return Err(if m == "Invalid credentials" { "SENTIENT refused this email and password.".into() } else { m });
+            return Err(if m == "Invalid credentials" { t!("SENTIENT refused this email and password.").into() } else { m });
         }
         if !(200..300).contains(&reply.status) {
             return Err(reply.message());
         }
         let v: Value = reply.json()?;
         if v.get("scope").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
-            return Err("This administrator signs in with a second factor (2FA), which the Platform Manager cannot do. Use another system administrator, or SENTIENT's own Licence page.".into());
+            return Err(t!("This administrator signs in with a second factor (2FA), which the Platform Manager cannot do. Use another system administrator, or SENTIENT's own Licence page.").into());
         }
-        let token = v.get("token").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "SENTIENT gave no sign-in token.".to_string())?;
+        let token = v.get("token").and_then(Value::as_str).map(str::to_string).ok_or_else(|| t!("SENTIENT gave no sign-in token.").to_string())?;
         Ok((token, v.get("refreshToken").and_then(Value::as_str).map(str::to_string)))
     }
 
@@ -469,7 +537,7 @@ impl Target {
             return Err(reply.message());
         }
         let v: Value = reply.json()?;
-        let token = v.get("token").and_then(Value::as_str).map(str::to_string).ok_or_else(|| "SENTIENT gave no token.".to_string())?;
+        let token = v.get("token").and_then(Value::as_str).map(str::to_string).ok_or_else(|| t!("SENTIENT gave no token.").to_string())?;
         Ok((token, v.get("refreshToken").and_then(Value::as_str).map(str::to_string)))
     }
 
@@ -497,9 +565,9 @@ impl Target {
                     set_session(&key, &kept.email, &token);
                     peek_session(&key).ok_or_else(String::new)
                 }
-                Err(e) => Err(format!("The saved password was refused: {e}")),
+                Err(e) => Err(t!("The saved password was refused: {error}", error = e)),
             },
-            None => Err("Your sign-in has expired. Sign in again.".into()),
+            None => Err(t!("Your sign-in has expired. Sign in again.").into()),
         }
     }
 
@@ -556,7 +624,7 @@ impl Target {
         let v: Value = self.get(token, "DELETE", if force { "/api/license/force-delete" } else { "/api/license/deactivate" }, None)?;
         let msg = v.get("message").and_then(Value::as_str).unwrap_or("").to_string();
         if v.get("success").and_then(Value::as_bool) == Some(false) {
-            return Err(if msg.is_empty() { "SENTIENT had no active licence to remove.".into() } else { msg });
+            return Err(if msg.is_empty() { t!("SENTIENT had no active licence to remove.").into() } else { msg });
         }
         Ok(msg)
     }
@@ -742,13 +810,13 @@ pub enum TileLicence {
 impl TileLicence {
     pub fn label(self) -> String {
         match self {
-            TileLicence::Active => "Active".into(),
-            TileLicence::EndsIn(0) => "Ends today".into(),
-            TileLicence::EndsIn(1) => "Ends in 1 day".into(),
-            TileLicence::EndsIn(d) => format!("Ends in {d} days"),
-            TileLicence::Expired => "Expired".into(),
-            TileLicence::OverLimit => "Over a limit".into(),
-            TileLicence::None => "None".into(),
+            TileLicence::Active => t!("Active").into(),
+            TileLicence::EndsIn(0) => t!("Ends today").into(),
+            TileLicence::EndsIn(1) => t!("Ends in 1 day").into(),
+            TileLicence::EndsIn(d) => t!("Ends in {days} days", days = d),
+            TileLicence::Expired => t!("Expired").into(),
+            TileLicence::OverLimit => t!("Over a limit").into(),
+            TileLicence::None => t!("None").into(),
         }
     }
 
@@ -896,7 +964,7 @@ pub fn licence_of(status: &Status) -> Result<Licence, String> {
         .license_allowed_versions
         .clone()
         .map(Licence::Allowed)
-        .ok_or_else(|| "SENTIENT did not say which versions its licence covers (an older SENTIENT, or a licence it refused).".to_string())
+        .ok_or_else(|| t!("SENTIENT did not say which versions its licence covers (an older SENTIENT, or a licence it refused).").to_string())
 }
 
 impl Target {

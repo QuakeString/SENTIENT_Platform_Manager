@@ -32,6 +32,19 @@ pub const PORTS: [(&str, &str); 5] = [
     ("port:coaps", "CoAP over DTLS"),
 ];
 
+/// The label of one of [`PORTS`] (by its key) in the current language; the
+/// key itself when it is not one of them.
+pub fn port_label(key: &str) -> &str {
+    match key {
+        "port:http" => t!("Web (HTTP)"),
+        "port:mqtt" => "MQTT",
+        "port:mqtts" => t!("MQTT over TLS"),
+        "port:coap" => "CoAP",
+        "port:coaps" => t!("CoAP over DTLS"),
+        _ => key,
+    }
+}
+
 fn port_of(stack: &DeployConfig, key: &str) -> u16 {
     match key {
         "port:http" => stack.http_port,
@@ -151,18 +164,20 @@ pub fn with_values(stack: &DeployConfig, values: &HashMap<String, String>) -> De
 /// ports in range. Returns one message per problem.
 pub fn check(values: &HashMap<String, String>) -> Vec<String> {
     let mut problems = Vec::new();
-    for (key, label) in PORTS {
+    for (key, _) in PORTS {
+        let label = port_label(key);
         if let Some(v) = values.get(key).map(|v| v.trim()).filter(|v| !v.is_empty()) {
             if !v.parse::<u16>().is_ok_and(|p| p > 0) {
-                problems.push(format!("{label} port: a port number from 1 to 65535"));
+                problems.push(t!("{label} port: a port number from 1 to 65535", label = label));
             }
         }
     }
     let mut used: Vec<&str> = Vec::new();
-    for (key, label) in PORTS {
+    for (key, _) in PORTS {
+        let label = port_label(key);
         if let Some(v) = values.get(key).map(|v| v.trim()).filter(|v| !v.is_empty()) {
             if used.contains(&v) {
-                problems.push(format!("{label} port: {v} is already used by another of SENTIENT's ports"));
+                problems.push(t!("{label} port: {port} is already used by another of SENTIENT's ports", label = label, port = v));
             }
             used.push(v);
         }
@@ -173,14 +188,14 @@ pub fn check(values: &HashMap<String, String>) -> Vec<String> {
         let is_port = setting.env.ends_with("_PORT");
         if is_port {
             if !value.parse::<u16>().is_ok_and(|p| p > 0) {
-                problems.push(format!("{}: a port number from 1 to 65535", setting.label));
+                problems.push(t!("{setting}: a port number from 1 to 65535", setting = setting.label));
             }
         } else if !default.is_empty() && default.chars().all(|c| c.is_ascii_digit()) {
             if value.parse::<u64>().is_err() {
-                problems.push(format!("{}: a whole number", setting.label));
+                problems.push(t!("{setting}: a whole number", setting = setting.label));
             }
         } else if matches!(default, "true" | "false") && !matches!(value, "true" | "false") {
-            problems.push(format!("{}: true or false", setting.label));
+            problems.push(t!("{setting}: true or false", setting = setting.label));
         }
     }
     problems
@@ -191,9 +206,9 @@ pub fn restarts(old: &DeployConfig, new: &DeployConfig) -> Option<&'static str> 
     if old == new {
         None
     } else if old.pg != new.pg {
-        Some("PostgreSQL and SENTIENT restart")
+        Some(t!("PostgreSQL and SENTIENT restart"))
     } else {
-        Some("SENTIENT restarts")
+        Some(t!("SENTIENT restarts"))
     }
 }
 
@@ -228,7 +243,7 @@ pub fn apply_with(record: InstallationRecord, values: &HashMap<String, String>, 
     }
     let problems = check(values);
     if !problems.is_empty() {
-        return Err(format!("Some values are not valid:\n{}", problems.join("\n")));
+        return Err(t!("Some values are not valid:\n{problems}", problems = problems.join("\n")));
     }
     let old = record.clone();
     let mut new = record;
@@ -237,7 +252,7 @@ pub fn apply_with(record: InstallationRecord, values: &HashMap<String, String>, 
         new.stack = with_custom(&new.stack, vars);
     }
     if new.stack == old.stack {
-        sink(Progress::Done { message: "Nothing changed.".into() });
+        sink(Progress::Done { message: t!("Nothing changed.").into() });
         return Ok(new);
     }
     // The record holds no passwords: validate with them filled in.
@@ -247,24 +262,27 @@ pub fn apply_with(record: InstallationRecord, values: &HashMap<String, String>, 
     let pg_changed = old.stack.pg != new.stack.pg;
 
     let failure = match reconfigure(&new, pg_changed, &sink) {
-        Err(e) => Some(format!("The new settings could not be applied ({e})")),
+        Err(e) => Some(t!("The new settings could not be applied ({error})", error = e)),
         Ok(()) => {
             sink(Progress::Step { name: "Waiting for SENTIENT to answer".into() });
-            (!answers(new.stack.http_port)).then(|| "SENTIENT did not start with the new settings".to_string())
+            (!answers(new.stack.http_port)).then(|| t!("SENTIENT did not start with the new settings").to_string())
         }
     };
     if let Some(why) = failure {
         sink(Progress::Log { line: format!("{why}; putting the previous ones back") });
         reconfigure(&old, pg_changed, &sink)?;
-        let back = if answers(old.stack.http_port) { "it runs with the previous settings again" } else { "the previous settings are back, but SENTIENT is not answering yet; check Status and Logs" };
-        return Err(format!("{why}; {back}."));
+        return Err(if answers(old.stack.http_port) {
+            t!("{reason}; it runs with the previous settings again.", reason = why)
+        } else {
+            t!("{reason}; the previous settings are back, but SENTIENT is not answering yet; check Status and Logs.", reason = why)
+        });
     }
     let json = serde_json::to_string_pretty(&new).map_err(|e| e.to_string())?;
     crate::self_install::write_record(&crate::installation::record_path(), &json)?;
     if old.stack.http_port != new.stack.http_port {
         crate::self_install::refresh_web_shortcuts(&new.url());
     }
-    sink(Progress::Done { message: "The new settings are in effect.".into() });
+    sink(Progress::Done { message: t!("The new settings are in effect.").into() });
     Ok(new)
 }
 

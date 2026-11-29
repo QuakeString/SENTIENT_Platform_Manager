@@ -332,7 +332,7 @@ mod imp {
     }
 
     pub fn set_autostart(on: bool, exe: &Path) -> Result<(), String> {
-        let path = entry().ok_or("no home folder")?;
+        let path = entry().ok_or(t!("no home folder"))?;
         if !on {
             let _ = std::fs::remove_file(&path);
             return Ok(());

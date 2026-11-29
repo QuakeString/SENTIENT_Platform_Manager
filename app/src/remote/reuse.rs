@@ -87,47 +87,68 @@ pub fn fit(theirs: &AgentInfo, ours: &AgentInfo) -> Fit {
     }
 }
 
+/// How the installed version stands to this one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Relation {
+    /// It does not say (too old to).
+    Unknown,
+    Older,
+    Newer,
+    /// Another build of the same version.
+    Build,
+}
+
 /// "older" or "newer" (or "another version", when it is unknown).
-fn relation(theirs: &AgentInfo, ours: &AgentInfo) -> &'static str {
+fn relation(theirs: &AgentInfo, ours: &AgentInfo) -> Relation {
     use std::cmp::Ordering::*;
     if theirs.version.is_empty() {
-        return "an older version";
+        return Relation::Unknown;
     }
     match sentient_installer_core::releases::compare(&theirs.version, &ours.version) {
-        Less => "older than this one",
-        Greater => "newer than this one",
-        Equal => "another build of this version",
+        Less => Relation::Older,
+        Greater => Relation::Newer,
+        Equal => Relation::Build,
     }
 }
 
-/// Every message about an installed Platform Manager starts with this (the
-/// pages tell these from other errors by it: [`is_offer`]).
+/// Every message about an installed Platform Manager starts with this in
+/// English (the pages tell these from other errors: [`is_offer`]).
 pub const OFFER_PREFIX: &str = "A Platform Manager is installed on this server";
+
+/// The messages [`offer_message`] made in another language than English,
+/// for [`is_offer`]: a translation need not start with the same words.
+static OFFERS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The plain words for an installed Platform Manager that is not used yet.
 pub fn offer_message(theirs: &AgentInfo, ours: &AgentInfo) -> String {
-    let version = if theirs.version.is_empty() { "an older version".to_string() } else { format!("version {}", theirs.version) };
-    match fit(theirs, ours) {
-        Fit::Same => format!("{OFFER_PREFIX} ({version}), the same as this one."),
-        Fit::Compatible => format!(
-            "{OFFER_PREFIX}: {version}, {} ({}). It does its work the same way, so it can be used as it is; or set up this version's agent beside it.",
-            relation(theirs, ours),
-            ours.version
-        ),
-        Fit::Incompatible if theirs.protocol == 0 => format!(
-            "{OFFER_PREFIX}: {version}, too old to work with this one ({}). Set up puts this version's agent beside it; the installed one is not changed. Updating that Platform Manager lets it be used instead.",
-            ours.version
-        ),
-        Fit::Incompatible => format!(
-            "{OFFER_PREFIX}: {version}, {} ({}), and it does its work differently. Set up puts this version's agent beside it; the installed one is not changed.",
-            relation(theirs, ours),
-            ours.version
-        ),
+    let (v, o) = (&theirs.version, &ours.version);
+    use Relation::*;
+    let m = match (fit(theirs, ours), relation(theirs, ours)) {
+        (Fit::Same, Unknown) => t!("A Platform Manager is installed on this server (an older version), the same as this one.").to_string(),
+        (Fit::Same, _) => t!("A Platform Manager is installed on this server (version {version}), the same as this one.", version = v),
+        (Fit::Compatible, Unknown) => t!("A Platform Manager is installed on this server: an older version than this one ({ours}). It does its work the same way, so it can be used as it is; or set up this version's agent beside it.", ours = o),
+        (Fit::Compatible, Older) => t!("A Platform Manager is installed on this server: version {version}, older than this one ({ours}). It does its work the same way, so it can be used as it is; or set up this version's agent beside it.", version = v, ours = o),
+        (Fit::Compatible, Newer) => t!("A Platform Manager is installed on this server: version {version}, newer than this one ({ours}). It does its work the same way, so it can be used as it is; or set up this version's agent beside it.", version = v, ours = o),
+        (Fit::Compatible, Build) => t!("A Platform Manager is installed on this server: version {version}, another build of this version ({ours}). It does its work the same way, so it can be used as it is; or set up this version's agent beside it.", version = v, ours = o),
+        (Fit::Incompatible, Unknown) if theirs.protocol == 0 => t!("A Platform Manager is installed on this server: an older version, too old to work with this one ({ours}). Set up puts this version's agent beside it; the installed one is not changed. Updating that Platform Manager lets it be used instead.", ours = o),
+        (Fit::Incompatible, _) if theirs.protocol == 0 => t!("A Platform Manager is installed on this server: version {version}, too old to work with this one ({ours}). Set up puts this version's agent beside it; the installed one is not changed. Updating that Platform Manager lets it be used instead.", version = v, ours = o),
+        (Fit::Incompatible, Unknown) => t!("A Platform Manager is installed on this server: an older version than this one ({ours}), and it does its work differently. Set up puts this version's agent beside it; the installed one is not changed.", ours = o),
+        (Fit::Incompatible, Older) => t!("A Platform Manager is installed on this server: version {version}, older than this one ({ours}), and it does its work differently. Set up puts this version's agent beside it; the installed one is not changed.", version = v, ours = o),
+        (Fit::Incompatible, Newer) => t!("A Platform Manager is installed on this server: version {version}, newer than this one ({ours}), and it does its work differently. Set up puts this version's agent beside it; the installed one is not changed.", version = v, ours = o),
+        (Fit::Incompatible, Build) => t!("A Platform Manager is installed on this server: version {version}, another build of this version ({ours}), and it does its work differently. Set up puts this version's agent beside it; the installed one is not changed.", version = v, ours = o),
+    };
+    if !m.starts_with(OFFER_PREFIX) {
+        if let Ok(mut offers) = OFFERS.lock() {
+            if !offers.contains(&m) {
+                offers.push(m.clone());
+            }
+        }
     }
+    m
 }
 
 pub fn is_offer(e: &str) -> bool {
-    e.starts_with(OFFER_PREFIX)
+    e.starts_with(OFFER_PREFIX) || OFFERS.lock().is_ok_and(|o| o.iter().any(|m| m == e))
 }
 
 /// An installed Platform Manager found on a server.
@@ -191,7 +212,7 @@ pub fn accept(id: &str, info: &AgentInfo) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(&all).unwrap_or_default()).map_err(|e| format!("write {}: {e}", path.display()))
+    std::fs::write(&path, serde_json::to_string_pretty(&all).unwrap_or_default()).map_err(|e| t!("write {path}: {error}", path = path.display(), error = e))
 }
 
 /// The instance was removed (or its server changed): forget the choice.
@@ -265,7 +286,7 @@ mod tests {
     fn an_eight_agent_is_older_than_nine() {
         let ours = info("0.9.0", PROTOCOL);
         for old in ["0.8.0-rc11", "0.8.0-rc12", "0.8.0"] {
-            assert_eq!(relation(&info(old, PROTOCOL), &ours), "older than this one", "{old}");
+            assert_eq!(relation(&info(old, PROTOCOL), &ours), Relation::Older, "{old}");
             assert_eq!(fit(&info(old, PROTOCOL), &ours), Fit::Compatible);
         }
     }

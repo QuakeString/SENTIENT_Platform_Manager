@@ -26,6 +26,17 @@ impl Source {
     pub fn label(self) -> &'static str {
         match self {
             Source::Sentient => "SENTIENT",
+            Source::Database => t!("Database"),
+            Source::ClickHouse => "ClickHouse",
+            Source::Gateway => t!("Gateway"),
+        }
+    }
+
+    /// The name in English, for the texts [`read`] gives instead of a log
+    /// ([`is_failure_text`] knows them by their English words).
+    fn english(self) -> &'static str {
+        match self {
+            Source::Sentient => "SENTIENT",
             Source::Database => "Database",
             Source::ClickHouse => "ClickHouse",
             Source::Gateway => "Gateway",
@@ -149,7 +160,7 @@ pub fn read(record: Option<&InstallationRecord>, source: Source, tail: u32, toda
         } else {
             run("docker", &args)
         };
-        read.unwrap_or_else(|| format!("Could not read the {} log.", source.label()))
+        read.unwrap_or_else(|| format!("Could not read the {} log.", source.english()))
     };
     let journal = |unit: &str| {
         let mut args = vec!["-u", unit, "--no-pager", "-o", "short-iso"];
@@ -176,7 +187,7 @@ pub fn read(record: Option<&InstallationRecord>, source: Source, tail: u32, toda
         };
     }
     let Some(record) = record else {
-        return format!("SENTIENT is not installed on this computer, so it has no {} log.", source.label());
+        return format!("SENTIENT is not installed on this computer, so it has no {} log.", source.english());
     };
     let names = record.stack.names();
     match (record.engine, source) {
@@ -307,7 +318,7 @@ pub fn read_to(record: Option<&InstallationRecord>, source: Source, tail: u32, t
         };
     }
     let Some(record) = record else {
-        return Err(format!("SENTIENT is not installed on this computer, so it has no {} log.", source.label()));
+        return Err(format!("SENTIENT is not installed on this computer, so it has no {} log.", source.english()));
     };
     let names = record.stack.names();
     let file_or = |p: &std::path::Path, unit: &str, out: &mut dyn std::io::Write| -> Result<u64, String> {
@@ -467,7 +478,7 @@ pub fn merge(mut sets: Vec<Vec<Line>>) -> Vec<Line> {
 pub fn zone_label() -> String {
     let off = Local::now().offset().local_minus_utc();
     let (sign, off) = if off < 0 { ('-', -off) } else { ('+', off) };
-    format!("Times in UTC{sign}{:02}:{:02}", off / 3600, (off % 3600) / 60)
+    t!("Times in UTC{offset}", offset = format!("{sign}{:02}:{:02}", off / 3600, (off % 3600) / 60))
 }
 
 #[cfg(test)]

@@ -76,7 +76,7 @@ pub fn load_state(record: &InstallationRecord) -> Option<MigrationState> {
 fn save_state(record: &InstallationRecord, state: &MigrationState) -> Result<(), String> {
     let json = serde_json::to_string_pretty(state).map_err(|e| e.to_string())?;
     let path = state_path(record);
-    std::fs::write(&path, json).map_err(|e| format!("write the migration state: {e}"))?;
+    std::fs::write(&path, json).map_err(|e| t!("write the migration state: {error}", error = e))?;
     #[cfg(unix)]
     if !state.old_ch_password.is_empty() {
         use std::os::unix::fs::PermissionsExt;
@@ -93,7 +93,7 @@ pub fn targets(record: &InstallationRecord) -> Result<Vec<Flavor>, &'static str>
         // TimescaleDB is not packaged by Linux distributions.
         Engine::Native => Ok([Flavor::Stock, Flavor::Clickhouse].into_iter().filter(|f| *f != record.flavor()).collect()),
         Engine::Docker if cfg!(windows) => {
-            Err("SENTIENT runs natively on Windows; in-place migration covers native Windows installations and Docker on Linux.")
+            Err(t!("SENTIENT runs natively on Windows; in-place migration covers native Windows installations and Docker on Linux."))
         }
         Engine::Docker => Ok(all.into_iter().filter(|f| *f != record.flavor()).collect()),
     }
@@ -123,7 +123,7 @@ fn block_on<F: std::future::Future>(future: F) -> Result<F::Output, String> {
         .enable_all()
         .build()
         .map(|rt| rt.block_on(future))
-        .map_err(|e| format!("start the migration runtime: {e}"))
+        .map_err(|e| t!("start the migration runtime: {error}", error = e))
 }
 
 // ---------------------------------------------------------------------------
@@ -142,7 +142,7 @@ impl Setup {
     pub(crate) fn current(record: &InstallationRecord) -> Result<Setup, String> {
         match record.engine {
             Engine::Native => Ok(Setup::Native(Box::new(record.native_config_with_secrets()?))),
-            Engine::Docker if record.stack.pg_port == 0 => Err(crate::installation::PG_NOT_PUBLISHED.into()),
+            Engine::Docker if record.stack.pg_port == 0 => Err(crate::i18n::tr_dyn(crate::installation::PG_NOT_PUBLISHED).into()),
             Engine::Docker => Ok(Setup::Docker(docker_ops::with_secrets(&record.stack)?)),
         }
     }
@@ -248,7 +248,7 @@ impl Setup {
 
 fn native_timescale_sql(c: &NativeConfig) -> Result<String, String> {
     let path = c.install_dir.join("data").join("sql").join("schema-ts-timescale.sql");
-    std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))
+    std::fs::read_to_string(&path).map_err(|e| t!("read {path}: {error}", path = path.display(), error = e))
 }
 
 fn docker_timescale_sql(c: &DeployConfig) -> Result<String, String> {
@@ -289,7 +289,7 @@ pub fn preflight(record: &InstallationRecord) -> Result<(), String> {
             return Err(sentient_installer_core::distro::EXTERNAL_COMPOSE.into());
         }
         if record.stack.pg_port == 0 {
-            return Err("PostgreSQL is not published on this machine, so it cannot be backed up from here.".into());
+            return Err(t!("PostgreSQL is not published on this machine, so it cannot be backed up from here.").into());
         }
     }
     let old = Setup::current(record)?;
@@ -299,11 +299,11 @@ pub fn preflight(record: &InstallationRecord) -> Result<(), String> {
     if let (Some(pg), Some(free)) = (db.pg.as_ref(), free_space(&dir)) {
         let need = pg.db_bytes + db.ch.as_ref().map(|c| c.disk_bytes).unwrap_or(0);
         if free < need + need / 5 + (1 << 30) {
-            return Err(format!(
-                "The backup needs about {} at {}, and {} is free there.",
-                crate::dbstatus::bytes_label(need + need / 5),
-                dir.display(),
-                crate::dbstatus::bytes_label(free)
+            return Err(t!(
+                "The backup needs about {size} at {folder}, and {free} is free there.",
+                size = crate::dbstatus::bytes_label(need + need / 5),
+                folder = dir.display(),
+                free = crate::dbstatus::bytes_label(free)
             ));
         }
     }
@@ -328,12 +328,12 @@ pub fn run(record: InstallationRecord, target: Flavor, sink: ProgressFn) -> Resu
     }
     let from = record.flavor();
     if from == target {
-        return Err(format!("This installation already uses {}.", flavor_label(target)));
+        return Err(t!("This installation already uses {database}.", database = flavor_label(target)));
     }
     if load_state(&record).is_some_and(|s| !s.done) {
-        return Err("A previous migration has history left to copy; continue it first.".into());
+        return Err(t!("A previous migration has history left to copy; continue it first.").into());
     }
-    preflight(&record).map_err(|e| format!("{e} Nothing was changed: no backup was made and SENTIENT keeps running."))?;
+    preflight(&record).map_err(|e| t!("{error} Nothing was changed: no backup was made and SENTIENT keeps running.", error = e))?;
     let old = Setup::current(&record)?;
     let mut new = old.with_flavor(target);
 
@@ -346,7 +346,7 @@ pub fn run(record: InstallationRecord, target: Flavor, sink: ProgressFn) -> Resu
     step(&sink, "Backing up everything first");
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let dir = work_dir(&record).join("backups");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| t!("create {path}: {error}", path = dir.display(), error = e))?;
     let backup_file = dir.join(format!("before-{}-{stamp}.sentient-backup", target.as_str()));
     let opts = BackupOptions {
         output: backup_file.clone(),
@@ -358,7 +358,7 @@ pub fn run(record: InstallationRecord, target: Flavor, sink: ProgressFn) -> Resu
         origin: crate::backup_jobs::origin(&record, &old.pg()),
         part_size: None,
     };
-    block_on(backup::run(&old.pg(), &opts, bridge(sink.clone())))?.map_err(|e| format!("backup: {e}"))?;
+    block_on(backup::run(&old.pg(), &opts, bridge(sink.clone())))?.map_err(|e| t!("backup: {error}", error = e))?;
     log(&sink, format!("Backup: {}", backup_file.display()));
 
     // 3. Stop, prepare the stores.
@@ -417,7 +417,7 @@ pub fn run(record: InstallationRecord, target: Flavor, sink: ProgressFn) -> Resu
             log(&sink, format!("Starting SENTIENT as it was ({d})"));
             old.restart_as_was(&sink);
         }
-        return Err(format!("SENTIENT did not start on {}: {e}. It runs on {} again, as it was.", flavor_label(target), flavor_label(from)));
+        return Err(t!("SENTIENT did not start on {new}: {error}. It runs on {old} again, as it was.", new = flavor_label(target), error = e, old = flavor_label(from)));
     }
     let mut record = record;
     record.stack.flavor = target;
@@ -433,17 +433,17 @@ pub fn run(record: InstallationRecord, target: Flavor, sink: ProgressFn) -> Resu
     // 5. History.
     copy_history(&record, &new, &mut state, &sink)?;
     sink(Progress::Done {
-        message: format!("SENTIENT runs on {} with its full history.", flavor_label(target)),
+        message: t!("SENTIENT runs on {database} with its full history.", database = flavor_label(target)),
     });
     Ok(record)
 }
 
 /// Continue the history copy of an interrupted migration.
 pub fn resume(record: InstallationRecord, sink: ProgressFn) -> Result<(), String> {
-    let mut state = load_state(&record).filter(|s| !s.done).ok_or("No migration is waiting to continue.")?;
+    let mut state = load_state(&record).filter(|s| !s.done).ok_or(t!("No migration is waiting to continue."))?;
     let setup = Setup::current(&record)?;
     copy_history(&record, &setup, &mut state, &sink)?;
-    sink(Progress::Done { message: "The history copy is complete.".into() });
+    sink(Progress::Done { message: t!("The history copy is complete.").into() });
     Ok(())
 }
 
@@ -470,7 +470,7 @@ fn prepare_clickhouse_wsl(record: &InstallationRecord, new: &mut NativeConfig, s
     if !wsl::is_ready() {
         let outcome = wsl::install(sink.clone());
         if outcome.reboot_required {
-            return Err("WSL2 is now enabled but needs Windows to restart. Restart, then start the migration again; nothing has been changed yet.".into());
+            return Err(t!("WSL2 is now enabled but needs Windows to restart. Restart, then start the migration again; nothing has been changed yet.").into());
         }
     }
     new.ch_password = secrets::get(Secret::Clickhouse).unwrap_or_else(clickhouse_wsl::new_password);
@@ -600,5 +600,5 @@ fn clickhouse_password(record: &InstallationRecord, state: &MigrationState) -> R
         return Ok(state.old_ch_password.clone());
     }
     let _ = record;
-    secrets::get(Secret::Clickhouse).ok_or_else(|| "The ClickHouse password is not in the secret store.".to_string())
+    secrets::get(Secret::Clickhouse).ok_or_else(|| t!("The ClickHouse password is not in the secret store.").to_string())
 }

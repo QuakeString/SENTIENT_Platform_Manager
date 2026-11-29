@@ -9,7 +9,11 @@
 // captures a GUI program: "gave no answer", his rc12-22 Windows server).
 #![cfg_attr(all(not(debug_assertions), feature = "gui"), windows_subsystem = "windows")]
 
+// First: its t! macro is used everywhere after it.
+#[macro_use]
+mod i18n;
 mod adopt;
+mod core_texts;
 // Always built: the menu entries list its actions (crate::self_install).
 mod background;
 #[cfg(feature = "gui")]
@@ -136,6 +140,9 @@ fn main() {
     // (a mapped drive the elevated session does not have): work from one
     // that exists, or every program started later fails.
     sentient_installer_core::host::ensure_valid_cwd();
+    // The language chosen in About (or the desktop's), before any text.
+    #[cfg(feature = "gui")]
+    i18n::set_saved();
     // Release and image lists last read, beside the manager's other small
     // files: a new process (a job, the next start) asks GitHub again only
     // after 30 minutes (sentient_installer_core::fetch_cache).

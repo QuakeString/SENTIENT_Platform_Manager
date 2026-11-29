@@ -245,10 +245,10 @@ fn save_pending(plan: &InstallPlan) -> Result<(), String> {
     bare.admin_password.clear();
     let path = pending_path();
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| t!("create {path}: {error}", path = dir.display(), error = e))?;
     }
     std::fs::write(&path, serde_json::to_string_pretty(&bare).map_err(|e| e.to_string())?)
-        .map_err(|e| format!("write {}: {e}", path.display()))?;
+        .map_err(|e| t!("write {path}: {error}", path = path.display(), error = e))?;
     #[cfg(windows)]
     {
         // This program's own path. In the Microsoft Store build that is the
@@ -267,7 +267,7 @@ fn save_pending(plan: &InstallPlan) -> Result<(), String> {
             .map(|s| s.success())
             .unwrap_or(false);
         if !ok {
-            return Err("could not arrange for setup to continue after the restart".into());
+            return Err(t!("could not arrange for setup to continue after the restart").into());
         }
     }
     Ok(())
@@ -442,9 +442,9 @@ fn turn_on_wsl(plan: &InstallPlan, sink: &ProgressFn) -> Result<(), String> {
     }
     if plan.wsl_restarted {
         let status = wsl::facts().status;
-        return Err(format!(
-            "WSL 2 still does not run after the restart. {}",
-            wsl::vm_error(&status).unwrap_or_else(|| status.trim().lines().last().unwrap_or("wsl --status gave no answer").to_string())
+        return Err(t!(
+            "WSL 2 still does not run after the restart. {reason}",
+            reason = wsl::vm_error(&status).unwrap_or_else(|| status.trim().lines().last().unwrap_or(t!("wsl --status gave no answer")).to_string())
         ));
     }
     let mut saved = plan.clone();
@@ -488,7 +488,7 @@ fn provision_clickhouse_wsl_with(stack: &DeployConfig, manager: &std::path::Path
     let ch = DeployConfig { flavor: Flavor::Clickhouse, ..stack.clone() };
     let config = clickhouse_wsl::work_dir().join("config.json");
     std::fs::write(&config, serde_json::to_string(&ch).map_err(|e| e.to_string())?)
-        .map_err(|e| format!("write {}: {e}", config.display()))?;
+        .map_err(|e| t!("write {path}: {error}", path = config.display(), error = e))?;
     // It holds both passwords: Administrators, SYSTEM and the service
     // account only (audit I9).
     sentient_installer_core::native::private_file(&config, Some(clickhouse_wsl::ACCOUNT))?;
@@ -509,7 +509,7 @@ fn provision_clickhouse_wsl_with(stack: &DeployConfig, manager: &std::path::Path
         std::thread::sleep(std::time::Duration::from_secs(2));
     }
     if !answering {
-        return Err(format!("ClickHouse is installed but does not answer on 127.0.0.1:{}", ch.ch_http_port));
+        return Err(t!("ClickHouse is installed but does not answer on 127.0.0.1:{port}", port = ch.ch_http_port));
     }
     if !reuse_kept {
         set_aside_clickhouse_history(&ch, delete_old, sink)?;
@@ -538,13 +538,13 @@ fn set_aside_clickhouse_history(ch: &DeployConfig, delete: bool, sink: &Progress
     }
     if delete {
         conn.text(&format!("DROP DATABASE {} SYNC", ch.ch_db))
-            .map_err(|e| format!("delete the earlier ClickHouse history: {e}"))?;
+            .map_err(|e| t!("delete the earlier ClickHouse history: {error}", error = e))?;
         sink(Progress::Log { line: "The earlier install's ClickHouse history was deleted.".into() });
         return Ok(());
     }
     let aside = format!("{}_before_install_{}", ch.ch_db, chrono::Local::now().format("%Y%m%d%H%M"));
     conn.text(&format!("RENAME DATABASE {} TO {}", ch.ch_db, aside))
-        .map_err(|e| format!("set the earlier ClickHouse history aside: {e}"))?;
+        .map_err(|e| t!("set the earlier ClickHouse history aside: {error}", error = e))?;
     sink(Progress::Log { line: format!("ClickHouse already held SENTIENT history from an earlier install; it is kept as {aside} (listed under Kept)") });
     Ok(())
 }
@@ -558,7 +558,7 @@ fn hash_password(password: &str) -> Result<String, String> {
     argon2::Argon2::default()
         .hash_password(password.as_bytes(), &salt)
         .map(|h| h.to_string())
-        .map_err(|e| format!("hash the administrator password: {e}"))
+        .map_err(|e| t!("hash the administrator password: {error}", error = e))
 }
 
 /// Install the Platform Manager alone, without SENTIENT: the program, its
@@ -570,7 +570,7 @@ pub fn run_manager_only(shortcuts: Shortcuts, sink: ProgressFn) -> Result<(), St
     step(&sink, "Creating shortcuts");
     self_install::create_manager_shortcuts(&manager, &shortcuts)?;
     self_install::register_manager_entry(&manager);
-    sink(Progress::Done { message: "The Platform Manager is installed.".into() });
+    sink(Progress::Done { message: t!("The Platform Manager is installed.").into() });
     Ok(())
 }
 
@@ -616,7 +616,7 @@ pub fn steps_on(plan: &InstallPlan, host: Host) -> Vec<sentient_installer_core::
     let mut v = Vec::new();
     if plan.bundle.is_none() && plan.engine == Engine::Native {
         if let Some(version) = &plan.download {
-            v.push(PlanStep::new(format!("Downloading SENTIENT {version}")).detail("Checked against its SHA-256 and signature").when(&["Downloading SENTIENT"]).weight(3.));
+            v.push(PlanStep::new(format!("Downloading SENTIENT {version}")).detail(t!("Checked against its SHA-256 and signature")).when(&["Downloading SENTIENT"]).weight(3.));
         }
     }
     // Setup's own step: from the installed Platform Manager there is
@@ -629,25 +629,25 @@ pub fn steps_on(plan: &InstallPlan, host: Host) -> Vec<sentient_installer_core::
     if (docker_wsl || hybrid) && !host.wsl_ready {
         v.push(
             PlanStep::new(STEP_WSL)
-                .detail("Windows restarts once, and Setup continues after you sign in")
+                .detail(t!("Windows restarts once, and Setup continues after you sign in"))
                 .when(&["Turning on the Windows feature", "Updating the WSL kernel", "Downloading the WSL package", "Installing the WSL package"])
                 .weight(2.),
         );
     }
     if hybrid {
-        v.push(PlanStep::new(STEP_CLICKHOUSE).detail("Its own WSL distribution and account").weight(4.));
+        v.push(PlanStep::new(STEP_CLICKHOUSE).detail(t!("Its own WSL distribution and account")).weight(4.));
     }
     if docker_wsl {
         v.push(
             PlanStep::new(STEP_DOCKER_WSL)
-                .detail("SENTIENT's own Ubuntu distribution with Docker Engine")
+                .detail(t!("SENTIENT's own Ubuntu distribution with Docker Engine"))
                 .when(&["Resetting an unresponsive SENTIENT distro", "Taking back the SENTIENT distro", "Downloading Ubuntu", "Creating the SENTIENT WSL distro", "Enabling systemd", "Installing Docker Engine", "Starting Docker"])
                 .weight(4.),
         );
     }
     v.push(PlanStep::new(STEP_SENTIENT).detail(match plan.engine {
-        Engine::Docker => "The containers, the database and its schema",
-        Engine::Native => "PostgreSQL, the SENTIENT service and its schema",
+        Engine::Docker => t!("The containers, the database and its schema"),
+        Engine::Native => t!("PostgreSQL, the SENTIENT service and its schema"),
     }).weight(6.));
     v.push(PlanStep::new("Setting the administrator sign-in").detail(plan.admin_email.clone()).weight(0.5));
     if !plan.remote {
@@ -663,7 +663,7 @@ pub fn screen_steps() -> Vec<sentient_installer_core::progress::PlanStep> {
     use sentient_installer_core::progress::PlanStep;
     vec![
         PlanStep::new("Installing the Platform Manager").weight(0.5),
-        PlanStep::new(STEP_SENTIENT).detail("PostgreSQL, the SENTIENT service and its schema").when(&["Starting PostgreSQL", "Installing PostgreSQL"]).weight(6.),
+        PlanStep::new(STEP_SENTIENT).detail(t!("PostgreSQL, the SENTIENT service and its schema")).when(&["Starting PostgreSQL", "Installing PostgreSQL"]).weight(6.),
         PlanStep::new("Setting the administrator sign-in").weight(0.5),
         PlanStep::new("Creating shortcuts").weight(0.5),
         PlanStep::new("Saving the installation record").weight(0.3),
@@ -688,19 +688,20 @@ pub fn run(mut plan: InstallPlan, sink: ProgressFn) -> Result<(), String> {
     // or be taken over silently (audit I3). It is added, or removed, first.
     if plan.remote && plan.existing.is_none() {
         if let Some(c) = crate::adopt::search().found.first() {
-            return Err(format!(
-                "This server already has SENTIENT ({}, {}). Nothing was installed: add it as an instance instead (Instances › Add existing), or remove it first.",
-                c.kind, c.location
+            return Err(t!(
+                "This server already has SENTIENT ({kind}, {location}). Nothing was installed: add it as an instance instead (Instances › Add existing), or remove it first.",
+                kind = c.kind,
+                location = c.location
             ));
         }
         // Data an earlier SENTIENT left without its containers or service:
         // never reused or overwritten without being asked.
         let left = leftover_data(&plan);
         if !left.is_empty() {
-            return Err(format!(
-                "This server has data an earlier SENTIENT left: {}. Nothing was installed and nothing was removed. If that data is not needed, remove it on the server first{}; to keep using it, install on the server itself, where Setup offers to keep it.",
-                left.join(", "),
-                if plan.engine == Engine::Docker { format!(" (docker volume rm {})", left.iter().filter_map(|l| l.strip_prefix("the Docker volume ")).collect::<Vec<_>>().join(" ")) } else { String::new() }
+            return Err(t!(
+                "This server has data an earlier SENTIENT left: {data}. Nothing was installed and nothing was removed. If that data is not needed, remove it on the server first{command}; to keep using it, install on the server itself, where Setup offers to keep it.",
+                data = left.iter().map(Leftover::label).collect::<Vec<_>>().join(", "),
+                command = if plan.engine == Engine::Docker { format!(" (docker volume rm {})", left.iter().filter_map(|l| match l { Leftover::Volume(v) => Some(v.as_str()), Leftover::Folder(_) => None }).collect::<Vec<_>>().join(" ")) } else { String::new() }
             ));
         }
     }
@@ -712,7 +713,7 @@ pub fn run(mut plan: InstallPlan, sink: ProgressFn) -> Result<(), String> {
     }
     // On a server the agent itself is the Platform Manager there.
     let manager = if plan.remote {
-        std::env::current_exe().map_err(|e| format!("locate this program: {e}"))?
+        std::env::current_exe().map_err(|e| t!("locate this program: {error}", error = e))?
     } else if self_install::manager_in_place() {
         self_install::manager_exe()
     } else {
@@ -845,7 +846,7 @@ pub fn run(mut plan: InstallPlan, sink: ProgressFn) -> Result<(), String> {
     if cfg!(windows) && (plan.engine == Engine::Docker || plan.stack.flavor == Flavor::Clickhouse) {
         sentient_installer_core::wsl::close_welcome_window(&sink, began);
     }
-    sink(Progress::Done { message: format!("SENTIENT is running at {url}") });
+    sink(Progress::Done { message: t!("SENTIENT is running at {url}", url = url) });
     Ok(())
 }
 
@@ -1036,26 +1037,41 @@ fn admin_sign_in(sink: &ProgressFn, kept: bool, r: Result<(), String>) -> Result
             sink(Progress::Log { line: "The kept database's administrator is not admin@sentient.local, so the sign-in entered here was not set: sign in with the administrator account it already had.".into() });
             Ok(())
         }
-        Err(e) => Err(format!("The administrator sign-in could not be set ({e}).")),
+        Err(e) => Err(t!("The administrator sign-in could not be set ({error}).", error = e)),
+    }
+}
+
+/// A thing an earlier SENTIENT left: a Docker volume or a data folder.
+enum Leftover {
+    Volume(String),
+    Folder(String),
+}
+
+impl Leftover {
+    fn label(&self) -> String {
+        match self {
+            Leftover::Volume(v) => t!("the Docker volume {name}", name = v),
+            Leftover::Folder(f) => t!("the folder {path}", path = f),
+        }
     }
 }
 
 /// What an earlier SENTIENT left here without its containers or service:
 /// its Docker volumes (by this plan's names), its data folder.
-fn leftover_data(plan: &InstallPlan) -> Vec<String> {
+fn leftover_data(plan: &InstallPlan) -> Vec<Leftover> {
     let mut out = Vec::new();
     if plan.engine == Engine::Docker {
         let n = plan.stack.names();
         for v in [n.vol_pg, n.vol_ch, n.vol_data] {
             let there = sentient_installer_core::host::host_command("docker").args(["volume", "inspect", &v]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
             if there {
-                out.push(format!("the Docker volume {v}"));
+                out.push(Leftover::Volume(v));
             }
         }
     } else if cfg!(target_os = "linux") {
         let dir = std::path::Path::new("/var/lib/sentient");
         if std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_some()) {
-            out.push(format!("the folder {}", dir.display()));
+            out.push(Leftover::Folder(dir.display().to_string()));
         }
     }
     out

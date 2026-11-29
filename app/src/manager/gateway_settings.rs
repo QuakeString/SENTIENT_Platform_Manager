@@ -46,13 +46,20 @@ pub enum Work {
 
 pub type RunFn = Rc<dyn Fn(Work, &mut Window, &mut App)>;
 
-pub const TITLES: [&str; 7] = ["Connection to SENTIENT", "Local web page", "Connectors", "Storage", "Logging", "Statistics", "Advanced"];
+/// The tabs' titles.
+pub fn titles() -> [&'static str; 7] {
+    [t!("Connection to SENTIENT"), t!("Local web page"), t!("Connectors"), t!("Storage"), t!("Logging"), t!("Statistics"), t!("Advanced")]
+}
 /// The settings card's least height: its tabs, three rows and the Apply
 /// bar, so that under the status card the bar is in view on the smallest
 /// window (760 px tall); below that the page scrolls.
 const CARD_MIN_H: f32 = 290.;
-const LEVEL_WORDS: [&str; 3] = ["Errors", "Normal", "Detailed"];
-const LISTEN_WORDS: [&str; 3] = ["This computer", "All interfaces", "One address"];
+fn level_words() -> [&'static str; 3] {
+    [t!("Errors"), t!("Normal"), t!("Detailed")]
+}
+fn listen_words() -> [&'static str; 3] {
+    [t!("This computer"), t!("All interfaces"), t!("One address")]
+}
 
 /// The values the card edits, as read or as changed.
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -214,7 +221,7 @@ impl GatewaySettingsCard {
         }
         self.removed = 0;
         self.new_name = Some(self.input(String::new(), "ST_GW_…", window, cx));
-        self.new_value = Some(self.input(String::new(), "value", window, cx));
+        self.new_value = Some(self.input(String::new(), t!("value"), window, cx));
         let first = self.filled_from.is_none() && self.edit == self.base;
         self.filled_from = Some(s.clone());
         // Screens: SPM_DEBUG_GATEWAY_PENDING=1 changes three settings (the
@@ -286,34 +293,34 @@ impl GatewaySettingsCard {
         if self.conn_changes(cx) > 0 {
             let h = Self::text(&self.conn_host, cx);
             if h.is_empty() || h.contains(char::is_whitespace) || h.contains("://") {
-                return Some((0, "The host is a name or an address, with no spaces and no http://.".into()));
+                return Some((0, t!("The host is a name or an address, with no spaces and no http://.").into()));
             }
             if !Self::text(&self.conn_port, cx).parse::<u16>().is_ok_and(|p| p > 0) {
-                return Some((0, "The MQTT port needs a number from 1 to 65535.".into()));
+                return Some((0, t!("The MQTT port needs a number from 1 to 65535.").into()));
             }
         }
         if self.needs_password() {
             let pw = self.new_pw.as_ref().map(|i| i.read(cx).value().to_string()).unwrap_or_default();
             let pw2 = self.new_pw2.as_ref().map(|i| i.read(cx).value().to_string()).unwrap_or_default();
             if pw.chars().count() < 8 {
-                return Some((1, "Give the page its own password (8 characters or more): its default one signs in only on the gateway's own machine.".into()));
+                return Some((1, t!("Give the page its own password (8 characters or more): its default one signs in only on the gateway's own machine.").into()));
             }
             if pw != pw2 {
-                return Some((1, "The two passwords differ.".into()));
+                return Some((1, t!("The two passwords differ.").into()));
             }
         }
         if self.edit.ui_on {
             let port = Self::text(&self.port, cx);
             if !port.parse::<u16>().is_ok_and(|p| p > 0) {
-                return Some((1, "The page's port needs a number from 1 to 65535.".into()));
+                return Some((1, t!("The page's port needs a number from 1 to 65535.").into()));
             }
             if self.edit.listen_mode == 2 && Self::text(&self.addr, cx).is_empty() {
-                return Some((1, "Name the address the page listens on.".into()));
+                return Some((1, t!("Name the address the page listens on.").into()));
             }
         }
         for (n, _) in self.env_now(cx) {
             if !valid_name(&n) {
-                return Some((6, format!("{n}: not a usable variable name (letters, digits and _).")));
+                return Some((6, t!("{name}: not a usable variable name (letters, digits and _).", name = n)));
             }
         }
         None
@@ -392,7 +399,7 @@ impl GatewaySettingsCard {
         let run = self.run.clone();
         let server = self.server.clone();
         let view = cx.new(|cx| PasswordDialog::new(server, run, window, cx));
-        crate::modal::open(crate::modal::Modal { title: "Change the web page's password".into(), body: view.into(), width: 460., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: t!("Change the web page's password").into(), body: view.into(), width: 460., icon: None, on_close: None }, cx);
     }
 }
 
@@ -404,7 +411,7 @@ fn valid_name(n: &str) -> bool {
 /// The status card's pill for the connection to SENTIENT (None: not known).
 pub fn connected_pill(theme: &gpui_kit::component::Theme, s: Option<&Result<GwSettings, String>>, running: bool) -> Option<Div> {
     let c = s.and_then(|s| s.as_ref().ok()).and_then(|s| s.connected)?;
-    running.then(|| if c { ui::pill(theme, Tone::Good, "Connected to SENTIENT") } else { ui::pill(theme, Tone::Bad, "Not connected to SENTIENT") })
+    running.then(|| if c { ui::pill(theme, Tone::Good, t!("Connected to SENTIENT")) } else { ui::pill(theme, Tone::Bad, t!("Not connected to SENTIENT")) })
 }
 
 /// Whether the connection is SENTIENT's now: connected, and set in the
@@ -478,7 +485,7 @@ fn notice(theme: &gpui_kit::component::Theme, id: &str, text: &str, why: &str, u
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
                     .hover(|d| d.underline())
-                    .child("Open in SENTIENT")
+                    .child(t!("Open in SENTIENT"))
                     .on_click(move |_, _, cx| ui::open_url(&url, cx)),
             )
         })
@@ -501,7 +508,10 @@ fn info_line(theme: &gpui_kit::component::Theme, id: &str, text: &str, why: Opti
         .child(div().flex_1().min_w_0().child(text.to_string()))
 }
 
-const OWNED: &str = "SENTIENT manages this for the gateway and sends it again on every connection; a change made on this computer would be undone. Change it in SENTIENT › Gateways › this gateway › Configuration.";
+/// Why a value SENTIENT owns is locked.
+fn owned_why() -> &'static str {
+    t!("SENTIENT manages this for the gateway and sends it again on every connection; a change made on this computer would be undone. Change it in SENTIENT › Gateways › this gateway › Configuration.")
+}
 
 impl Render for GatewaySettingsCard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -522,7 +532,7 @@ impl Render for GatewaySettingsCard {
         };
         let s = match &self.settings {
             None => return shell(v_flex().p(px(18.)).gap_2().child(ui::skeleton_line(&theme, "gw-set-1", 220.)).child(ui::skeleton_line(&theme, "gw-set-2", 320.)).into_any_element()).into_any_element(),
-            Some(Err(e)) => return shell(div().p(px(18.)).text_sm().text_color(theme.muted_foreground).child(format!("Its settings: {e}")).into_any_element()).into_any_element(),
+            Some(Err(e)) => return shell(div().p(px(18.)).text_sm().text_color(theme.muted_foreground).child(t!("Its settings: {error}", error = e)).into_any_element()).into_any_element(),
             Some(Ok(s)) => s.clone(),
         };
         self.fill(&s, window, cx);
@@ -536,7 +546,7 @@ impl Render for GatewaySettingsCard {
         let conn_locked = connection_locked(&s);
         let locks = [conn_locked, false, true, true, false, true, false];
         let this = cx.entity().downgrade();
-        let tabs = ui::card_tabs_locked(&theme, "gw-", &TITLES, self.tab, &badges, &locks, Rc::new(move |i, cx| {
+        let tabs = ui::card_tabs_locked(&theme, "gw-", &titles(), self.tab, &badges, &locks, Rc::new(move |i, cx| {
             this.update(cx, |c, cx| {
                 c.tab = i;
                 cx.notify();
@@ -547,9 +557,9 @@ impl Render for GatewaySettingsCard {
             0 => self.connection(&theme, &s, window, cx),
             1 => self.page(&theme, &s, window, cx),
             2 => self.connectors(&theme, &s),
-            3 => self.owned(&theme, &s, "storage", "SENTIENT manages storage for this gateway. A change there takes effect at once, with no restart.", "Buffer", &s.storage, cx),
+            3 => self.owned(&theme, &s, "storage", t!("SENTIENT manages storage for this gateway. A change there takes effect at once, with no restart."), t!("Buffer"), &s.storage, cx),
             4 => self.logging(&theme, &s, cx),
-            5 => self.owned(&theme, &s, "statistics", "SENTIENT manages statistics for this gateway.", "Sent to SENTIENT", &s.statistics, cx),
+            5 => self.owned(&theme, &s, "statistics", t!("SENTIENT manages statistics for this gateway."), t!("Sent to SENTIENT"), &s.statistics, cx),
             _ => self.advanced(&theme, &s, window, cx),
         };
         let changes = page_n + log_n + adv_n + self.conn_changes(cx);
@@ -565,7 +575,8 @@ impl Render for GatewaySettingsCard {
                 }
                 names.push_str(plan.restart_words(&s.machine.kind));
                 if self.server.is_some() {
-                    names.push_str(" Applied by the server's agent.");
+                    names.push(' ');
+                    names.push_str(t!("Applied by the server's agent."));
                 }
                 names
             }
@@ -603,34 +614,36 @@ impl GatewaySettingsCard {
     fn connection(&mut self, theme: &gpui_kit::component::Theme, s: &GwSettings, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let c = &s.conn;
         let locked_now = connection_locked(s);
-        let host = c.host.clone().unwrap_or_else(|| "Not commissioned".into());
+        let host = c.host.clone().unwrap_or_else(|| t!("Not commissioned").into());
         let port = c.port.map(|p| p.to_string()).unwrap_or_else(|| "—".into());
         let cred = c.credential_words();
-        let tls = if c.tls { "On" } else { "Off" };
+        let tls = if c.tls { t!("On") } else { t!("Off") };
         let mut out: Vec<AnyElement> = Vec::new();
         let rows: Vec<SettingRow> = if locked_now {
             let why = match s.connected {
-                Some(true) => "Connected: SENTIENT owns the connection now. Change it in SENTIENT › Gateways › this gateway › Configuration › General. The gateway takes a change made on this computer only while it is not connected.".to_string(),
-                _ => "Whether the gateway is connected is not known (it does not report it), so the connection is treated as SENTIENT's.".to_string(),
+                Some(true) => t!("Connected: SENTIENT owns the connection now. Change it in SENTIENT › Gateways › this gateway › Configuration › General. The gateway takes a change made on this computer only while it is not connected.").to_string(),
+                _ => t!("Whether the gateway is connected is not known (it does not report it), so the connection is treated as SENTIENT's.").to_string(),
             };
             out.push(
-                notice(theme, "conn", if s.connected == Some(true) { "Connected: SENTIENT owns the connection now." } else { "Not known whether it is connected: treated as SENTIENT's." }, &why, self.platform_url.as_deref())
+                notice(theme, "conn", if s.connected == Some(true) { t!("Connected: SENTIENT owns the connection now.") } else { t!("Not known whether it is connected: treated as SENTIENT's.") }, &why, self.platform_url.as_deref())
                     .into_any_element(),
             );
-            let mut host_row = locked(theme, "host", "Host", host, &why);
+            let mut host_row = locked(theme, "host", t!("Host"), host, &why);
             host_row.desc = c.via.clone();
-            vec![host_row, locked(theme, "port", "MQTT port", port, &why), locked(theme, "cred", "Credential", cred, &why), locked(theme, "tls", "TLS", tls, &why)]
+            vec![host_row, locked(theme, "port", t!("MQTT port"), port, &why), locked(theme, "cred", t!("Credential"), cred, &why), locked(theme, "tls", t!("TLS"), tls, &why)]
         } else {
-            let how = s.connected_how.clone().map(|h| format!(" (from {h})")).unwrap_or_default();
             let state = match s.connected {
-                Some(false) => format!("Not connected to SENTIENT{how}."),
-                Some(true) => "Connected, with the connection set in the container's environment.".to_string(),
-                None => "Not known whether it is connected.".to_string(),
+                Some(false) => match s.connected_how.clone() {
+                    Some(how) => t!("Not connected to SENTIENT (from {how}).", how = how),
+                    None => t!("Not connected to SENTIENT.").to_string(),
+                },
+                Some(true) => t!("Connected, with the connection set in the container's environment.").to_string(),
+                None => t!("Not known whether it is connected.").to_string(),
             };
             let what = if c.from_env {
-                "The container's environment sets this connection and overrides the gateway's config file. Apply writes the host and port to the config file and removes the override; the gateway restarts once."
+                t!("The container's environment sets this connection and overrides the gateway's config file. Apply writes the host and port to the config file and removes the override; the gateway restarts once.")
             } else {
-                "Apply writes the host and port to the gateway's config file; the gateway restarts once and must connect with them, or the previous ones come back. Use the address SENTIENT has on this network, not a public name that goes out through the router."
+                t!("Apply writes the host and port to the gateway's config file; the gateway restarts once and must connect with them, or the previous ones come back. Use the address SENTIENT has on this network, not a public name that goes out through the router.")
             };
             out.push(info_line(theme, "conn", &state, Some(what)).into_any_element());
             let editable = s.machine.not_editable.is_none() && !self.busy;
@@ -640,54 +653,54 @@ impl GatewaySettingsCard {
                     let h_changed = Self::text(&self.conn_host, cx) != self.base_conn_host;
                     let p_now = Self::text(&self.conn_port, cx);
                     let p_changed = p_now != self.base_conn_port;
-                    let bad = (p_changed && !p_now.parse::<u16>().is_ok_and(|p| p > 0)).then(|| "A number from 1 to 65535".to_string());
-                    let env_note = c.from_env.then(|| "Now set in the container's environment".to_string());
+                    let bad = (p_changed && !p_now.parse::<u16>().is_ok_and(|p| p > 0)).then(|| t!("A number from 1 to 65535").to_string());
+                    let env_note = c.from_env.then(|| t!("Now set in the container's environment").to_string());
                     let host_note = match (env_note.clone(), c.via.clone()) {
                         (Some(e), Some(v)) => Some(format!("{e}. {v}")),
                         (e, v) => v.or(e),
                     };
                     rows.push(SettingRow {
-                        label: "Host".into(),
+                        label: t!("Host").into(),
                         help: Some(if s.machine.kind == "docker" && s.machine.network.as_deref().is_some_and(|n| !matches!(n, "host" | "none")) {
-                            "SENTIENT's MQTT host as this gateway reaches it: localhost or 127.0.0.1 when SENTIENT runs on this machine (its container reaches the machine as host.docker.internal, so SENTIENT's MQTT port must be published on all interfaces), else its address on this network.".into()
+                            t!("SENTIENT's MQTT host as this gateway reaches it: localhost or 127.0.0.1 when SENTIENT runs on this machine (its container reaches the machine as host.docker.internal, so SENTIENT's MQTT port must be published on all interfaces), else its address on this network.").into()
                         } else {
-                            "SENTIENT's MQTT host as this gateway reaches it: localhost or 127.0.0.1 when SENTIENT runs on the same machine, else its address on this network.".into()
+                            t!("SENTIENT's MQTT host as this gateway reaches it: localhost or 127.0.0.1 when SENTIENT runs on the same machine, else its address on this network.").into()
                         }),
                         desc: host_note,
                         restart: h_changed,
                         changed: h_changed,
                         control: ui::field_input(theme, &hi, None, None, false, window, cx).into_any_element(),
                         wide: false,
-                        current: Some(if self.base_conn_host.is_empty() { "not set".into() } else { self.base_conn_host.clone() }),
+                        current: Some(if self.base_conn_host.is_empty() { t!("not set").into() } else { self.base_conn_host.clone() }),
                         first: false,
                     });
                     rows.push(SettingRow {
-                        label: "MQTT port".into(),
+                        label: t!("MQTT port").into(),
                         help: None,
                         desc: env_note,
                         restart: p_changed,
                         changed: p_changed,
                         control: ui::field_input(theme, &pi, Some(ui::Slot::Unit("port".into())), bad, false, window, cx).into_any_element(),
                         wide: false,
-                        current: Some(if self.base_conn_port.is_empty() { "not set".into() } else { self.base_conn_port.clone() }),
+                        current: Some(if self.base_conn_port.is_empty() { t!("not set").into() } else { self.base_conn_port.clone() }),
                         first: false,
                     });
                 }
                 _ => {
-                    rows.push(plain(theme, "Host", s.machine.not_editable.clone().or_else(|| c.via.clone()), host));
-                    rows.push(plain(theme, "MQTT port", None, port));
+                    rows.push(plain(theme, t!("Host"), s.machine.not_editable.clone().or_else(|| c.via.clone()), host));
+                    rows.push(plain(theme, t!("MQTT port"), None, port));
                 }
             }
-            rows.push(plain(theme, "Credential", Some("Never shown in full: \"set\" or its last four characters at most.".into()), cred));
-            rows.push(plain(theme, "TLS", None, tls));
+            rows.push(plain(theme, t!("Credential"), Some(t!("Never shown in full: \"set\" or its last four characters at most.").into()), cred));
+            rows.push(plain(theme, t!("TLS"), None, tls));
             rows
         };
-        out.push(ui::group(theme, "Platform", rows, vec![], cx).into_any_element());
+        out.push(ui::group(theme, t!("Platform"), rows, vec![], cx).into_any_element());
         let busy = self.busy || self.testing;
         let button = crate::ui::probed(
             crate::ui::button("gw-test")
                 .outline()
-                .label("Test")
+                .label(t!("Test"))
                 .loading(self.testing)
                 .disabled(busy || c.host.is_none())
                 .on_click(cx.listener(|c, _, window, cx| {
@@ -698,12 +711,12 @@ impl GatewaySettingsCard {
                 })),
         );
         let mut test = SettingRow::wide(
-            "Test connection",
-            Some("Checks that SENTIENT's MQTT answers where the gateway connects: a TCP connection, and a TLS handshake when it uses TLS. The gateway's credentials are not tried yet, so its own connection is never disturbed.".into()),
+            t!("Test connection"),
+            Some(t!("Checks that SENTIENT's MQTT answers where the gateway connects: a TCP connection, and a TLS handshake when it uses TLS. The gateway's credentials are not tried yet, so its own connection is never disturbed.").into()),
             ui::on_control_line(button),
         );
         test.first = true;
-        out.push(ui::group(theme, "Check", vec![test], self.test.clone().map(|(t, m)| ui::outcome(theme, t, m).into_any_element()).into_iter().collect(), cx).into_any_element());
+        out.push(ui::group(theme, t!("Check"), vec![test], self.test.clone().map(|(t, m)| ui::outcome(theme, t, m).into_any_element()).into_iter().collect(), cx).into_any_element());
         out
     }
 
@@ -716,22 +729,22 @@ impl GatewaySettingsCard {
             out.push(info_line(theme, "page-kind", &format!("Runs {}", kind.trim_start_matches("In ").trim_start_matches("As ").to_string()).replacen("Runs Docker", "Runs in Docker", 1).replacen("Runs a ", "Runs as a ", 1), None).into_any_element());
         }
         if let Some(why) = &s.ui.unreachable {
-            out.push(notice(theme, "page-unreachable", "The web page is on but cannot be reached.", why, None).into_any_element());
+            out.push(notice(theme, "page-unreachable", t!("The web page is on but cannot be reached."), why, None).into_any_element());
         }
         let editable = s.machine.not_editable.is_none();
         if let Some(why) = &s.machine.not_editable {
-            out.push(info_line(theme, "page", "Shown as it is: these settings are not changed from here.", Some(why)).into_any_element());
+            out.push(info_line(theme, "page", t!("Shown as it is: these settings are not changed from here."), Some(why)).into_any_element());
         } else if !s.caps.ui_listen && !s.machine.kind.contains("docker") {
-            out.push(info_line(theme, "page-old", "This gateway is older than 4.12: its page is set on its own command line only.", None).into_any_element());
+            out.push(info_line(theme, "page-old", t!("This gateway is older than 4.12: its page is set on its own command line only."), None).into_any_element());
         }
         let can_page = editable && (s.caps.ui_listen || s.machine.kind == "docker");
         let (b, e) = (self.base.clone(), self.edit.clone());
         let mut rows = Vec::new();
         let this = cx.entity().downgrade();
-        let page_help = "The gateway's own page for commissioning and looking at values. Off: no web listener at all.".to_string();
+        let page_help = t!("The gateway's own page for commissioning and looking at values. Off: no web listener at all.").to_string();
         rows.push(if can_page {
             SettingRow {
-                label: "Web page".into(),
+                label: t!("Web page").into(),
                 help: Some(page_help),
                 desc: None,
                 restart: e.ui_on != b.ui_on,
@@ -742,11 +755,11 @@ impl GatewaySettingsCard {
                 }))
                 .into_any_element(),
                 wide: false,
-                current: Some(if b.ui_on { "On".into() } else { "Off".into() }),
+                current: Some(if b.ui_on { t!("On").into() } else { t!("Off").into() }),
                 first: false,
             }
         } else {
-            plain(theme, "Web page", Some(page_help), if s.ui.enabled { "On" } else { "Off" })
+            plain(theme, t!("Web page"), Some(page_help), if s.ui.enabled { t!("On") } else { t!("Off") })
         });
         if can_page && e.ui_on {
             let pick: Rc<dyn Fn(usize, &mut Window, &mut App)> = Rc::new(move |i, _, cx| {
@@ -758,28 +771,28 @@ impl GatewaySettingsCard {
             });
             let mode_changed = e.listen_mode != b.listen_mode;
             rows.push(SettingRow {
-                label: "Listen on".into(),
-                help: Some("This computer: 127.0.0.1, plain HTTP. All interfaces or one address: reachable from the network, served over HTTPS only.".into()),
+                label: t!("Listen on").into(),
+                help: Some(t!("This computer: 127.0.0.1, plain HTTP. All interfaces or one address: reachable from the network, served over HTTPS only.").into()),
                 desc: None,
                 restart: mode_changed,
                 changed: mode_changed,
-                control: ui::chips(theme, "gw-listen", &LISTEN_WORDS, Some(e.listen_mode), pick).into_any_element(),
+                control: ui::chips(theme, "gw-listen", &listen_words(), Some(e.listen_mode), pick).into_any_element(),
                 wide: false,
-                current: Some(LISTEN_WORDS[b.listen_mode].to_string()),
+                current: Some(listen_words()[b.listen_mode].to_string()),
                 first: false,
             });
             if e.listen_mode == 2 {
                 if let Some(addr) = self.addr.clone() {
                     let changed = Self::text(&self.addr, cx) != self.base_addr;
                     rows.push(SettingRow {
-                        label: "Address".into(),
-                        help: Some("One of this computer's own addresses.".into()),
+                        label: t!("Address").into(),
+                        help: Some(t!("One of this computer's own addresses.").into()),
                         desc: None,
                         restart: changed,
                         changed,
                         control: ui::field_input(theme, &addr, None, None, false, window, cx).into_any_element(),
                         wide: false,
-                        current: Some(if self.base_addr.is_empty() { "none".into() } else { self.base_addr.clone() }),
+                        current: Some(if self.base_addr.is_empty() { t!("none").into() } else { self.base_addr.clone() }),
                         first: false,
                     });
                 }
@@ -787,9 +800,9 @@ impl GatewaySettingsCard {
             if let Some(port) = self.port.clone() {
                 let now = Self::text(&self.port, cx);
                 let changed = now != self.base_port;
-                let bad = (!now.parse::<u16>().is_ok_and(|p| p > 0)).then(|| "A number from 1 to 65535".to_string());
+                let bad = (!now.parse::<u16>().is_ok_and(|p| p > 0)).then(|| t!("A number from 1 to 65535").to_string());
                 rows.push(SettingRow {
-                    label: "Port".into(),
+                    label: t!("Port").into(),
                     help: None,
                     desc: None,
                     restart: changed,
@@ -801,16 +814,16 @@ impl GatewaySettingsCard {
                 });
             }
         } else if !can_page && s.ui.enabled {
-            rows.push(plain(theme, "Listen on", None, s.ui.listen.clone()));
+            rows.push(plain(theme, t!("Listen on"), None, s.ui.listen.clone()));
         }
         if self.needs_password() {
             if let (Some(pw), Some(pw2)) = (self.new_pw.clone(), self.new_pw2.clone()) {
-                let short = { let v = pw.read(cx).value().to_string(); (!v.is_empty() && v.chars().count() < 8).then(|| "8 characters or more".to_string()) };
-                let differs = { let (a, b) = (pw.read(cx).value().to_string(), pw2.read(cx).value().to_string()); (!b.is_empty() && a != b).then(|| "Not the same".to_string()) };
+                let short = { let v = pw.read(cx).value().to_string(); (!v.is_empty() && v.chars().count() < 8).then(|| t!("8 characters or more").to_string()) };
+                let differs = { let (a, b) = (pw.read(cx).value().to_string(), pw2.read(cx).value().to_string()); (!b.is_empty() && a != b).then(|| t!("Not the same").to_string()) };
                 rows.push(SettingRow {
-                    label: "New password".into(),
-                    help: Some("The page signs in as admin. Its default password works only on the gateway's own machine, so the page gets its own password with this Apply (set through the gateway's own command, never on a command line or in a log).".into()),
-                    desc: Some("Needed: the page is reached over the network".into()),
+                    label: t!("New password").into(),
+                    help: Some(t!("The page signs in as admin. Its default password works only on the gateway's own machine, so the page gets its own password with this Apply (set through the gateway's own command, never on a command line or in a log).").into()),
+                    desc: Some(t!("Needed: the page is reached over the network").into()),
                     restart: false,
                     changed: true,
                     control: ui::field_input(theme, &pw, None, short, true, window, cx).into_any_element(),
@@ -819,7 +832,7 @@ impl GatewaySettingsCard {
                     first: false,
                 });
                 rows.push(SettingRow {
-                    label: "Again".into(),
+                    label: t!("Again").into(),
                     help: None,
                     desc: None,
                     restart: false,
@@ -831,45 +844,45 @@ impl GatewaySettingsCard {
                 });
             }
         }
-        let names = if s.ui.hostnames.is_empty() { "none".to_string() } else { s.ui.hostnames.join(", ") };
+        let names = if s.ui.hostnames.is_empty() { t!("none").to_string() } else { s.ui.hostnames.join(", ") };
         rows.push(plain(
             theme,
-            "Extra host names",
+            t!("Extra host names"),
             Some(if s.caps.ui_hostname {
-                "Names besides the computer's own, written into the page's certificate.".into()
+                t!("Names besides the computer's own, written into the page's certificate.").into()
             } else {
-                "Names besides the computer's own, written into the page's certificate. This gateway sets them in its file only (localUi.hostnames); the Platform Manager changes them once the gateway's command can.".into()
+                t!("Names besides the computer's own, written into the page's certificate. This gateway sets them in its file only (localUi.hostnames); the Platform Manager changes them once the gateway's command can.").into()
             }),
             names,
         ));
-        out.push(ui::group(theme, "Page", rows, vec![], cx).into_any_element());
+        out.push(ui::group(theme, t!("Page"), rows, vec![], cx).into_any_element());
         let pw_word = match s.ui.password_set {
-            Some(true) => "set",
-            Some(false) => "not set",
-            None => "not known",
+            Some(true) => t!("set"),
+            Some(false) => t!("not set"),
+            None => t!("not known"),
         };
         let can_pw = editable && s.caps.ui_password && !self.busy;
         let mut pw = SettingRow {
-            label: "Administrator password".into(),
-            help: Some("Set through the gateway's own command (--ui-password, the password on its standard input; never on a command line or in a log). Every browser signed in to the page is signed out. No restart needed.".into()),
+            label: t!("Administrator password").into(),
+            help: Some(t!("Set through the gateway's own command (--ui-password, the password on its standard input; never on a command line or in a log). Every browser signed in to the page is signed out. No restart needed.").into()),
             desc: None,
             restart: false,
             changed: false,
             control: h_flex()
                 .w(px(ui::FIELD_W))
-                .child(crate::ui::probed(crate::ui::button("gw-pw").outline().label("Change password").disabled(!can_pw).on_click(cx.listener(|c, _, window, cx| c.open_password(window, cx)))))
+                .child(crate::ui::probed(crate::ui::button("gw-pw").outline().label(t!("Change password")).disabled(!can_pw).on_click(cx.listener(|c, _, window, cx| c.open_password(window, cx)))))
                 .into_any_element(),
             wide: false,
             current: Some(pw_word.to_string()),
             first: false,
         };
         pw.first = true;
-        out.push(ui::group(theme, "Sign-in", vec![pw], vec![], cx).into_any_element());
+        out.push(ui::group(theme, t!("Sign-in"), vec![pw], vec![], cx).into_any_element());
         out
     }
 
     fn connectors(&self, theme: &gpui_kit::component::Theme, s: &GwSettings) -> Vec<AnyElement> {
-        let mut out: Vec<AnyElement> = vec![notice(theme, "connectors", "SENTIENT manages the connectors for this gateway.", OWNED, self.platform_url.as_deref()).into_any_element()];
+        let mut out: Vec<AnyElement> = vec![notice(theme, "connectors", t!("SENTIENT manages the connectors for this gateway."), owned_why(), self.platform_url.as_deref()).into_any_element()];
         let cell = |t: String, w: f32| div().w(px(w)).flex_shrink_0().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(t);
         let head = h_flex()
             .px(px(18.))
@@ -879,21 +892,26 @@ impl GatewaySettingsCard {
             .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme.muted_foreground)
-            .child(div().flex_1().min_w_0().child("CONNECTOR"))
-            .child(cell("TYPE".into(), 130.))
-            .child(cell("STATE".into(), 110.))
-            .child(cell("DEVICES".into(), 70.))
+            .child(div().flex_1().min_w_0().child(t!("CONNECTOR")))
+            .child(cell(t!("TYPE").into(), 130.))
+            .child(cell(t!("STATE").into(), 110.))
+            .child(cell(t!("DEVICES").into(), 70.))
             .child(div().w(px(22.)));
         out.push(head.into_any_element());
         if s.connectors.is_empty() {
-            out.push(div().px(px(18.)).py(px(10.)).text_sm().text_color(theme.muted_foreground).child("No connectors yet.").into_any_element());
+            out.push(div().px(px(18.)).py(px(10.)).text_sm().text_color(theme.muted_foreground).child(t!("No connectors yet.")).into_any_element());
         }
         for (i, c) in s.connectors.iter().enumerate() {
+            // Whether it runs, from the gateway's own words (the shown
+            // On or Off is translated).
+            let on = match &c.state {
+                Some(st) => !matches!(st.to_ascii_lowercase().as_str(), "off" | "stopped" | "failed" | "disabled"),
+                None => c.enabled != Some(false),
+            };
             let state = c.state.clone().unwrap_or_else(|| match c.enabled {
-                Some(false) => "Off".into(),
-                _ => "On".into(),
+                Some(false) => t!("Off").into(),
+                _ => t!("On").into(),
             });
-            let on = !matches!(state.to_ascii_lowercase().as_str(), "off" | "stopped" | "failed" | "disabled");
             out.push(
                 h_flex()
                     .px(px(18.))
@@ -915,7 +933,7 @@ impl GatewaySettingsCard {
                             .child(state),
                     )
                     .child(cell(c.devices.map(|d| d.to_string()).unwrap_or_else(|| "—".into()), 70.))
-                    .child(ui::lock_tip(format!("conn-lock-{i}").into(), OWNED.into()))
+                    .child(ui::lock_tip(format!("conn-lock-{i}").into(), owned_why().into()))
                     .into_any_element(),
             );
         }
@@ -924,24 +942,24 @@ impl GatewaySettingsCard {
 
     #[allow(clippy::too_many_arguments)]
     fn owned(&self, theme: &gpui_kit::component::Theme, _s: &GwSettings, id: &str, text: &str, group: &str, facts: &[gs::Fact], cx: &App) -> Vec<AnyElement> {
-        let rows: Vec<SettingRow> = facts.iter().map(|f| locked(theme, &format!("{id}-{}", f.label), &f.label, f.value.clone(), OWNED)).collect();
-        vec![notice(theme, id, text, OWNED, self.platform_url.as_deref()).into_any_element(), ui::group(theme, group, rows, vec![], cx).into_any_element()]
+        let rows: Vec<SettingRow> = facts.iter().map(|f| locked(theme, &format!("{id}-{}", f.label), &f.label, f.value.clone(), owned_why())).collect();
+        vec![notice(theme, id, text, owned_why(), self.platform_url.as_deref()).into_any_element(), ui::group(theme, group, rows, vec![], cx).into_any_element()]
     }
 
     fn logging(&mut self, theme: &gpui_kit::component::Theme, s: &GwSettings, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let levels: Vec<SettingRow> = if s.logging.is_empty() {
-            vec![locked(theme, "log-none", "Levels", "The gateway's own (no logs.json)", OWNED)]
+            vec![locked(theme, "log-none", t!("Levels"), t!("The gateway's own (no logs.json)"), owned_why())]
         } else {
-            s.logging.iter().map(|f| locked(theme, &format!("log-{}", f.label), &f.label, f.value.clone(), OWNED)).collect()
+            s.logging.iter().map(|f| locked(theme, &format!("log-{}", f.label), &f.label, f.value.clone(), owned_why())).collect()
         };
         let mut out = vec![
-            notice(theme, "logging", "SENTIENT sets these levels (logs_configuration, RemoteLoggingLevel).", OWNED, self.platform_url.as_deref()).into_any_element(),
-            ui::group(theme, "Levels from SENTIENT", levels, vec![], cx).into_any_element(),
+            notice(theme, "logging", t!("SENTIENT sets these levels (logs_configuration, RemoteLoggingLevel)."), owned_why(), self.platform_url.as_deref()).into_any_element(),
+            ui::group(theme, t!("Levels from SENTIENT"), levels, vec![], cx).into_any_element(),
         ];
         let editable = s.machine.not_editable.is_none();
         let (b, e) = (self.base.level, self.edit.level);
-        let current = s.machine.rust_log.clone().unwrap_or_else(|| "info (the gateway's own)".into());
-        let help = "RUST_LOG for the service or the container: how much the gateway writes until SENTIENT's levels take over. Errors: error. Normal: info. Detailed: debug.".to_string();
+        let current = s.machine.rust_log.clone().unwrap_or_else(|| t!("info (the gateway's own)").into());
+        let help = t!("RUST_LOG for the service or the container: how much the gateway writes until SENTIENT's levels take over. Errors: error. Normal: info. Detailed: debug.").to_string();
         let mut row = if editable {
             let this = cx.entity().downgrade();
             let pick: Rc<dyn Fn(usize, &mut Window, &mut App)> = Rc::new(move |i, _, cx| {
@@ -951,13 +969,13 @@ impl GatewaySettingsCard {
                 })
                 .ok();
             });
-            SettingRow { label: "Level before SENTIENT connects".into(), help: Some(help), desc: None, restart: e != b, changed: e != b, control: ui::chips(theme, "gw-level", &LEVEL_WORDS, e, pick).into_any_element(), wide: false, current: Some(current), first: false }
+            SettingRow { label: t!("Level before SENTIENT connects").into(), help: Some(help), desc: None, restart: e != b, changed: e != b, control: ui::chips(theme, "gw-level", &level_words(), e, pick).into_any_element(), wide: false, current: Some(current), first: false }
         } else {
-            plain(theme, "Level before SENTIENT connects", Some(help), current)
+            plain(theme, t!("Level before SENTIENT connects"), Some(help), current)
         };
         row.first = true;
-        let files = plain(theme, "Log files", Some("The gateway's rotating log files; the Logs button shows them.".into()), s.log_files.clone().unwrap_or_else(|| "In its data folder".into()));
-        out.push(ui::group(theme, "This computer", vec![row, files], vec![], cx).into_any_element());
+        let files = plain(theme, t!("Log files"), Some(t!("The gateway's rotating log files; the Logs button shows them.").into()), s.log_files.clone().unwrap_or_else(|| t!("In its data folder").into()));
+        out.push(ui::group(theme, t!("This computer"), vec![row, files], vec![], cx).into_any_element());
         out
     }
 
@@ -965,19 +983,19 @@ impl GatewaySettingsCard {
         let mut out: Vec<AnyElement> = Vec::new();
         let editable = s.machine.not_editable.is_none();
         if let Some(why) = &s.machine.not_editable {
-            out.push(info_line(theme, "adv", "Shown as it is: these settings are not changed from here.", Some(why)).into_any_element());
+            out.push(info_line(theme, "adv", t!("Shown as it is: these settings are not changed from here."), Some(why)).into_any_element());
         }
         let (b, e) = (self.base.clone(), self.edit.clone());
         let mut service: Vec<SettingRow> = Vec::new();
         let restart_help = match s.machine.kind.as_str() {
-            "docker" => "The container's restart policy: unless-stopped when on, no when off. The container is created again with the same volumes.",
-            "windows-service" => "What Windows does when the service fails: start it again after 5 seconds.",
-            _ => "systemd Restart=always, RestartSec=5, in a drop-in of the Platform Manager's (the unit file is not changed).",
+            "docker" => t!("The container's restart policy: unless-stopped when on, no when off. The container is created again with the same volumes."),
+            "windows-service" => t!("What Windows does when the service fails: start it again after 5 seconds."),
+            _ => t!("systemd Restart=always, RestartSec=5, in a drop-in of the Platform Manager's (the unit file is not changed)."),
         };
-        let restart_word = s.machine.restart_word.clone().unwrap_or_else(|| "not known".into());
+        let restart_word = s.machine.restart_word.clone().unwrap_or_else(|| t!("not known").into());
         service.push(if editable && s.machine.restart_always.is_some() {
             SettingRow {
-                label: "Restart after a failure".into(),
+                label: t!("Restart after a failure").into(),
                 help: Some(restart_help.into()),
                 desc: None,
                 restart: e.restart_on != b.restart_on && s.machine.kind != "windows-service",
@@ -992,17 +1010,18 @@ impl GatewaySettingsCard {
                 first: false,
             }
         } else {
-            plain(theme, "Restart after a failure", Some(restart_help.into()), restart_word)
+            plain(theme, t!("Restart after a failure"), Some(restart_help.into()), restart_word)
         });
         let serial = &s.machine.serial;
         match serial.mode.as_str() {
             "group" => {
                 let g = serial.group.clone().unwrap_or_else(|| "dialout".into());
                 let acc = serial.account.clone().unwrap_or_default();
-                let help = format!("The service's account {acc} joins the group {g}, which may open serial ports (Modbus RTU and other serial connectors). Found here: {}.", if serial.available.is_empty() { "no serial adapter".to_string() } else { serial.available.join(", ") });
+                let found = if serial.available.is_empty() { t!("no serial adapter").to_string() } else { serial.available.join(", ") };
+                let help = t!("The service's account {account} joins the group {group}, which may open serial ports (Modbus RTU and other serial connectors). Found here: {found}.", account = acc, group = g, found = found);
                 service.push(if editable && serial.group.is_some() {
                     SettingRow {
-                        label: "Serial ports".into(),
+                        label: t!("Serial ports").into(),
                         help: Some(help),
                         desc: None,
                         restart: e.serial_group != b.serial_group,
@@ -1013,11 +1032,11 @@ impl GatewaySettingsCard {
                         }))
                         .into_any_element(),
                         wide: false,
-                        current: Some(if b.serial_group { format!("in {g}") } else { format!("not in {g}") }),
+                        current: Some(if b.serial_group { t!("in {group}", group = g) } else { t!("not in {group}", group = g) }),
                         first: false,
                     }
                 } else {
-                    plain(theme, "Serial ports", Some(help), if serial.in_group { format!("in {g}") } else { "no serial group".into() })
+                    plain(theme, t!("Serial ports"), Some(help), if serial.in_group { t!("in {group}", group = g) } else { t!("no serial group").into() })
                 });
             }
             "devices" => {
@@ -1028,10 +1047,10 @@ impl GatewaySettingsCard {
                         all.push(c.clone());
                     }
                 }
-                let help = "Each chosen adapter is given to the container at the same path (its /dev/serial/by-id name stays the one a connector names), with its group added. The container is created again with the same volumes.".to_string();
+                let help = t!("Each chosen adapter is given to the container at the same path (its /dev/serial/by-id name stays the one a connector names), with its group added. The container is created again with the same volumes.").to_string();
                 let changed = e.serial_devices != b.serial_devices;
                 let list = if all.is_empty() {
-                    ui::row_text("No serial adapter on this computer").text_color(theme.muted_foreground).into_any_element()
+                    ui::row_text(t!("No serial adapter on this computer")).text_color(theme.muted_foreground).into_any_element()
                 } else {
                     v_flex()
                         .gap(px(6.))
@@ -1054,14 +1073,14 @@ impl GatewaySettingsCard {
                         }))
                         .into_any_element()
                 };
-                let mut r = SettingRow::wide("Serial ports", Some(help), list);
+                let mut r = SettingRow::wide(t!("Serial ports"), Some(help), list);
                 r.changed = changed;
                 r.restart = changed;
                 service.push(r);
             }
             _ => {}
         }
-        out.push(ui::group(theme, "Service", service, vec![], cx).into_any_element());
+        out.push(ui::group(theme, t!("Service"), service, vec![], cx).into_any_element());
         // Environment overrides.
         let mut env_rows: Vec<SettingRow> = Vec::new();
         let mut remove: Option<usize> = None;
@@ -1075,12 +1094,12 @@ impl GatewaySettingsCard {
                         Some((n, Some(old))) => name.trim() != n || v.read(cx).value() != old.as_str(),
                         _ => false,
                     };
-                    let bad = (!valid_name(name.trim())).then(|| "Letters, digits and _".to_string());
+                    let bad = (!valid_name(name.trim())).then(|| t!("Letters, digits and _").to_string());
                     let control = h_flex()
                         .gap(px(8.))
                         .items_center()
                         .child(ui::field_input(theme, v, None, bad, false, window, cx))
-                        .child(crate::ui::probed(crate::ui::button(SharedString::from(format!("gw-env-rm-{i}"))).ghost().label("Remove").on_click(cx.listener(move |c, _, _, cx| {
+                        .child(crate::ui::probed(crate::ui::button(SharedString::from(format!("gw-env-rm-{i}"))).ghost().label(t!("Remove")).on_click(cx.listener(move |c, _, _, cx| {
                             if i < c.env.len() {
                                 if c.env[i].was.is_some() {
                                     c.removed += 1;
@@ -1091,8 +1110,8 @@ impl GatewaySettingsCard {
                         }))));
                     env_rows.push(SettingRow { label: name.into(), help: None, desc: None, restart: changed, changed, control: control.into_any_element(), wide: true, current: None, first: false });
                 }
-                (None, _) => env_rows.push(plain(theme, &name, Some("A secret: kept as it is, never shown.".into()), "set")),
-                (Some(v), false) => env_rows.push(plain(theme, &name, Some(format!("From {}; not changed here.", r.origin)), v.read(cx).value().to_string())),
+                (None, _) => env_rows.push(plain(theme, &name, Some(t!("A secret: kept as it is, never shown.").into()), t!("set"))),
+                (Some(v), false) => env_rows.push(plain(theme, &name, Some(t!("From {origin}; not changed here.", origin = r.origin)), v.read(cx).value().to_string())),
             }
         }
         let mut extra: Vec<AnyElement> = Vec::new();
@@ -1107,14 +1126,14 @@ impl GatewaySettingsCard {
                         .flex_wrap()
                         .child(div().w(px(200.)).child(Input::new(&n)))
                         .child(div().w(px(200.)).child(Input::new(&v)))
-                        .child(crate::ui::probed(crate::ui::button("gw-env-add").outline().label("Add").disabled(!ok).on_click(cx.listener(|c, _, window, cx| {
+                        .child(crate::ui::probed(crate::ui::button("gw-env-add").outline().label(t!("Add")).disabled(!ok).on_click(cx.listener(|c, _, window, cx| {
                             let name = Self::text(&c.new_name, cx);
                             let value = c.new_value.as_ref().map(|v| v.read(cx).value().to_string()).unwrap_or_default();
                             let n = c.input(name, "", window, cx);
                             let v = c.input(value, "", window, cx);
                             c.env.push(EnvRow { name: n, value: Some(v), editable: true, origin: String::new(), was: None });
                             c.new_name = Some(c.input(String::new(), "ST_GW_…", window, cx));
-                            c.new_value = Some(c.input(String::new(), "value", window, cx));
+                            c.new_value = Some(c.input(String::new(), t!("value"), window, cx));
                             cx.notify();
                         }))))
                         .child(ui::info("gw-env-help".into(), env_help(&s.machine.kind).into()))
@@ -1123,35 +1142,35 @@ impl GatewaySettingsCard {
             }
         }
         if env_rows.is_empty() && extra.is_empty() {
-            env_rows.push(plain(theme, "Environment overrides", Some(env_help(&s.machine.kind).into()), "none"));
+            env_rows.push(plain(theme, t!("Environment overrides"), Some(env_help(&s.machine.kind).into()), t!("none")));
         }
-        out.push(ui::group(theme, "Environment overrides", env_rows, extra, cx).into_any_element());
+        out.push(ui::group(theme, t!("Environment overrides"), env_rows, extra, cx).into_any_element());
         // SENTIENT's.
         let mut platform: Vec<SettingRow> = s
             .platform
             .iter()
             .map(|f| {
-                let why = if f.label == "Remote shell" { "SENTIENT turns remote shell on or off (general_configuration › remoteShell). It is off by default." } else { OWNED };
+                let why = if f.label == "Remote shell" { t!("SENTIENT turns remote shell on or off (general_configuration › remoteShell). It is off by default.") } else { owned_why() };
                 locked(theme, &format!("adv-{}", f.label), &f.label, f.value.clone(), why)
             })
             .collect();
         if platform.is_empty() {
-            platform.push(locked(theme, "adv-none", "Remote shell", "Off", OWNED));
+            platform.push(locked(theme, "adv-none", t!("Remote shell"), t!("Off"), owned_why()));
         }
-        out.push(ui::group(theme, "From SENTIENT", platform, vec![], cx).into_any_element());
+        out.push(ui::group(theme, t!("From SENTIENT"), platform, vec![], cx).into_any_element());
         out
     }
 }
 
 fn env_help(kind: &str) -> &'static str {
     match kind {
-        "docker" => "Variables for the gateway's container (ST_GW_* override its file). The container is created again with them; its connection and secrets stay as they are.",
-        "windows-service" => "Variables in the service's Environment (ST_GW_* override its file). The service restarts with them.",
-        _ => "Variables in the Platform Manager's drop-in for the service (ST_GW_* override its file); those in the unit file are shown but not changed. The service restarts with them.",
+        "docker" => t!("Variables for the gateway's container (ST_GW_* override its file). The container is created again with them; its connection and secrets stay as they are."),
+        "windows-service" => t!("Variables in the service's Environment (ST_GW_* override its file). The service restarts with them."),
+        _ => t!("Variables in the Platform Manager's drop-in for the service (ST_GW_* override its file); those in the unit file are shown but not changed. The service restarts with them."),
     }
 }
 
-/// "Change password": twice, 8 characters or more.
+/// t!("Change password"): twice, 8 characters or more.
 struct PasswordDialog {
     a: Entity<InputState>,
     b: Entity<InputState>,
@@ -1163,8 +1182,8 @@ struct PasswordDialog {
 
 impl PasswordDialog {
     fn new(server: Option<String>, run: RunFn, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let a = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("8 characters or more"));
-        let b = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Again"));
+        let a = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("8 characters or more")));
+        let b = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("Again")));
         let subs = vec![cx.subscribe(&a, |_, _, _: &InputEvent, cx| cx.notify()), cx.subscribe(&b, |_, _, _: &InputEvent, cx| cx.notify())];
         Self { a, b, server, problem: None, run, _subs: subs }
     }
@@ -1174,26 +1193,29 @@ impl Render for PasswordDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let field = |label: &'static str, input: &Entity<InputState>| v_flex().gap_1p5().child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(label)).child(Input::new(input).mask_toggle());
-        let place = self.server.as_ref().map(|s| format!(" It goes to the gateway on {s} over the server's agent, on its standard input.")).unwrap_or_default();
+        let says = match self.server.as_ref() {
+            Some(s) => t!("The gateway's own command sets it (--ui-password); every browser signed in to the page is signed out. It goes to the gateway on {server} over the server's agent, on its standard input.", server = s),
+            None => t!("The gateway's own command sets it (--ui-password); every browser signed in to the page is signed out.").to_string(),
+        };
         v_flex()
             .gap_4()
-            .child(div().text_sm().text_color(theme.muted_foreground).child(format!("The gateway's own command sets it (--ui-password); every browser signed in to the page is signed out.{place}")))
-            .child(field("New password", &self.a))
-            .child(field("Again", &self.b))
+            .child(div().text_sm().text_color(theme.muted_foreground).child(says))
+            .child(field(t!("New password"), &self.a))
+            .child(field(t!("Again"), &self.b))
             .children(self.problem.clone().map(|p| ui::outcome(&theme, Tone::Bad, p)))
             .child(
                 h_flex()
                     .gap(crate::ui::button_gap())
                     .justify_end()
-                    .child(crate::ui::probed(crate::ui::button("gw-pw-cancel").outline().label("Cancel").on_click(|_, _, cx| crate::modal::close(cx))))
-                    .child(crate::ui::probed(crate::ui::button("gw-pw-ok").primary().label("Change password").on_click(cx.listener(|d, _, window, cx| {
+                    .child(crate::ui::probed(crate::ui::button("gw-pw-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
+                    .child(crate::ui::probed(crate::ui::button("gw-pw-ok").primary().label(t!("Change password")).on_click(cx.listener(|d, _, window, cx| {
                         let (a, b) = (d.a.read(cx).value().to_string(), d.b.read(cx).value().to_string());
                         if a.chars().count() < 8 {
-                            d.problem = Some("The password needs 8 characters or more.".into());
+                            d.problem = Some(t!("The password needs 8 characters or more.").into());
                         } else if a != b {
-                            d.problem = Some("The two passwords differ.".into());
+                            d.problem = Some(t!("The two passwords differ.").into());
                         } else if a.contains('\n') {
-                            d.problem = Some("The password cannot hold a line break.".into());
+                            d.problem = Some(t!("The password cannot hold a line break.").into());
                         } else {
                             crate::modal::close(cx);
                             (d.run)(Work::Password(a), window, cx);

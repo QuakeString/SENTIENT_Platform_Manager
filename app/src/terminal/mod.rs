@@ -69,7 +69,7 @@ pub fn local_target() -> view::Target {
 pub fn open(inst: Option<&Instance>, window: &mut Window, cx: &mut App) {
     let (name, target) = match inst {
         Some(i) => (i.name.clone(), remote_target(i)),
-        None => ("this computer".to_string(), local_target()),
+        None => (t!("this computer").to_string(), local_target()),
     };
     view::open(&name, target, window, cx);
 }

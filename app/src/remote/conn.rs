@@ -272,7 +272,7 @@ enum Opened {
 fn connect(slot: &Arc<Slot>) -> Opened {
     let pipe = match (slot.opener)() {
         Ok(p) => p,
-        Err(e) => return Opened::Down(format!("start ssh: {e}")),
+        Err(e) => return Opened::Down(t!("start ssh: {error}", error = e)),
     };
     let Pipe { input, output, mut wait, mut kill, stderr } = pipe;
     let (hello_tx, hello_rx) = mpsc::channel::<Option<Hello>>();
@@ -360,7 +360,7 @@ fn connect(slot: &Arc<Slot>) -> Opened {
             let code = wait_or_kill(&mut wait, &mut kill);
             if code == Some(255) {
                 let err = super::clean_stderr(&stderr.lock().unwrap_or_else(|e| e.into_inner()));
-                Opened::Down(super::explain(&err).unwrap_or(if err.is_empty() { "ssh failed".into() } else { err }))
+                Opened::Down(super::explain(&err).unwrap_or(if err.is_empty() { t!("ssh failed").into() } else { err }))
             } else {
                 Opened::NoServe
             }

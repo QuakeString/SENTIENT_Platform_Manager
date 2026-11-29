@@ -62,29 +62,29 @@ impl Candidate {
         let st = &self.record.stack;
         if self.needs_admin {
             return vec![
-                ("Runs as", self.kind.clone()),
-                ("From", self.location.clone()),
-                ("State", if self.running { "Running".into() } else { "Stopped".into() }),
-                ("Details", "Read as administrator when you choose to manage it (its settings file is root-only).".into()),
+                (t!("Runs as"), self.kind.clone()),
+                (t!("From"), self.location.clone()),
+                (t!("State"), if self.running { t!("Running").into() } else { t!("Stopped").into() }),
+                (t!("Details"), t!("Read as administrator when you choose to manage it (its settings file is root-only).").into()),
             ];
         }
         let mut f = vec![
-            ("Runs as", self.kind.clone()),
-            ("From", self.location.clone()),
-            ("Version", self.record.sentient_version.clone()),
-            ("Database type", flavor_label(st.flavor).to_string()),
-            ("State", if self.running { "Running".into() } else { "Stopped".into() }),
-            ("Web port", st.http_port.to_string()),
+            (t!("Runs as"), self.kind.clone()),
+            (t!("From"), self.location.clone()),
+            (t!("Version"), self.record.sentient_version.clone()),
+            (t!("Database type"), flavor_label(st.flavor).to_string()),
+            (t!("State"), if self.running { t!("Running").into() } else { t!("Stopped").into() }),
+            (t!("Web port"), st.http_port.to_string()),
             (
-                "Database",
+                t!("Database"),
                 match st.pg_port {
-                    0 => format!("{} (user {}, not published on this machine)", st.db_name, st.db_user),
-                    port => format!("{} (user {}, port {port})", st.db_name, st.db_user),
+                    0 => t!("{database} (user {user}, not published on this machine)", database = st.db_name, user = st.db_user),
+                    port => t!("{database} (user {user}, port {port})", database = st.db_name, user = st.db_user, port = port),
                 },
             ),
         ];
         if st.flavor.uses_clickhouse() {
-            f.push(("ClickHouse", format!("{} (user {}, HTTP port {})", st.ch_db, st.ch_user, st.ch_http_port)));
+            f.push(("ClickHouse", t!("{database} (user {user}, HTTP port {port})", database = st.ch_db, user = st.ch_user, port = st.ch_http_port)));
         }
         f
     }
@@ -126,7 +126,7 @@ impl Search {
 
 /// "Looked in: a; b; c." (empty when nothing was listed).
 pub fn looked_text(looked: &[String]) -> String {
-    if looked.is_empty() { String::new() } else { format!("Looked in: {}.", looked.join("; ")) }
+    if looked.is_empty() { String::new() } else { t!("Looked in: {places}.", places = looked.join("; ")) }
 }
 
 /// add-if-one's line when the one SENTIENT found needs the PostgreSQL
@@ -160,7 +160,7 @@ pub fn parse_needs_pg_admin(line: &str) -> Option<NeedsPgAdmin> {
 
 /// "no SENTIENT", "1 SENTIENT", "2 SENTIENT".
 fn count_text(n: usize) -> String {
-    if n == 0 { "no SENTIENT".into() } else { format!("{n} SENTIENT") }
+    if n == 0 { t!("no SENTIENT").into() } else { t!("{n} SENTIENT", n = n) }
 }
 
 fn record_for_docker(cfg: &DeployConfig, version: Option<String>) -> InstallationRecord {
@@ -192,34 +192,37 @@ fn docker_candidates() -> Vec<(Candidate, distro::adopt::FoundStack)> {
 
 /// A found stack as a candidate.
 fn docker_candidate(found: &distro::adopt::FoundStack) -> Candidate {
-    let in_distro = found.cfg.wsl_distro.as_ref().map(|d| format!(" in WSL distro {d}")).unwrap_or_default();
     // Windows: a stack outside any WSL distro is one only Docker Desktop's
     // Windows side shows (desktop_only).
     let desktop = cfg!(windows) && found.cfg.wsl_distro.is_none();
-    let location = match &found.cfg.external {
-        _ if desktop => "Docker Desktop on Windows".to_string(),
-        Some(ext) => format!("compose project {} ({}){in_distro}", ext.project, ext.files.join(", ")),
-        None if found.problem.is_some() => format!("Docker{in_distro}"),
-        None => format!("the Platform Manager's compose file ({}){in_distro}", found.cfg.stack_dir()),
+    let location = match (&found.cfg.external, &found.cfg.wsl_distro) {
+        _ if desktop => t!("Docker Desktop on Windows").to_string(),
+        (Some(ext), Some(d)) => t!("compose project {project} ({files}) in WSL distro {distro}", project = ext.project, files = ext.files.join(", "), distro = d),
+        (Some(ext), None) => t!("compose project {project} ({files})", project = ext.project, files = ext.files.join(", ")),
+        (None, Some(d)) if found.problem.is_some() => t!("Docker in WSL distro {distro}", distro = d),
+        (None, None) if found.problem.is_some() => "Docker".to_string(),
+        (None, Some(d)) => t!("the Platform Manager's compose file ({folder}) in WSL distro {distro}", folder = found.cfg.stack_dir(), distro = d),
+        (None, None) => t!("the Platform Manager's compose file ({folder})", folder = found.cfg.stack_dir()),
     };
     let mut notes = found.notes.clone();
     if let Some(d) = &found.cfg.wsl_distro {
-        notes.push(format!(
-            "Docker runs in your WSL distro {d}: the Platform Manager runs its Docker commands there and never stops, removes or sets up that distro. Keep {d} running for SENTIENT to run."
+        notes.push(t!(
+            "Docker runs in your WSL distro {d}: the Platform Manager runs its Docker commands there and never stops, removes or sets up that distro. Keep {d} running for SENTIENT to run.",
+            d = d
         ));
     }
     if found.cfg.external.is_some() {
         notes.push(match &found.take_over {
-            Ok(()) => "It runs from a compose file the Platform Manager did not write. Changing settings or the database type needs the Platform Manager to take it over first (Repair and uninstall).".into(),
-            Err(why) => format!("It runs from a compose file the Platform Manager did not write. Settings and the database type cannot be changed by the Platform Manager: {why}"),
+            Ok(()) => t!("It runs from a compose file the Platform Manager did not write. Changing settings or the database type needs the Platform Manager to take it over first (Repair and uninstall).").into(),
+            Err(why) => t!("It runs from a compose file the Platform Manager did not write. Settings and the database type cannot be changed by the Platform Manager: {why}", why = why),
         });
     }
     Candidate {
         record: record_for_docker(&found.cfg, found.version.clone()),
         kind: match &found.cfg.wsl_distro {
-            Some(d) => format!("Docker in WSL distro {d} (container {})", found.cfg.app_container()),
-            None if desktop => format!("Docker Desktop (container {})", found.cfg.app_container()),
-            None => format!("Docker (container {})", found.cfg.app_container()),
+            Some(d) => t!("Docker in WSL distro {distro} (container {container})", distro = d, container = found.cfg.app_container()),
+            None if desktop => t!("Docker Desktop (container {container})", container = found.cfg.app_container()),
+            None => t!("Docker (container {container})", container = found.cfg.app_container()),
         },
         location,
         running: found.running,
@@ -240,12 +243,12 @@ fn docker_search(looked: &mut Vec<String>) -> Vec<(Candidate, distro::adopt::Fou
         let found = distro::adopt::find();
         looked.push(if found.is_empty() {
             match distro::hosts::docker_here() {
-                distro::hosts::DockerState::Missing => "Docker on this computer: not installed".to_string(),
-                distro::hosts::DockerState::NotRunning => "Docker on this computer: not running, or this account may not use it".to_string(),
-                distro::hosts::DockerState::Running => "Docker on this computer: no SENTIENT".to_string(),
+                distro::hosts::DockerState::Missing => t!("Docker on this computer: not installed").to_string(),
+                distro::hosts::DockerState::NotRunning => t!("Docker on this computer: not running, or this account may not use it").to_string(),
+                distro::hosts::DockerState::Running => t!("Docker on this computer: no SENTIENT").to_string(),
             }
         } else {
-            format!("Docker on this computer: {}", count_text(found.len()))
+            t!("Docker on this computer: {count}", count = count_text(found.len()))
         });
         found
     };
@@ -265,23 +268,23 @@ fn windows_docker_search(looked: &mut Vec<String>) -> Vec<distro::adopt::FoundSt
         out.iter().any(|f| distro::hosts::same_container(&f.container_id, id))
     }
     match hosts::wsl_distros() {
-        Err(e) => looked.push(format!("WSL distros: none listed ({e})")),
-        Ok(list) if list.is_empty() => looked.push("WSL distros: none".into()),
+        Err(e) => looked.push(t!("WSL distros: none listed ({error})", error = e)),
+        Ok(list) if list.is_empty() => looked.push(t!("WSL distros: none").into()),
         Ok(list) => {
             for d in list {
                 let own = distro::is_own_distro(&d.name);
                 if !d.running && !own {
                     // Looking would start it, and its Docker with it (the
                     // Platform Manager's own distro it may start).
-                    looked.push(format!("WSL distro {}: stopped, not looked in (start it, then look again)", d.name));
+                    looked.push(t!("WSL distro {distro}: stopped, not looked in (start it, then look again)", distro = d.name));
                     continue;
                 }
                 match hosts::docker_in(&d.name) {
-                    DockerState::Missing => looked.push(format!("WSL distro {}: no Docker", d.name)),
-                    DockerState::NotRunning => looked.push(format!("WSL distro {}: Docker is not running", d.name)),
+                    DockerState::Missing => looked.push(t!("WSL distro {distro}: no Docker", distro = d.name)),
+                    DockerState::NotRunning => looked.push(t!("WSL distro {distro}: Docker is not running", distro = d.name)),
                     DockerState::Running => {
                         let new: Vec<_> = distro::adopt::find_in_distro(&d.name).into_iter().filter(|f| !seen(&out, &f.container_id)).collect();
-                        looked.push(format!("WSL distro {}: Docker, {}", d.name, count_text(new.len())));
+                        looked.push(t!("WSL distro {distro}: Docker, {count}", distro = d.name, count = count_text(new.len())));
                         out.extend(new);
                     }
                 }
@@ -289,11 +292,11 @@ fn windows_docker_search(looked: &mut Vec<String>) -> Vec<distro::adopt::FoundSt
         }
     }
     match hosts::docker_desktop() {
-        Desktop::NoCli => looked.push("Docker Desktop: not installed".into()),
-        Desktop::NotRunning => looked.push("Docker Desktop: not running".into()),
+        Desktop::NoCli => looked.push(t!("Docker Desktop: not installed").into()),
+        Desktop::NotRunning => looked.push(t!("Docker Desktop: not running").into()),
         Desktop::Running(containers) => {
             let only_here: Vec<_> = containers.into_iter().filter(|c| !seen(&out, &c.id)).collect();
-            looked.push(format!("Docker Desktop: {}", if only_here.is_empty() { "no other SENTIENT".to_string() } else { count_text(only_here.len()) }));
+            looked.push(if only_here.is_empty() { t!("Docker Desktop: no other SENTIENT").to_string() } else { t!("Docker Desktop: {count}", count = count_text(only_here.len())) });
             for c in only_here {
                 out.push(desktop_only(&c));
             }
@@ -315,9 +318,9 @@ fn desktop_only(c: &distro::hosts::DesktopContainer) -> distro::adopt::FoundStac
     let mut names = cfg.names();
     names.app = c.name.clone();
     cfg.names = Some(names);
-    let why = format!(
-        "SENTIENT (container {}) runs in Docker Desktop, which the Platform Manager reaches through a WSL distro. Turn on Docker Desktop's WSL integration for one (Docker Desktop, Settings, Resources, WSL integration), start that distro, then look again.",
-        c.name
+    let why = t!(
+        "SENTIENT (container {container}) runs in Docker Desktop, which the Platform Manager reaches through a WSL distro. Turn on Docker Desktop's WSL integration for one (Docker Desktop, Settings, Resources, WSL integration), start that distro, then look again.",
+        container = c.name
     );
     distro::adopt::FoundStack {
         cfg,
@@ -373,7 +376,7 @@ fn native_record(cfg: &sentient_installer_core::native::NativeConfig) -> Install
 fn native_candidate() -> Option<(Candidate, Option<sentient_installer_core::native_linux::FoundNative>)> {
     use sentient_installer_core::native_linux as nl;
     let dir = nl::installed_dir()?;
-    let kind = "Native (systemd service sentient)".to_string();
+    let kind = t!("Native (systemd service sentient)").to_string();
     let location = dir.display().to_string();
     if !crate::rootjob::is_root() {
         let mut record = native_record(&crate::installation::InstallationRecord::placeholder_native(&dir));
@@ -411,7 +414,7 @@ fn native_candidate() -> Option<(Candidate, Option<sentient_installer_core::nati
                 location,
                 running: nl::installed_running(),
                 notes: Vec::new(),
-                problem: Some(format!("Its settings could not be read: {e}")),
+                problem: Some(t!("Its settings could not be read: {error}", error = e)),
                 needs_admin: false,
                 sets_admin_password: false,
             };
@@ -425,7 +428,7 @@ fn native_candidate() -> Option<(Candidate, Option<sentient_installer_core::nati
 fn windows_candidate() -> Option<(Candidate, Option<sentient_installer_core::native::adopt_windows::FoundWindows>)> {
     use sentient_installer_core::native::adopt_windows as aw;
     let dir = aw::installed_dir()?;
-    let kind = "Windows services (SentientServer)".to_string();
+    let kind = t!("Windows services (SentientServer)").to_string();
     let location = dir.display().to_string();
     Some(match aw::read_installed()? {
         Ok(found) => {
@@ -452,7 +455,7 @@ fn windows_candidate() -> Option<(Candidate, Option<sentient_installer_core::nat
                 location,
                 running: aw::installed_running(),
                 notes: Vec::new(),
-                problem: Some(format!("Its settings could not be read: {e}")),
+                problem: Some(t!("Its settings could not be read: {error}", error = e)),
                 needs_admin: false,
                 sets_admin_password: false,
             };
@@ -474,13 +477,13 @@ pub fn search() -> Search {
     #[cfg(target_os = "linux")]
     {
         let native = native_candidate().map(|(c, _)| c);
-        looked.push(format!("systemd service sentient: {}", if native.is_some() { "found" } else { "not installed" }));
+        looked.push(if native.is_some() { t!("systemd service sentient: found") } else { t!("systemd service sentient: not installed") }.to_string());
         found.extend(native);
     }
     #[cfg(windows)]
     {
         let native = windows_candidate().map(|(c, _)| c);
-        looked.push(format!("Windows services (SentientServer): {}", if native.is_some() { "found" } else { "not installed" }));
+        looked.push(if native.is_some() { t!("Windows services (SentientServer): found") } else { t!("Windows services (SentientServer): not installed") }.to_string());
         found.extend(native);
     }
     found.extend(docker_search(&mut looked).into_iter().map(|(c, _)| c));
@@ -495,13 +498,13 @@ pub fn adopt(wanted: &Candidate, pg_admin: Option<String>, sink: ProgressFn) -> 
         // release's, one whose services are gone) does not stand in the way:
         // it is kept beside the new one.
         if old.platform().snapshot().installed {
-            return Err("The Platform Manager already manages a SENTIENT instance on this computer.".into());
+            return Err(t!("The Platform Manager already manages a SENTIENT instance on this computer.").into());
         }
         let path = crate::installation::record_path();
         let aside = path.with_extension(format!("json.replaced-{}", chrono::Utc::now().format("%Y%m%d%H%M%S")));
         match std::fs::rename(&path, &aside) {
             Ok(()) => sink(Progress::Log { line: format!("An earlier installation record that no longer matches this computer was kept as {}.", aside.display()) }),
-            Err(e) => return Err(format!("An earlier installation record ({}) could not be set aside: {e}", path.display())),
+            Err(e) => return Err(t!("An earlier installation record ({path}) could not be set aside: {error}", path = path.display(), error = e)),
         }
     }
     let candidate = if wanted.record.engine == Engine::Native {
@@ -512,7 +515,7 @@ pub fn adopt(wanted: &Candidate, pg_admin: Option<String>, sink: ProgressFn) -> 
         let (candidate, found) = docker_candidates()
             .into_iter()
             .find(|(c, _)| c.key() == key)
-            .ok_or("That instance no longer exists.")?;
+            .ok_or(t!("That instance no longer exists."))?;
         if let Some(p) = &candidate.problem {
             return Err(p.clone());
         }
@@ -531,8 +534,8 @@ pub fn adopt(wanted: &Candidate, pg_admin: Option<String>, sink: ProgressFn) -> 
     }
     sink(Progress::Done {
         message: match version_known(&candidate.record.sentient_version) {
-            Some(v) => format!("Added: the Platform Manager now manages SENTIENT {v} ({}).", candidate.kind),
-            None => format!("Added: the Platform Manager now manages this SENTIENT ({}).", candidate.kind),
+            Some(v) => t!("Added: the Platform Manager now manages SENTIENT {version} ({kind}).", version = v, kind = candidate.kind),
+            None => t!("Added: the Platform Manager now manages this SENTIENT ({kind}).", kind = candidate.kind),
         },
     });
     Ok(candidate.record)
@@ -552,7 +555,7 @@ fn adopt_native(pg_admin: Option<String>, sink: &ProgressFn) -> Result<Candidate
         use crate::secrets::{Secret, get, save};
         use sentient_installer_core::native::adopt_windows as aw;
         sink(Progress::Step { name: "Reading the SENTIENT services' settings".into() });
-        let (candidate, found) = windows_candidate().ok_or("There is no SENTIENT service on this computer any more.")?;
+        let (candidate, found) = windows_candidate().ok_or(t!("There is no SENTIENT service on this computer any more."))?;
         let found = found.ok_or_else(|| candidate.problem.clone().unwrap_or_default())?;
         if let Some(p) = &found.problem {
             return Err(p.clone());
@@ -561,7 +564,7 @@ fn adopt_native(pg_admin: Option<String>, sink: &ProgressFn) -> Result<Candidate
         sink(Progress::Step { name: "Checking the PostgreSQL admin password".into() });
         cfg.pg_superuser_password = match pg_admin.filter(|p| !p.is_empty()) {
             Some(p) if aw::admin_password_works(&cfg, &p) => p,
-            Some(_) => return Err("The PostgreSQL admin (postgres) password you gave does not work.".into()),
+            Some(_) => return Err(t!("The PostgreSQL admin (postgres) password you gave does not work.").into()),
             None => match get(Secret::PostgresAdmin).filter(|p| aw::admin_password_works(&cfg, p)) {
                 Some(p) => p,
                 None => {
@@ -587,8 +590,8 @@ fn adopt_native(pg_admin: Option<String>, sink: &ProgressFn) -> Result<Candidate
     {
         let _ = pg_admin;
         sink(Progress::Step { name: "Reading the SENTIENT service's settings".into() });
-        let (candidate, found) = native_candidate().ok_or("There is no SENTIENT service on this computer any more.")?;
-        let found = found.ok_or_else(|| candidate.problem.clone().unwrap_or_else(|| "Its settings are root-only: add it as administrator.".into()))?;
+        let (candidate, found) = native_candidate().ok_or(t!("There is no SENTIENT service on this computer any more."))?;
+        let found = found.ok_or_else(|| candidate.problem.clone().unwrap_or_else(|| t!("Its settings are root-only: add it as administrator.").into()))?;
         sink(Progress::Step { name: "Checking the Platform Manager can reach its databases".into() });
         sentient_installer_core::native_linux::verify_installed(&found)?;
         Ok(candidate)
@@ -596,7 +599,7 @@ fn adopt_native(pg_admin: Option<String>, sink: &ProgressFn) -> Result<Candidate
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (pg_admin, sink);
-        Err("A native installation is not supported on this system.".into())
+        Err(t!("A native installation is not supported on this system.").into())
     }
 }
 
@@ -606,7 +609,7 @@ fn adopt_native(pg_admin: Option<String>, sink: &ProgressFn) -> Result<Candidate
 /// it); else it is found in the containers and compose files (or not needed).
 pub fn take_over_compose(record: InstallationRecord, compose: Option<&str>, password: Option<&str>, ch_password: Option<&str>, sink: ProgressFn) -> Result<InstallationRecord, String> {
     if record.engine != Engine::Docker || record.stack.external.is_none() {
-        return Err("This installation already runs from the Platform Manager's compose file.".into());
+        return Err(t!("This installation already runs from the Platform Manager's compose file.").into());
     }
     let distro_name = record.stack.wsl_distro.clone();
     distro::with_docker_distro(distro_name.as_deref(), move || take_over_compose_here(record, compose, password, ch_password, sink))
@@ -616,7 +619,7 @@ pub fn take_over_compose(record: InstallationRecord, compose: Option<&str>, pass
 fn take_over_compose_here(record: InstallationRecord, compose: Option<&str>, password: Option<&str>, ch_password: Option<&str>, sink: ProgressFn) -> Result<InstallationRecord, String> {
     let mut full = record.stack.clone();
     if let Some(p) = password.filter(|p| !p.is_empty()) {
-        distro::adopt::check_db_password(&full, p).map_err(|e| format!("{e} Nothing was changed."))?;
+        distro::adopt::check_db_password(&full, p).map_err(|e| t!("{error} Nothing was changed.", error = e))?;
         full.db_password = p.to_string();
     }
     // ClickHouse's password from the containers, when they carry one.
@@ -627,7 +630,7 @@ fn take_over_compose_here(record: InstallationRecord, compose: Option<&str>, pas
         full.ch_password = s.ch_password;
     }
     if let Some(p) = ch_password {
-        distro::docker_ops::check_ch_password(&full, p).map_err(|e| format!("{e} Nothing was changed."))?;
+        distro::docker_ops::check_ch_password(&full, p).map_err(|e| t!("{error} Nothing was changed.", error = e))?;
         full.ch_password = p.to_string();
     }
     let own = distro::adopt::take_over(sink, &full, compose)?;
@@ -644,7 +647,7 @@ fn take_over_compose_here(record: InstallationRecord, compose: Option<&str>, pas
 /// confirmation): the compose file and env files found, what is kept.
 pub fn take_over_plan(record: &InstallationRecord, compose: Option<&str>) -> Result<distro::adopt::TakeOverPlan, String> {
     if record.engine != Engine::Docker || record.stack.external.is_none() {
-        return Err("This installation already runs from the Platform Manager's compose file.".into());
+        return Err(t!("This installation already runs from the Platform Manager's compose file.").into());
     }
     // The record keeps no passwords: the plan finds the database's (or
     // says it needs it given).

@@ -104,11 +104,11 @@ pub(crate) fn run_repair(record: InstallationRecord, sink: ProgressFn) -> Result
         Ok(manager) => {
             self_install::restore_menu_entry(&manager);
             self_install::refresh_operator_screen(&sink);
-            "Repaired: SENTIENT is running.".to_string()
+            t!("Repaired: SENTIENT is running.").to_string()
         }
         Err(e) => {
             sink(Progress::Log { line: format!("The Platform Manager's files were not restored: {e}") });
-            "SENTIENT is running again; the Platform Manager's own files were not restored (see the log). Run Repair again to restore them.".to_string()
+            t!("SENTIENT is running again; the Platform Manager's own files were not restored (see the log). Run Repair again to restore them.").to_string()
         }
     };
     sink(Progress::Done { message });
@@ -175,9 +175,9 @@ pub(crate) fn run_uninstall(record: InstallationRecord, keep_data: bool, sink: P
 /// What an uninstall says when it is done. The Platform Manager stays.
 pub(crate) fn uninstall_done(keep_data: bool) -> &'static str {
     if keep_data {
-        "SENTIENT is removed. The database was kept and can be reused by a new install. The Platform Manager stays."
+        t!("SENTIENT is removed. The database was kept and can be reused by a new install. The Platform Manager stays.")
     } else {
-        "SENTIENT and its data are removed. The Platform Manager stays."
+        t!("SENTIENT and its data are removed. The Platform Manager stays.")
     }
 }
 
@@ -199,7 +199,7 @@ pub(crate) fn run_remove_manager(sink: ProgressFn) -> Result<(), String> {
     }
     self_install::remove_manager_entry();
     self_install::remove_manager_later();
-    sink(Progress::Done { message: "The Platform Manager is removed.".into() });
+    sink(Progress::Done { message: t!("The Platform Manager is removed.").into() });
     Ok(())
 }
 
@@ -216,7 +216,7 @@ fn run_remove_store_helper(sink: ProgressFn) -> Result<(), String> {
     let clickhouse_kept = false;
     if crate::installation::InstallationRecord::load().is_some() || clickhouse_kept {
         log_line("The Platform Manager's helper stays: SENTIENT's services on this computer still use it");
-        sink(Progress::Done { message: "The Platform Manager's helper stays: SENTIENT's services on this computer still use it.".into() });
+        sink(Progress::Done { message: t!("The Platform Manager's helper stays: SENTIENT's services on this computer still use it.").into() });
         return Ok(());
     }
     log_line("Removing what the Platform Manager added outside its app");
@@ -235,7 +235,7 @@ fn run_remove_store_helper(sink: ProgressFn) -> Result<(), String> {
     }
     // The helper is this very program: it goes once it has closed.
     self_install::remove_manager_later();
-    sink(Progress::Done { message: "Done. To uninstall the Platform Manager itself, right-click it in Start and choose Uninstall.".into() });
+    sink(Progress::Done { message: t!("Done. To uninstall the Platform Manager itself, right-click it in Start and choose Uninstall.").into() });
     Ok(())
 }
 

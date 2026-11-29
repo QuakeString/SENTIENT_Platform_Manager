@@ -56,21 +56,25 @@ pub(crate) fn take_go_status() -> bool {
 /// Installing SENTIENT on a Windows server from here is not built yet (the
 /// owner's decision for 0.9.3); the gateway installs there (its own
 /// installer, run by the server's agent).
-pub(crate) const WINDOWS_REMOTE_INSTALL: &str = "Remote install of SENTIENT is not supported on Windows servers yet.";
+pub(crate) fn windows_remote_install() -> &'static str {
+    t!("Remote install of SENTIENT is not supported on Windows servers yet.")
+}
 
 /// Why Install SENTIENT cannot start on this server (its tooltip), or None.
 fn install_blocked(inst: &Instance, busy: bool) -> Option<&'static str> {
     sentient_install_blocked(remote::is_windows(inst), busy)
 }
 
-const BUSY: &str = "Another job is running on this server.";
+fn busy_text() -> &'static str {
+    t!("Another job is running on this server.")
+}
 
 /// [`install_blocked`] for a server's system: SENTIENT is refused on Windows.
 fn sentient_install_blocked(windows: bool, busy: bool) -> Option<&'static str> {
     if windows {
-        Some(WINDOWS_REMOTE_INSTALL)
+        Some(windows_remote_install())
     } else if busy {
-        Some(BUSY)
+        Some(busy_text())
     } else {
         None
     }
@@ -79,7 +83,7 @@ fn sentient_install_blocked(windows: bool, busy: bool) -> Option<&'static str> {
 /// Why the empty server's "Install the gateway" cannot start, or None: only
 /// another job (Linux and Windows servers alike).
 fn gateway_offer_blocked(_windows: bool, busy: bool) -> Option<&'static str> {
-    busy.then_some(BUSY)
+    busy.then(busy_text)
 }
 
 /// Why the Gateway page's Install cannot run (its tooltip), or None:
@@ -91,7 +95,7 @@ fn gateway_install_blocker(windows: bool, runs: &Result<(String, String), String
             if o.image_missing && !windows {
                 Some(sentient_installer_core::dockerhub::not_published(&o.version))
             } else if windows && o.installer.is_none() {
-                Some(format!("Gateway {} has no Windows installer.", o.version))
+                Some(t!("Gateway {version} has no Windows installer.", version = o.version))
             } else {
                 None
             }
@@ -170,10 +174,10 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
                     h_flex()
                         .gap_1()
                         .items_center()
-                        .child(div().text_sm().child(format!("sudo on {} asks for {}'s password.", self.inst.name, self.inst.user)))
+                        .child(div().text_sm().child(t!("sudo on {server} asks for {user}'s password.", server = self.inst.name, user = self.inst.user)))
                         .child(crate::ui::info(
                             "sudo-help".into(),
-                            "It is kept in this computer's secret store, never in a log.\n\nIf the account has no sudo, the agent is set up in its home folder instead, and jobs that need root say so.".into(),
+                            t!("It is kept in this computer's secret store, never in a log.\n\nIf the account has no sudo, the agent is set up in its home folder instead, and jobs that need root say so.").into(),
                         )),
                 )
                 .child(Input::new(&self.input).mask_toggle())
@@ -183,7 +187,7 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
                         .justify_end()
                         // An account without sudo: the agent goes in its home
                         // folder (crate::remote::choose_user_install).
-                        .child(crate::ui::probed(crate::ui::button("sudo-none").label("This account has no sudo").on_click(cx.listener(|p, _, _, cx| {
+                        .child(crate::ui::probed(crate::ui::button("sudo-none").label(t!("This account has no sudo")).on_click(cx.listener(|p, _, _, cx| {
                             let inst = p.inst.clone();
                             let then = p.then.clone();
                             crate::modal::close(cx);
@@ -191,14 +195,14 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
                                 let r = cx.background_executor().spawn(async move { remote::choose_user_install(&inst) }).await;
                                 let _ = cx.update(|cx| match r {
                                     Ok(()) => then(cx),
-                                    Err(e) => ui::show_error("The agent could not be set up for this account", e, cx),
+                                    Err(e) => ui::show_error(t!("The agent could not be set up for this account"), e, cx),
                                 });
                             })
                             .detach();
                         }))))
                         .child(div().flex_1())
-                        .child(crate::ui::probed(crate::ui::button("sudo-cancel").outline().label("Cancel").on_click(|_, _, cx| crate::modal::close(cx))))
-                        .child(crate::ui::probed(crate::ui::button("sudo-save").primary().label("Save and retry").on_click(cx.listener(|p, _, _, cx| {
+                        .child(crate::ui::probed(crate::ui::button("sudo-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
+                        .child(crate::ui::probed(crate::ui::button("sudo-save").primary().label(t!("Save and retry")).on_click(cx.listener(|p, _, _, cx| {
                             let pw = p.input.read(cx).value().to_string();
                             if pw.is_empty() {
                                 return;
@@ -212,9 +216,9 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
     }
     let Some(handle) = cx.active_window().or_else(|| cx.windows().into_iter().next()) else { return };
     let _ = handle.update(cx, |_, window, cx| {
-        let input = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("sudo password"));
+        let input = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("sudo password")));
         let view = cx.new(|_| SudoPrompt { inst, input, then });
-        crate::modal::open(crate::modal::Modal { title: "Administrator password needed".into(), body: view.into(), width: 480., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: t!("Administrator password needed").into(), body: view.into(), width: 480., icon: None, on_close: None }, cx);
     });
 }
 
@@ -257,7 +261,7 @@ fn ask_pg_admin_password_now(inst: Instance, ask: crate::adopt::NeedsPgAdmin, th
                         let name = p.inst.name.clone();
                         crate::modal::close(cx);
                         cx.defer(move |cx| {
-                            ui::show_info(format!("Added on {name}"), msg, cx);
+                            ui::show_info(t!("Added on {server}", server = name), msg, cx);
                             then(cx);
                         });
                     }
@@ -284,12 +288,13 @@ fn ask_pg_admin_password_now(inst: Instance, ask: crate::adopt::NeedsPgAdmin, th
                     h_flex()
                         .gap_1()
                         .items_start()
-                        .child(div().flex_1().min_w_0().text_sm().child(format!("SENTIENT on {on} can be added with its PostgreSQL admin (postgres) password.")))
+                        .child(div().flex_1().min_w_0().text_sm().child(t!("SENTIENT on {server} can be added with its PostgreSQL admin (postgres) password.", server = on)))
                         .child(crate::ui::info(
                             "pg-admin-help".into(),
                             format!(
-                                "{}The Platform Manager needs it for updates, backups and repairs. It goes to the server once, on standard input, and is kept only in that server's secret store: not on this computer, never in a log.\n\nNobody knows it? Set a new one gives postgres a new password through SENTIENT's own database role. Anything else that signs in to PostgreSQL as postgres then needs the new one.",
-                                if self.ask.location.is_empty() { String::new() } else { format!("Found in {}.\n\n", self.ask.location) }
+                                "{}{}",
+                                if self.ask.location.is_empty() { String::new() } else { t!("Found in {location}.", location = self.ask.location) + "\n\n" },
+                                t!("The Platform Manager needs it for updates, backups and repairs. It goes to the server once, on standard input, and is kept only in that server's secret store: not on this computer, never in a log.\n\nNobody knows it? Set a new one gives postgres a new password through SENTIENT's own database role. Anything else that signs in to PostgreSQL as postgres then needs the new one.")
                             )
                             .into(),
                         )),
@@ -300,10 +305,10 @@ fn ask_pg_admin_password_now(inst: Instance, ask: crate::adopt::NeedsPgAdmin, th
                     h_flex()
                         .gap(crate::ui::button_gap())
                         .justify_end()
-                        .child(crate::ui::probed(crate::ui::button("pg-admin-new").outline().label("Set a new one").disabled(self.busy).on_click(cx.listener(|p, _, _, cx| p.add(None, cx)))))
+                        .child(crate::ui::probed(crate::ui::button("pg-admin-new").outline().label(t!("Set a new one")).disabled(self.busy).on_click(cx.listener(|p, _, _, cx| p.add(None, cx)))))
                         .child(div().flex_1())
-                        .child(crate::ui::probed(crate::ui::button("pg-admin-cancel").outline().label("Cancel").disabled(self.busy).on_click(|_, _, cx| crate::modal::close(cx))))
-                        .child(crate::ui::probed(crate::ui::button("pg-admin-add").primary().label(if self.busy { "Adding" } else { "Add" }).disabled(self.busy).on_click(cx.listener(|p, _, _, cx| {
+                        .child(crate::ui::probed(crate::ui::button("pg-admin-cancel").outline().label(t!("Cancel")).disabled(self.busy).on_click(|_, _, cx| crate::modal::close(cx))))
+                        .child(crate::ui::probed(crate::ui::button("pg-admin-add").primary().label(if self.busy { t!("Adding") } else { t!("Add") }).disabled(self.busy).on_click(cx.listener(|p, _, _, cx| {
                             let pw = p.input.read(cx).value().to_string();
                             p.add(Some(pw), cx);
                         })))),
@@ -312,7 +317,7 @@ fn ask_pg_admin_password_now(inst: Instance, ask: crate::adopt::NeedsPgAdmin, th
     }
     let Some(handle) = cx.active_window().or_else(|| cx.windows().into_iter().next()) else { return };
     let _ = handle.update(cx, |_, window, cx| {
-        let input = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("PostgreSQL admin password"));
+        let input = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("PostgreSQL admin password")));
         let view = cx.new(|cx| {
             // Enter adds, as the button does.
             let _enter = cx.subscribe(&input, |p: &mut PgAdminPrompt, input, e: &InputEvent, cx| {
@@ -323,7 +328,7 @@ fn ask_pg_admin_password_now(inst: Instance, ask: crate::adopt::NeedsPgAdmin, th
             });
             PgAdminPrompt { inst, ask, input, then, busy: false, error: None, _enter }
         });
-        crate::modal::open(crate::modal::Modal { title: "PostgreSQL admin password needed".into(), body: view.into(), width: 520., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: t!("PostgreSQL admin password needed").into(), body: view.into(), width: 520., icon: None, on_close: None }, cx);
     });
 }
 
@@ -344,19 +349,19 @@ pub(crate) fn foreign_compose_notice(theme: &gpui_kit::component::Theme, headlin
     ui::notice_with(
         theme,
         Tone::Warn,
-        format!("{headline}\nSENTIENT runs from a compose file the Platform Manager did not write.\nLet the Platform Manager take it over first; the data stays."),
+        t!("{headline}\nSENTIENT runs from a compose file the Platform Manager did not write.\nLet the Platform Manager take it over first; the data stays.", headline = headline),
         Some(take_over),
     )
 }
 
 pub(crate) fn preflight_notice(theme: &gpui_kit::component::Theme, why: &str, take_over: Option<AnyElement>) -> Div {
     // With the button beside it, the way there needs no words.
-    let why = if take_over.is_some() && (why.contains("did not write") || why.contains("own compose file")) {
-        "SENTIENT runs from a compose file the Platform Manager did not write.\nLet the Platform Manager take it over first; the data stays."
+    let why = if take_over.is_some() && crate::i18n::contains_like(&why, &["did not write", "own compose file"]) {
+        t!("SENTIENT runs from a compose file the Platform Manager did not write.\nLet the Platform Manager take it over first; the data stays.")
     } else {
         why
     };
-    ui::notice_with(theme, Tone::Warn, format!("The database type cannot be changed now.\n{why}"), take_over)
+    ui::notice_with(theme, Tone::Warn, t!("The database type cannot be changed now.\n{reason}", reason = why), take_over)
 }
 
 /// An answer that is the server's state, not a failure to read it: it
@@ -443,6 +448,10 @@ pub struct RemotePages {
     /// The last job's arguments: a removal or an install of the gateway
     /// that went through clears the install form.
     last_args: Vec<String>,
+    /// The arguments of the agent job `job_label` names (empty for the
+    /// page's other jobs): what the page shows while it runs is decided by
+    /// them, not by the label (which is in the window's language).
+    job_args: Vec<String>,
     /// Migration's chosen target (an index into the types other than the one now).
     /// Migration: the type picked to change to (None: the current one).
     target: Option<sentient_installer_core::stack::Flavor>,
@@ -547,7 +556,7 @@ impl RemotePages {
                 }),
             )
         });
-        let vars_search = cx.new(|cx| InputState::new(_window, cx).placeholder("Search settings and variables"));
+        let vars_search = cx.new(|cx| InputState::new(_window, cx).placeholder(t!("Search settings and variables")));
         let vars_sub = cx.subscribe(&vars_search, |_, _, _: &InputEvent, cx| cx.notify());
         // A gateway on the same server as SENTIENT reaches it on this
         // machine: 127.0.0.1, never the server's own (public) name, whose
@@ -599,7 +608,7 @@ impl RemotePages {
                                 let target = f.clone();
                                 let me = cx.entity().downgrade();
                                 cx.defer(move |cx| {
-                                    me.update(cx, |p, cx| p.run_job("Moving the database", vec!["migrate".into(), target], cx)).ok();
+                                    me.update(cx, |p, cx| p.run_job(t!("Moving the database"), vec!["migrate".into(), target], cx)).ok();
                                 });
                             }
                         }
@@ -633,6 +642,7 @@ impl RemotePages {
             gw_form,
             gw_problem: None,
             last_args: Vec::new(),
+            job_args: Vec::new(),
             target: None,
             migrate_confirm: false,
             // Screens: a canned preflight failure.
@@ -951,7 +961,7 @@ impl RemotePages {
         let me = cx.entity().downgrade();
         self.agent_refresh = AgentRefresh::Running;
         self.job.update(cx, |job, cx| {
-            job.set_label(format!("Updating the server agent on {}", inst.name));
+            job.set_label(t!("Updating the server agent on {server}", server = inst.name));
             job.set_instance(inst.id.clone(), inst.name.clone(), inst.color.clone());
             job.set_retry(std::rc::Rc::new(move |cx: &mut App| {
                 me.update(cx, |p, cx| p.update_agent(cx)).ok();
@@ -960,7 +970,7 @@ impl RemotePages {
             job.start_labelled(
                 move |sink| {
                     remote::deploy(&inst, &sink)?;
-                    sink(sentient_installer_core::progress::Progress::Done { message: format!("The server agent on {} is up to date.", inst.name) });
+                    sink(sentient_installer_core::progress::Progress::Done { message: t!("The server agent on {server} is up to date.", server = inst.name) });
                     Ok(())
                 },
                 cx,
@@ -1212,7 +1222,7 @@ impl RemotePages {
             this.update(cx, |p, cx| {
                 if let Some(put) = p2.borrow_mut().take() {
                     p.in_flight = p.in_flight.saturating_sub(1);
-                    put(p, Read::Failed(format!("The server did not answer within {} seconds.", READ_TIMEOUT.as_secs())));
+                    put(p, Read::Failed(t!("The server did not answer within {seconds} seconds.", seconds = READ_TIMEOUT.as_secs())));
                     cx.notify();
                 }
             })
@@ -1284,7 +1294,7 @@ impl RemotePages {
                     .text_sm()
                     .text_color(theme.success_foreground)
                     .child(gpui_kit::component::Icon::new(gpui_kit::component::IconName::Check).size_4())
-                    .child("Saved")
+                    .child(t!("Saved"))
                     // It fades in (150 ms).
                     .with_animation(SharedString::from(format!("{section}-saved")), Animation::new(std::time::Duration::from_millis(150)).with_easing(crate::ui::ease_out), |el, t| el.opacity(t))
                     .into_any_element(),
@@ -1296,8 +1306,8 @@ impl RemotePages {
                         .gap(crate::ui::button_gap())
                         .items_center()
                         .min_w_0()
-                        .child(div().min_w_0().text_sm().text_color(theme.danger).overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!("Not saved: {e}")))
-                        .child(crate::ui::button(SharedString::from(format!("{section}-retry"))).outline().label("Retry").on_click(cx.listener(move |this, _, _, cx| this.run_quiet(section, args.clone(), cx))))
+                        .child(div().min_w_0().text_sm().text_color(theme.danger).overflow_hidden().whitespace_nowrap().text_ellipsis().child(t!("Not saved: {error}", error = e)))
+                        .child(crate::ui::button(SharedString::from(format!("{section}-retry"))).outline().label(t!("Retry")).on_click(cx.listener(move |this, _, _, cx| this.run_quiet(section, args.clone(), cx))))
                         .into_any_element(),
                 )
             }
@@ -1309,8 +1319,8 @@ impl RemotePages {
         let label: String = label.into();
         // Never silently: another job still runs here.
         if self.job.read(cx).is_running() {
-            let other = self.job_label.clone().map(|l| l.to_string()).unwrap_or_else(|| "another job".into());
-            ui::show_error(format!("{label} cannot start yet"), format!("{other} is still running on {}. It starts once that has finished; try again then.", self.inst.name), cx);
+            let other = self.job_label.clone().map(|l| l.to_string()).unwrap_or_else(|| t!("another job").into());
+            ui::show_error(t!("{job} cannot start yet", job = label), t!("{other} is still running on {server}. It starts once that has finished; try again then.", other = other, server = self.inst.name), cx);
             return;
         }
         // Long actions show on their page (crate::manager::jobview).
@@ -1319,8 +1329,9 @@ impl RemotePages {
         }
         let inst = self.inst.clone();
         self.last_args = args.clone();
-        self.job_label = Some(format!("{label} on {}", inst.name).into());
-        let strip_label = format!("{label} on {}", inst.name);
+        self.job_args = args.clone();
+        self.job_label = Some(t!("{job} on {server}", job = label, server = inst.name).into());
+        let strip_label = t!("{job} on {server}", job = label, server = inst.name);
         let me = cx.entity().downgrade();
         let (l2, a2) = (label.clone(), args.clone());
         let on_page = self.shown_job == Some(self.kind);
@@ -1358,7 +1369,7 @@ impl RemotePages {
                     let a: Vec<&str> = args.iter().map(String::as_str).collect();
                     let run = remote::start_job(&inst, &a).and_then(|id| remote::follow(&inst, &id, &sink));
                     match (run, updated) {
-                        (Err(e), Err(u)) if e == remote::AGENT_OLD || e.contains("usage: --job") => Err(remote::failed("The agent on this server could not be updated, and the one there is too old for this.", &remote::split_failure(&u).1.unwrap_or(u.clone()))),
+                        (Err(e), Err(u)) if e == remote::AGENT_OLD || e.contains("usage: --job") => Err(remote::failed(t!("The agent on this server could not be updated, and the one there is too old for this."), &remote::split_failure(&u).1.unwrap_or(u.clone()))),
                         (r, _) => r,
                     }
                 },
@@ -1381,17 +1392,17 @@ impl RemotePages {
             return None;
         }
         let label = self.job_label.clone().map(|l| l.to_string()).unwrap_or_default();
-        let migrating = label.starts_with("Moving the database") || self.pending_migrate.is_some();
+        let migrating = self.job_args.first().is_some_and(|a| a == "migrate") || self.pending_migrate.is_some();
         let page = match self.kind {
-            Kind::Migration => "Migration",
-            Kind::Update => "Update",
-            Kind::Backup => "Backup and restore",
-            Kind::Repair => "Repair and uninstall",
-            Kind::Settings => "Platform settings",
-            Kind::Gateway => "Gateway",
-            _ => "the page",
+            Kind::Migration => t!("Migration"),
+            Kind::Update => t!("Update"),
+            Kind::Backup => t!("Backup and restore"),
+            Kind::Repair => t!("Repair and uninstall"),
+            Kind::Settings => t!("Platform settings"),
+            Kind::Gateway => t!("Gateway"),
+            _ => t!("the page"),
         };
-        let title = if self.pending_migrate.is_some() { format!("{label} (the migration follows)") } else { label };
+        let title = if self.pending_migrate.is_some() { t!("{job} (the migration follows)", job = label) } else { label };
         let this = cx.entity().downgrade();
         let back = crate::manager::jobview::back_button("job-back", page, move |_, cx| {
             this.update(cx, |p, cx| {
@@ -1402,7 +1413,7 @@ impl RemotePages {
             .ok();
         });
         let retry = match job.state() {
-            JobState::Failed(_) => job.retry().map(|r| crate::ui::button("job-retry").primary().label("Try again").on_click(move |_, _, cx| r(cx)).into_any_element()),
+            JobState::Failed(_) => job.retry().map(|r| crate::ui::button("job-retry").primary().label(t!("Try again")).on_click(move |_, _, cx| r(cx)).into_any_element()),
             _ => None,
         };
         let _ = migrating;
@@ -1436,11 +1447,11 @@ impl RemotePages {
                         .child(div().flex_1())
                         .child(ui::skeleton_block(theme, "st-open", px(124.).into(), 32.)),
                 )
-                .child(ui::card_fact_loading(theme, "SENTIENT version", 120.))
-                .child(ui::card_fact_loading(theme, "Database", 170.))
-                .child(ui::card_fact_loading(theme, "Runs as", 70.))
-                .child(ui::card_fact_loading(theme, "Server", 220.))
-                .child(ui::card_fact_loading(theme, "Server agent", 160.))
+                .child(ui::card_fact_loading(theme, t!("SENTIENT version"), 120.))
+                .child(ui::card_fact_loading(theme, t!("Database"), 170.))
+                .child(ui::card_fact_loading(theme, t!("Runs as"), 70.))
+                .child(ui::card_fact_loading(theme, t!("Server"), 220.))
+                .child(ui::card_fact_loading(theme, t!("Server agent"), 160.))
                 .children(ui::card_actions(theme, control_buttons_loading(theme)))
         };
         let services = || {
@@ -1456,16 +1467,16 @@ impl RemotePages {
                 .child(ui::card_pair(status_card(), services()))
                 .child(
                     ui::panel(theme)
-                        .child(div().font_weight(FontWeight::MEDIUM).child("Database"))
+                        .child(div().font_weight(FontWeight::MEDIUM).child(t!("Database")))
                         .child(ui::skeleton_line(theme, "db-disk", 220.))
                         .child(ui::skeleton_block(theme, "db-bar", relative(1.).into(), 10.))
                         .child(ui::skeleton_line(theme, "db-legend", 420.)),
                 ),
             Kind::Backup => col
-                .child(ui::skeleton_card(theme, "bk-now", Some("Back up now"), &["Save to"]))
-                .child(ui::skeleton_card(theme, "bk-auto", Some("Automatic backup"), &["Back up every day", "Keep", "Include"]))
-                .child(ui::skeleton_card(theme, "bk-list", Some("Backups"), &["", "", ""])),
-            Kind::Gateway => col.child(ui::skeleton_card(theme, "gw", Some("Sentient Gateway"), &["Version", "Runs as", "Connects to"])),
+                .child(ui::skeleton_card(theme, "bk-now", Some(t!("Back up now")), &[t!("Save to")]))
+                .child(ui::skeleton_card(theme, "bk-auto", Some(t!("Automatic backup")), &[t!("Back up every day"), t!("Keep"), t!("Include")]))
+                .child(ui::skeleton_card(theme, "bk-list", Some(t!("Backups")), &["", "", ""])),
+            Kind::Gateway => col.child(ui::skeleton_card(theme, "gw", Some(t!("Sentient Gateway")), &[t!("Version"), t!("Runs as"), t!("Connects to")])),
             Kind::Settings => col.child(ui::skeleton_card(theme, "set", None, &["", "", "", "", ""])),
             Kind::Update => col.child(ui::skeleton_card(theme, "upd", None, &["", ""])),
             _ => col.child(ui::skeleton_card(theme, "page", None, &["", "", ""])),
@@ -1501,7 +1512,7 @@ impl RemotePages {
             // instance's record is the one the install wrote there, and the
             // window opens its Status.
             let mut det = self.inst.detected.clone().unwrap_or_default();
-            det.install = if engine == crate::installation::Engine::Docker { "Docker" } else { "systemd services" }.into();
+            det.install = if engine == crate::installation::Engine::Docker { t!("Docker") } else { t!("systemd services") }.into();
             self.inst.detected = Some(det.clone());
             let mut list = remote::load();
             if let Some(i) = list.iter_mut().find(|i| i.id == self.inst.id) {
@@ -1527,7 +1538,7 @@ impl RemotePages {
     /// "Install SENTIENT": the flow, or off with why.
     fn install_sentient_button(&self, primary: bool, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.job.read(cx).is_running();
-        let b = crate::ui::button("r-install-sentient").label("Install SENTIENT");
+        let b = crate::ui::button("r-install-sentient").label(t!("Install SENTIENT"));
         let b = if primary { b.primary() } else { b.outline() };
         match install_blocked(&self.inst, busy) {
             Some(why) => div().id("r-install-sentient-why").child(b.disabled(true)).tooltip(crate::ui::tooltip(why)).into_any_element(),
@@ -1556,11 +1567,11 @@ impl RemotePages {
             .text_sm()
             .text_color(theme.muted_foreground)
             .when(!system.is_empty(), |r| r.child(div().text_color(theme.foreground).child(system.clone())))
-            .when_some(docker.filter(|d| d == "true" || d == "false"), |r, d| r.child(format!("Docker: {}", if d == "true" { "yes" } else { "no" })))
-            .when_some(disk, |r, b| r.child(format!("{} free", crate::dbstatus::bytes_label(b))));
+            .when_some(docker.filter(|d| d == "true" || d == "false"), |r, d| r.child(if d == "true" { t!("Docker: yes") } else { t!("Docker: no") }))
+            .when_some(disk, |r, b| r.child(t!("{size} free", size = crate::dbstatus::bytes_label(b))));
         let version = match &self.newest {
-            Read::Got(Some(v)) => format!("{v}, {}", crate::updates::Prefs::load().channel.label()),
-            Read::Loading => "Looking for the newest…".into(),
+            Read::Got(Some(v)) => format!("{v}, {}", crate::i18n::tr_dyn(crate::updates::Prefs::load().channel.label())),
+            Read::Loading => t!("Looking for the newest…").into(),
             _ => String::new(),
         };
         let gw_version = self.updates.read(cx).found.as_ref().and_then(|f| f.gateway.clone().ok()).flatten().map(|o| o.version).unwrap_or_default();
@@ -1578,18 +1589,18 @@ impl RemotePages {
         let sentient = offer(
             ui::Product::Sentient,
             "SENTIENT",
-            "The platform: devices, dashboards, rules and its database. Runs here in Docker or as services.",
+            t!("The platform: devices, dashboards, rules and its database. Runs here in Docker or as services."),
             self.install_sentient_button(true, cx),
             version,
         );
         let gateway = (self.kind != Kind::Gateway).then(|| {
             offer(
                 ui::Product::Gateway,
-                "Sentient Gateway",
-                "Reads the plant's devices next to this server and sends their data to a SENTIENT, here or elsewhere.",
+                t!("Sentient Gateway"),
+                t!("Reads the plant's devices next to this server and sends their data to a SENTIENT, here or elsewhere."),
                 {
                     let why = gateway_offer_blocked(remote::is_windows(&self.inst), busy);
-                    let b = crate::ui::button("r-go-gateway").outline().label("Install the gateway").disabled(why.is_some()).on_click(|_, _, cx| go_gateway(cx));
+                    let b = crate::ui::button("r-go-gateway").outline().label(t!("Install the gateway")).disabled(why.is_some()).on_click(|_, _, cx| go_gateway(cx));
                     match why {
                         Some(why) => div().id("r-go-gateway-why").flex_shrink_0().child(b).tooltip(crate::ui::tooltip(why)).into_any_element(),
                         None => b.into_any_element(),
@@ -1615,10 +1626,10 @@ impl RemotePages {
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .child(div().text_sm().child(format!("SENTIENT runs on this server ({}).", det.install)))
-                        .child(div().text_sm().text_color(theme.muted_foreground).child("Add existing lets the Platform Manager look after it. Nothing on it is changed.")),
+                        .child(div().text_sm().child(t!("SENTIENT runs on this server ({runs_as}).", runs_as = det.install)))
+                        .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Add existing lets the Platform Manager look after it. Nothing on it is changed."))),
                 )
-                .child(crate::ui::button("r-adopt").outline().label("Add existing").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.run_job("Adding the existing SENTIENT", vec!["add-if-one".into()], cx))))
+                .child(crate::ui::button("r-adopt").outline().label(t!("Add existing")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.run_job(t!("Adding the existing SENTIENT"), vec!["add-if-one".into()], cx))))
         });
         ui::panel(&theme)
             .child(
@@ -1626,13 +1637,13 @@ impl RemotePages {
                     .gap_3()
                     .items_center()
                     .flex_wrap()
-                    .child(div().font_weight(FontWeight::MEDIUM).child("Nothing from SENTIENT is on this server yet"))
-                    .when(found, |r| r.child(ui::pill(&theme, Tone::Neutral, "SENTIENT found, not added"))),
+                    .child(div().font_weight(FontWeight::MEDIUM).child(t!("Nothing from SENTIENT is on this server yet")))
+                    .when(found, |r| r.child(ui::pill(&theme, Tone::Neutral, t!("SENTIENT found, not added")))),
             )
             .child(found_line)
             .child(offers)
             .children(existing)
-            .child(div().text_sm().text_color(theme.muted_foreground).child("Either, both, or one now and the other later. Each install has its own steps and can be removed on its own."))
+            .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Either, both, or one now and the other later. Each install has its own steps and can be removed on its own.")))
     }
 
     /// A server with the gateway and no SENTIENT: the server itself, and
@@ -1647,12 +1658,12 @@ impl RemotePages {
                     .gap_3()
                     .items_center()
                     .child(div().font_weight(FontWeight::MEDIUM).child(self.inst.name.clone()))
-                    .child(ui::pill(&theme, Tone::Good, "Agent connected")),
+                    .child(ui::pill(&theme, Tone::Good, t!("Agent connected"))),
             )
-            .child(ui::fact(&theme, "Address", format!("{} over SSH, as {}", self.inst.host, self.inst.user)))
-            .when(!system.is_empty(), |p| p.child(ui::fact(&theme, "System", system.clone())))
-            .when_some(s.disk_free, |p, free| p.child(ui::fact(&theme, "Disk", format!("{} free", crate::dbstatus::bytes_label(free)))))
-            .when(!s.manager_version.is_empty(), |p| p.child(ui::fact(&theme, "Server agent", s.manager_version.clone())));
+            .child(ui::fact(&theme, t!("Address"), t!("{host} over SSH, as {user}", host = self.inst.host, user = self.inst.user)))
+            .when(!system.is_empty(), |p| p.child(ui::fact(&theme, t!("System"), system.clone())))
+            .when_some(s.disk_free, |p, free| p.child(ui::fact(&theme, t!("Disk"), t!("{size} free", size = crate::dbstatus::bytes_label(free)))))
+            .when(!s.manager_version.is_empty(), |p| p.child(ui::fact(&theme, t!("Server agent"), s.manager_version.clone())));
         let g = self.gateway.got().cloned().unwrap_or_default();
         let get = |k: &str| g.get(k).cloned().unwrap_or_default();
         let running = get("running") == "true";
@@ -1660,8 +1671,8 @@ impl RemotePages {
         let detail = match (get("version"), host.is_empty()) {
             (v, true) if v.is_empty() => String::new(),
             (v, true) => v,
-            (v, false) if v.is_empty() => format!("sends to {host}:{}", get("port")),
-            (v, false) => format!("{v}, sends to {host}:{}", get("port")),
+            (v, false) if v.is_empty() => t!("sends to {address}", address = format!("{host}:{}", get("port"))),
+            (v, false) => t!("{version}, sends to {address}", version = v, address = format!("{host}:{}", get("port"))),
         };
         let row = |logo: ui::Product, name: &'static str, pill: AnyElement, detail: String, action: AnyElement| {
             h_flex()
@@ -1675,17 +1686,17 @@ impl RemotePages {
                 .child(action)
         };
         let gw_pill = if self.gateway.got().is_none() {
-            ui::pill(&theme, Tone::Neutral, "Installed")
+            ui::pill(&theme, Tone::Neutral, t!("Installed"))
         } else if running {
-            ui::pill(&theme, Tone::Good, "Running")
+            ui::pill(&theme, Tone::Good, t!("Running"))
         } else {
-            ui::pill(&theme, Tone::Bad, "Stopped")
+            ui::pill(&theme, Tone::Bad, t!("Stopped"))
         };
         let products = ui::panel(&theme)
             .gap_0()
-            .child(row(ui::Product::Gateway, "Sentient Gateway", gw_pill.into_any_element(), detail, crate::ui::button("r-st-gateway").ghost().label("Open").on_click(|_, _, cx| go_gateway(cx)).into_any_element()))
+            .child(row(ui::Product::Gateway, t!("Sentient Gateway"), gw_pill.into_any_element(), detail, crate::ui::button("r-st-gateway").ghost().label(t!("Open")).on_click(|_, _, cx| go_gateway(cx)).into_any_element()))
             .child(div().h(px(1.)).bg(theme.border))
-            .child(row(ui::Product::Sentient, "SENTIENT", ui::pill(&theme, Tone::Neutral, "Not installed").into_any_element(), String::new(), self.install_sentient_button(false, cx)));
+            .child(row(ui::Product::Sentient, "SENTIENT", ui::pill(&theme, Tone::Neutral, t!("Not installed")).into_any_element(), String::new(), self.install_sentient_button(false, cx)));
         v_flex().gap(px(ui::GAP)).child(server).child(products)
     }
 
@@ -1711,8 +1722,12 @@ impl RemotePages {
                     Read::Got(list) => list.iter().map(|v| (v.name.as_str(), v.running, v.starting)).collect(),
                     _ => Vec::new(),
                 };
-                let label = self.job_label.as_ref().map(|l| l.to_string()).unwrap_or_default();
-                let action = busy.then(|| if label.starts_with("Starting SENTIENT") { Some("start") } else if label.starts_with("Stopping SENTIENT") { Some("stop") } else if label.starts_with("Restarting SENTIENT") { Some("restart") } else { None }).flatten();
+                let action = busy.then(|| match self.job_args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+                    ["control", "start", ..] => Some("start"),
+                    ["control", "stop", ..] => Some("stop"),
+                    ["control", "restart", ..] => Some("restart"),
+                    _ => None,
+                }).flatten();
                 let (state, tone) = crate::manager::status::overall_state(s.serving, &list, action);
                 let any_up = s.serving || list.iter().any(|v| v.1);
                 let url = format!("http://{}:{}", self.inst.host, s.http_port.unwrap_or(8080));
@@ -1725,11 +1740,11 @@ impl RemotePages {
                     busy,
                     Some(crate::manager::status::Running { serving: s.serving, any_up }),
                     std::rc::Rc::new(move |_, cx| {
-                        t1.update(cx, |p, cx| p.run_job("Starting SENTIENT", vec!["control".into(), "start".into()], cx)).ok();
+                        t1.update(cx, |p, cx| p.run_job(t!("Starting SENTIENT"), vec!["control".into(), "start".into()], cx)).ok();
                     }),
                     std::rc::Rc::new(move |_, cx| {
                         t2.update(cx, |p, cx| {
-                            p.run_job("Restarting SENTIENT", vec!["control".into(), "restart".into()], cx)
+                            p.run_job(t!("Restarting SENTIENT"), vec!["control".into(), "restart".into()], cx)
                         })
                         .ok();
                     }),
@@ -1744,7 +1759,7 @@ impl RemotePages {
                             if force {
                                 args.push("--stop-shared-pg".into());
                             }
-                            t3.update(cx, |p, cx| p.run_job("Stopping SENTIENT", args, cx)).ok();
+                            t3.update(cx, |p, cx| p.run_job(t!("Stopping SENTIENT"), args, cx)).ok();
                         }));
                     }),
                 );
@@ -1770,9 +1785,9 @@ impl RemotePages {
                                 this.update(cx, |_, cx| cx.emit(crate::manager::status::OpenUpdate)).ok();
                             })
                         })
-                        .child(ui::card_fact(&theme, "Database", s.database.clone()))
-                        .when(!det.install.is_empty(), |p| p.child(ui::card_fact(&theme, "Runs as", det.install.clone())))
-                        .child(ui::card_fact(&theme, "Server", format!("{} · {} {}", self.inst.address(), det.os_name, det.arch)))
+                        .child(ui::card_fact(&theme, t!("Database"), s.database.clone()))
+                        .when(!det.install.is_empty(), |p| p.child(ui::card_fact(&theme, t!("Runs as"), det.install.clone())))
+                        .child(ui::card_fact(&theme, t!("Server"), format!("{} · {} {}", self.inst.address(), det.os_name, det.arch)))
                         .child(
                             // A pill only while the update runs or when it failed;
                             // the normal state has none.
@@ -1782,17 +1797,17 @@ impl RemotePages {
                                 .gap_x_3()
                                 .gap_y_1()
                                 .items_center()
-                                .child(ui::card_fact(&theme, "Server agent", s.manager_version.clone()).flex_1().min_w(px(200.)))
+                                .child(ui::card_fact(&theme, t!("Server agent"), s.manager_version.clone()).flex_1().min_w(px(200.)))
                                 // As high with the pill as without: no jump when "Updating" shows.
                                 .child(ui::pill_room(&theme))
                                 .map(|r| match &self.agent_refresh {
-                                    AgentRefresh::Running => r.child(ui::pill(&theme, Tone::Warn, "Updating")),
+                                    AgentRefresh::Running => r.child(ui::pill(&theme, Tone::Warn, t!("Updating"))),
                                     AgentRefresh::Failed(why) => {
                                         // A button: the real error, Copy and Retry.
                                         let why = why.clone();
                                         let this = cx.entity().downgrade();
                                         let inst_for_sudo = self.inst.clone();
-                                        r.child(div().id("agent-failed").cursor_pointer().child(ui::pill(&theme, Tone::Bad, "Update failed ›")).on_click(move |_, _, cx| {
+                                        r.child(div().id("agent-failed").cursor_pointer().child(ui::pill(&theme, Tone::Bad, t!("Update failed ›"))).on_click(move |_, _, cx| {
                                             let this = this.clone();
                                             if needs_sudo_password(&why) {
                                                 let t = this.clone();
@@ -1802,7 +1817,7 @@ impl RemotePages {
                                                 return;
                                             }
                                             ui::show_error_with(
-                                                "The server agent could not be updated",
+                                                t!("The server agent could not be updated"),
                                                 why.clone(),
                                                 Some(std::rc::Rc::new(move |cx: &mut App| {
                                                     this.update(cx, |p, cx| p.update_agent(cx)).ok();
@@ -1819,32 +1834,32 @@ impl RemotePages {
             }
         }
         // The same Database panel as this computer's, read without asking.
-        let db = ui::panel(&theme).child(div().font_weight(FontWeight::MEDIUM).child("Database"));
+        let db = ui::panel(&theme).child(div().font_weight(FontWeight::MEDIUM).child(t!("Database")));
         let db = match &self.db {
             Read::Loading => db.child(ui::skeleton_line(&theme, "db-disk", 220.)).child(ui::skeleton_block(&theme, "db-bar", relative(1.).into(), 10.)).child(ui::skeleton_line(&theme, "db-legend", 420.)),
             // A notice in the page in place of the card, with Retry.
             Read::Failed(e) => ui::notice_with(
                 &theme,
                 Tone::Warn,
-                format!("The database's size and state could not be read.\n{e}"),
-                Some(crate::ui::button("db-retry").outline().label("Retry").on_click(cx.listener(|p, _, _, cx| p.reload(cx))).into_any_element()),
+                t!("The database's size and state could not be read.\n{error}", error = e),
+                Some(crate::ui::button("db-retry").outline().label(t!("Retry")).on_click(cx.listener(|p, _, _, cx| p.reload(cx))).into_any_element()),
             ),
             Read::Got(d) => {
                 // From the server's status (the same as its tile); "None" only
                 // once the status says so, never while it is being read.
                 let last = match &self.status {
-                    Read::Got(s) => s.last_backup.clone().unwrap_or_else(|| "None".into()),
+                    Read::Got(s) => s.last_backup.clone().unwrap_or_else(|| t!("None").into()),
                     _ => String::new(),
                 };
                 let this = cx.entity().downgrade();
                 let back_up: std::rc::Rc<dyn Fn(&mut App)> = std::rc::Rc::new(move |cx| {
-                    this.update(cx, |p, cx| p.run_job("Backing up", vec!["backup-now".into()], cx)).ok();
+                    this.update(cx, |p, cx| p.run_job(t!("Backing up"), vec!["backup-now".into()], cx)).ok();
                 });
                 crate::manager::status::db_details(
                     &theme,
                     db,
                     d,
-                    "The server's database disk",
+                    t!("The server's database disk"),
                     None,
                     last,
                     crate::manager::status::DbActions {
@@ -1937,7 +1952,7 @@ impl RemotePages {
             std::rc::Rc::new(move |cx: &mut App| {
                 this.update(cx, |p, cx| {
                     p.pick = None;
-                    p.run_job("Updating SENTIENT", vec!["update".into(), "--version".into(), v.clone()], cx);
+                    p.run_job(t!("Updating SENTIENT"), vec!["update".into(), "--version".into(), v.clone()], cx);
                 })
                 .ok();
             })
@@ -1979,7 +1994,7 @@ impl RemotePages {
         use crate::manager::update::{Offered, product_row, sentient_summary};
         let theme = cx.theme().clone();
         let busy = self.job.read(cx).is_running();
-        let installed = self.status.got().map(|s| s.sentient_version.clone()).unwrap_or_else(|| "Reading…".into());
+        let installed = self.status.got().map(|s| s.sentient_version.clone()).unwrap_or_else(|| t!("Reading…").into());
         // What updates compare with: the version the container runs (Docker
         // on "latest"), and whether its tag can be pinned to a release here.
         let running = self.status.got().map(|s| s.comparable_version()).unwrap_or_default();
@@ -1987,7 +2002,7 @@ impl RemotePages {
         let channel = self.updates.read(cx).prefs.channel;
         let checking = matches!(self.offer, Read::Loading);
         let channels = ui::seg_track(&theme).children(sentient_installer_core::releases::Channel::ALL.into_iter().map(|c| {
-            ui::seg_item(&theme, SharedString::from(format!("r-channel-{}", c.label())), c.label(), c == channel).on_click(cx.listener(move |this, _, _, cx| {
+            ui::seg_item(&theme, SharedString::from(format!("r-channel-{}", c.label())), crate::i18n::tr_dyn(c.label()), c == channel).on_click(cx.listener(move |this, _, _, cx| {
                 this.updates.update(cx, |u, cx| u.set_channel(c, cx));
                 this.reload(cx);
             }))
@@ -2030,13 +2045,13 @@ impl RemotePages {
                 None => row.child(crate::manager::licence_gate::pill(&theme, &licence, &build)).child(
                     crate::ui::button("r-update")
                         .primary()
-                        .label(format!("Update to {}", o.version))
+                        .label(t!("Update to {version}", version = o.version))
                         .disabled(busy)
                         .on_click(cx.listener(move |this, _, window, cx| this.gated_update(version.clone(), build.clone(), true, window, cx))),
                 ),
             };
             row = row
-                .child(crate::ui::button("r-notes").outline().label("What's new").on_click(move |_, _, cx| crate::manager::update::open_notes("SENTIENT", &inst_v, &o2, cx)));
+                .child(crate::ui::button("r-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| crate::manager::update::open_notes("SENTIENT", &inst_v, &o2, cx)));
         }
         // The running version stays listed only to pin its tag.
         let versions: Vec<(crate::online::Version, bool, &'static str)> = match &self.versions {
@@ -2053,12 +2068,12 @@ impl RemotePages {
         let this = cx.entity().downgrade();
         row = row.child(crate::ui::fitted_dropdown(
             "r-other",
-            crate::ui::button("r-other").outline().label("Other version").disabled(busy || versions.is_empty()),
+            crate::ui::button("r-other").outline().label(t!("Other version")).disabled(busy || versions.is_empty()),
             move |menu, _, _| {
                 let mut menu = menu;
                 for (v, is_running, note) in &versions {
                     let (t, ver) = (this.clone(), v.version.clone());
-                    let label = if *is_running { format!("{} (running)", v.label()) } else { format!("{}{note}", v.label()) };
+                    let label = if *is_running { t!("{version} (running)", version = v.label()) } else { format!("{}{note}", v.label()) };
                     menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
                         t.update(cx, |p, cx| {
                             p.pick = Some(ver.clone());
@@ -2084,7 +2099,7 @@ impl RemotePages {
                     None => crate::manager::gateway::gateway_summary(&status, found.as_ref().map(|r| r.is_ok())),
                 };
                 summary.map(|(sub, pill)| {
-                    let mut r = product_row(&theme, update.as_ref().is_some_and(|u| u.why.is_none()), ui::Product::Gateway, "Sentient Gateway", sub);
+                    let mut r = product_row(&theme, update.as_ref().is_some_and(|u| u.why.is_none()), ui::Product::Gateway, t!("Sentient Gateway"), sub);
                     if let Some((tone, text)) = pill {
                         r = r.child(ui::pill(&theme, tone, text));
                     }
@@ -2093,7 +2108,7 @@ impl RemotePages {
                         let v = u.version.clone();
                         r = r.child(crate::manager::gateway::update_button(&theme, "r-gateway-update", &u, busy, std::rc::Rc::new(move |_, cx: &mut App| {
                             let v = v.clone();
-                            this.update(cx, |p, cx| p.run_job("Updating the gateway", vec!["gateway-update".into(), v], cx)).ok();
+                            this.update(cx, |p, cx| p.run_job(t!("Updating the gateway"), vec!["gateway-update".into(), v], cx)).ok();
                         })));
                     }
                     r
@@ -2114,13 +2129,13 @@ impl RemotePages {
                     .gap_3()
                     .items_center()
                     .flex_wrap()
-                    .child(div().text_sm().child("Channel"))
+                    .child(div().text_sm().child(t!("Channel")))
                     .child(channels)
                     .child(div().flex_1())
                     .child(
                         crate::ui::button("r-check")
                             .outline()
-                            .label(if checking { "Checking" } else { "Check for updates" })
+                            .label(if checking { t!("Checking") } else { t!("Check for updates") })
                             .disabled(checking)
                             // Forced, like this computer's: the release lists
                             // are read again and every page's offers with them.
@@ -2136,7 +2151,7 @@ impl RemotePages {
                 p.child(ui::outcome(
                     &theme,
                     Tone::Warn,
-                    if e.contains("limiting") { "GitHub is limiting requests from this network. Try again in an hour." } else { "The release page could not be reached. Nothing was changed." },
+                    if e.contains("limiting") { t!("GitHub is limiting requests from this network. Try again in an hour.") } else { t!("The release page could not be reached. Nothing was changed.") },
                 ))
             })
             .child(row)
@@ -2153,31 +2168,31 @@ impl RemotePages {
                         .rounded(theme.radius)
                         .bg(theme.secondary)
                         .child(div().flex_1().min_w(px(220.)).text_sm().child(if pin_only {
-                            format!("Keep this server on SENTIENT {v}, the version it runs? Only the image tag changes: no update and no database copy.")
+                            t!("Keep this server on SENTIENT {version}, the version it runs? Only the image tag changes: no update and no database copy.", version = v)
                         } else if can_pin {
-                            format!("Install SENTIENT {v} on this server instead of {installed}? The compose file then names {v}.")
+                            t!("Install SENTIENT {version} on this server instead of {installed}? The compose file then names {version}.", version = v, installed = installed)
                         } else {
-                            format!("Install SENTIENT {v} on this server instead of {installed}?")
+                            t!("Install SENTIENT {version} on this server instead of {installed}?", version = v, installed = installed)
                         }))
                         // Whether the licence covers it (not for the version running).
                         .when(!pin_only, |r| r.child(crate::manager::licence_gate::pill(&theme, &licence, &sentient_installer_core::licence_version::build_version(None, &v))))
-                        .child(crate::ui::probed(crate::ui::button("r-pick-go").primary().label(if pin_only { format!("Pin to {v}") } else { format!("Install {v}") }).disabled(busy).on_click(cx.listener(move |this, _, window, cx| {
+                        .child(crate::ui::probed(crate::ui::button("r-pick-go").primary().label(if pin_only { t!("Pin to {version}", version = v) } else { t!("Install {version}", version = v) }).disabled(busy).on_click(cx.listener(move |this, _, window, cx| {
                             if pin_only {
                                 this.pick = None;
-                                this.run_job("Pinning SENTIENT's image tag", vec!["update".into(), "--version".into(), v2.clone()], cx);
+                                this.run_job(t!("Pinning SENTIENT's image tag"), vec!["update".into(), "--version".into(), v2.clone()], cx);
                             } else {
                                 let build = sentient_installer_core::licence_version::build_version(None, &v2);
                                 this.gated_update(v2.clone(), build, false, window, cx);
                             }
                         }))))
-                        .child(crate::ui::probed(crate::ui::button("r-pick-no").ghost().label("Cancel").on_click(cx.listener(|this, _, _, cx| {
+                        .child(crate::ui::probed(crate::ui::button("r-pick-no").ghost().label(t!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
                             this.pick = None;
                             cx.notify();
                         })))),
                 )
             })
             .child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(
-                "The update runs on the server by itself: a dropped connection does not stop it, and the previous version comes back if SENTIENT does not start.",
+                t!("The update runs on the server by itself: a dropped connection does not stop it, and the previous version comes back if SENTIENT does not start."),
             ))
     }
 
@@ -2185,7 +2200,7 @@ impl RemotePages {
         let this = cx.entity().downgrade();
         crate::modal::alert(window, cx, move |d, _, _| {
             let (this, path) = (this.clone(), path.clone());
-            d.title(format!("Delete {name}?")).description("The file is deleted from the server. This cannot be undone.").confirm().ok_text("Delete").on_ok(move |_, _, cx| {
+            d.title(t!("Delete {name}?", name = name)).description(t!("The file is deleted from the server. This cannot be undone.")).confirm().ok_text(t!("Delete")).on_ok(move |_, _, cx| {
                 this.update(cx, |p, cx| p.run_quiet("backups", vec!["backup-delete".into(), path.clone()], cx)).ok();
                 true
             })
@@ -2282,13 +2297,13 @@ impl RemotePages {
         let folder_row = bk::card_row(
             &theme,
             narrow,
-            "Backup folder",
+            t!("Backup folder"),
             None,
             bk::folder_value(&theme, &b.folder, b.free, self.saved_note(&theme, "folder", cx)),
             Some(bk::change_button("r-folder-change", busy).on_click(cx.listener(|this, _, window, cx| this.open_folder_chooser(window, cx))).into_any_element()),
             false,
         );
-        let auto_row = bk::card_row(&theme, narrow, "Automatic backup", Some("A backup every day at this time, on the server's clock."), {
+        let auto_row = bk::card_row(&theme, narrow, t!("Automatic backup"), Some(t!("A backup every day at this time, on the server's clock.")), {
             let (t1, this1) = (time.clone(), this.clone());
             h_flex()
                 .gap_3()
@@ -2302,7 +2317,7 @@ impl RemotePages {
                         .ghost()
                         
                         .disabled(!on || busy)
-                        .label(if on { format!("Every day at {time}") } else { "Off".to_string() })
+                        .label(if on { t!("Every day at {time}", time = time) } else { t!("Off").to_string() })
                         .dropdown_menu(move |menu, _, _| {
                             let mut menu = menu;
                             for h in 0..24 {
@@ -2319,17 +2334,17 @@ impl RemotePages {
                 )
         }, None, false);
         let keep_row = match &self.keep_input {
-            Some(input) => bk::card_row(&theme, narrow, "Keep", Some("Older backups are deleted, across the folder and any folder used before."), bk::keep_field(&theme, input, busy), None, false),
-            None => bk::card_row(&theme, narrow, "Keep", None, div().text_sm().child(format!("{keep} backups")), None, false),
+            Some(input) => bk::card_row(&theme, narrow, t!("Keep"), Some(t!("Older backups are deleted, across the folder and any folder used before.")), bk::keep_field(&theme, input, busy), None, false),
+            None => bk::card_row(&theme, narrow, t!("Keep"), None, div().text_sm().child(t!("{keep} backups", keep = keep)), None, false),
         };
         let what_row = bk::card_row(
             &theme,
             narrow,
-            "What to back up",
-            Some("Everything: settings and all telemetry.\nLast 90 days: settings and the last 90 days of telemetry.\nConfiguration only: devices, dashboards, users and settings, no telemetry."),
+            t!("What to back up"),
+            Some(t!("Everything: settings and all telemetry.\nLast 90 days: settings and the last 90 days of telemetry.\nConfiguration only: devices, dashboards, users and settings, no telemetry.")),
             {
                 let at = if on { time.clone() } else { "off".into() };
-                let options = [("everything", "Everything"), ("last90", "Last 90 days"), ("configuration", "Configuration only")];
+                let options = [("everything", t!("Everything")), ("last90", t!("Last 90 days")), ("configuration", t!("Configuration only"))];
                 // Wide: the mockup's segments; narrow: the same as a menu.
                 if narrow {
                     bk::choice_menu(
@@ -2369,7 +2384,7 @@ impl RemotePages {
         );
         let card = ui::panel(&theme)
             .gap_0()
-            .child(div().pb_1().child(self.section_title(&theme, "Backup settings", "auto", cx)))
+            .child(div().pb_1().child(self.section_title(&theme, t!("Backup settings"), "auto", cx)))
             .child(folder_row)
             .child(auto_row)
             .child(keep_row)
@@ -2383,11 +2398,11 @@ impl RemotePages {
                 .pb_2()
                 .items_center()
                 .child(ui::layout_probe("header-actions"))
-                .child(div().flex_1().min_w_0().child(self.section_title(&theme, "Backups", "backups", cx)))
-                .child(crate::ui::probed(crate::ui::button("r-backup").outline().label("Back up now").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.run_job("Backing up", vec!["backup-now".into()], cx))))),
+                .child(div().flex_1().min_w_0().child(self.section_title(&theme, t!("Backups"), "backups", cx)))
+                .child(crate::ui::probed(crate::ui::button("r-backup").outline().label(t!("Back up now")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.run_job(t!("Backing up"), vec!["backup-now".into()], cx))))),
         );
         if b.list.is_empty() {
-            list = list.child(div().py_2().text_sm().text_color(theme.muted_foreground).child("No backups in this folder. Restore from… can still take a file from this computer or another instance."));
+            list = list.child(div().py_2().text_sm().text_color(theme.muted_foreground).child(t!("No backups in this folder. Restore from… can still take a file from this computer or another instance.")));
         } else {
             list = list.child(bk::table_header(&theme, narrow));
         }
@@ -2438,7 +2453,7 @@ impl RemotePages {
                     // On the server: no folder to show here.
                     reveal: None,
                     verify: std::rc::Rc::new(move |_, cx| {
-                        t2.update(cx, |p, cx| p.run_job("Verifying the backup", vec!["backup-verify".into(), p2.clone()], cx)).ok();
+                        t2.update(cx, |p, cx| p.run_job(t!("Verifying the backup"), vec!["backup-verify".into(), p2.clone()], cx)).ok();
                     }),
                     delete: std::rc::Rc::new(move |window, cx| {
                         t3.update(cx, |p, cx| p.confirm_delete(p3.clone(), name2.clone(), window, cx)).ok();
@@ -2451,7 +2466,7 @@ impl RemotePages {
             Read::Got(l) => Some(Ok(l.clone())),
             Read::Failed(e) => Some(Err(remote::split_failure(e).0)),
         };
-        let restore_from = crate::ui::probed(crate::ui::button("r-restore-from").outline().icon(crate::manager::restore::icon("history")).label("Restore from file").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.restore_from(cx)))).into_any_element();
+        let restore_from = crate::ui::probed(crate::ui::button("r-restore-from").outline().icon(crate::manager::restore::icon("history")).label(t!("Restore from file")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.restore_from(cx)))).into_any_element();
         let history = crate::manager::restore::history_card(&theme, &crate::manager::restore::Target::Server(self.inst.clone()), restores.as_ref(), narrow, Some(restore_from));
         v_flex().gap(px(ui::GAP)).child(list).child(history).child(card)
     }
@@ -2506,7 +2521,7 @@ impl RemotePages {
             for g in &groups {
                 for st in &g.settings {
                     let v = values.get(&st.env).cloned().unwrap_or_default();
-                    let ph = if st.default.is_empty() { "not set".to_string() } else { format!("default {}", st.default) };
+                    let ph = if st.default.is_empty() { t!("not set").to_string() } else { t!("default {value}", value = st.default) };
                     let input = cx.new(|cx| InputState::new(window, cx).default_value(v).placeholder(ph));
                     self._subscriptions.push(cx.subscribe(&input, |_, _, e: &InputEvent, cx| {
                         if matches!(e, InputEvent::Change) {
@@ -2561,7 +2576,7 @@ impl RemotePages {
         // while the status, which says so, is still being read).
         let external = self.status.got().is_some_and(|s| s.external_compose);
         if external {
-            notices = notices.child(foreign_compose_notice(&theme, "The settings cannot be changed now.", self.take_over_button("r-set-take-over", busy, cx)));
+            notices = notices.child(foreign_compose_notice(&theme, t!("The settings cannot be changed now."), self.take_over_button("r-set-take-over", busy, cx)));
         }
         // The tabs' counts: changes on each, red where a field is not valid.
         let mut badges = vec![(0usize, false); 5];
@@ -2572,7 +2587,8 @@ impl RemotePages {
             badges[local::tab_index_of(&st.env)].1 = true;
         }
         let this = cx.entity().downgrade();
-        let tabs = ui::card_tabs(&theme, "r-", &local::TAB_TITLES, self.settings_tab, &badges, std::rc::Rc::new(move |i, cx| {
+        let titles: [&str; 5] = std::array::from_fn(local::tab_title);
+        let tabs = ui::card_tabs(&theme, "r-", &titles, self.settings_tab, &badges, std::rc::Rc::new(move |i, cx| {
             this.update(cx, |p, cx| {
                 p.settings_tab = i;
                 super::session::set_settings_tab(i);
@@ -2582,8 +2598,8 @@ impl RemotePages {
         }));
         let all: Vec<crate::catalog::Setting> = groups.iter().flat_map(|g| g.settings.iter().cloned()).collect();
         let help = |st: &crate::catalog::Setting| {
-            let default = if st.default.is_empty() { "SENTIENT's own".to_string() } else { st.default.clone() };
-            Some(format!("{}\n\nVariable: {}. Built-in value: {default}.", st.help, st.env))
+            let default = if st.default.is_empty() { t!("SENTIENT's own").to_string() } else { st.default.clone() };
+            Some(format!("{}\n\n{}", st.help, t!("Variable: {name}. Built-in value: {default}.", name = st.env, default = default)))
         };
         let row_of = |st: &crate::catalog::Setting, desc: Option<String>, cx: &mut Context<Self>| -> Option<ui::SettingRow> {
             let (_, input) = self.inputs.iter().find(|(e, _)| *e == st.env)?;
@@ -2603,10 +2619,10 @@ impl RemotePages {
             let control = crate::manager::setting_field::control(st, input, set, crate::manager::setting_field::FileButton::Check(check), window, cx);
             // What Check found, on the line under the name.
             let checked = self.file_checks.get(&st.env).map(|r| match r {
-                Read::Loading => "Checking…".to_string(),
-                Read::Got(true) => "Found on the server".to_string(),
-                Read::Got(false) => "Not on the server".to_string(),
-                Read::Failed(_) => "Could not check".to_string(),
+                Read::Loading => t!("Checking…").to_string(),
+                Read::Got(true) => t!("Found on the server").to_string(),
+                Read::Got(false) => t!("Not on the server").to_string(),
+                Read::Failed(_) => t!("Could not check").to_string(),
             });
             let is_changed = changed.contains(&st.env);
             Some(ui::SettingRow {
@@ -2636,17 +2652,17 @@ impl RemotePages {
                     .clone()
             });
             if let Some(c) = card.clone().filter(|_| first) {
-                body = body.child(ui::group(&theme, "Where the data is", vec![], vec![c.into_any_element()], cx));
+                body = body.child(ui::group(&theme, t!("Where the data is"), vec![], vec![c.into_any_element()], cx));
             }
             for (title, keys) in local::TAB_GROUPS[self.settings_tab] {
                 let rows: Vec<ui::SettingRow> = keys.iter().filter_map(|k| all.iter().find(|s| s.env == *k)).filter_map(|st| row_of(st, None, cx)).collect();
                 if !rows.is_empty() {
-                    body = body.child(ui::group(&theme, title, rows, vec![], cx));
+                    body = body.child(ui::group(&theme, local::group_heading(title), rows, vec![], cx));
                 }
             }
             // Database: where each store keeps its data, each with its Move….
             if let Some(c) = card.filter(|_| !first) {
-                body = body.child(ui::group(&theme, "Where the data is", vec![], vec![c.into_any_element()], cx));
+                body = body.child(ui::group(&theme, t!("Where the data is"), vec![], vec![c.into_any_element()], cx));
             }
         } else {
             // The same search box and All / Set filter as the local page.
@@ -2670,8 +2686,8 @@ impl RemotePages {
                     .px(px(18.))
                     .pt(px(14.))
                     .child(div().flex_1().min_w(px(200.)).child(Input::new(&self.vars_search).cleanable(true)))
-                    .child(crate::ui::probed(filter("r-filter-all", format!("All {total}"), !self.vars_set_only, false)))
-                    .child(crate::ui::probed(filter("r-filter-set", format!("Set {set_n}"), self.vars_set_only, true))),
+                    .child(crate::ui::probed(filter("r-filter-all", t!("All {total}", total = total), !self.vars_set_only, false)))
+                    .child(crate::ui::probed(filter("r-filter-set", t!("Set {count}", count = set_n), self.vars_set_only, true))),
             );
             let mut any = false;
             for g in &groups {
@@ -2679,11 +2695,11 @@ impl RemotePages {
                 let rows: Vec<ui::SettingRow> = shown.into_iter().filter_map(|st| row_of(st, Some(st.env.clone()), cx)).collect();
                 if !rows.is_empty() {
                     any = true;
-                    body = body.child(ui::group(&theme, &g.name, rows, vec![], cx));
+                    body = body.child(ui::group(&theme, crate::i18n::tr_dyn(&g.name), rows, vec![], cx));
                 }
             }
             if !any {
-                body = body.child(div().px(px(18.)).py(px(14.)).text_sm().text_color(theme.muted_foreground).child("No setting matches."));
+                body = body.child(div().px(px(18.)).py(px(14.)).text_sm().text_color(theme.muted_foreground).child(t!("No setting matches.")));
             }
         }
         let (changes, n_invalid) = (changed.len(), invalid.len());
@@ -2733,10 +2749,11 @@ impl RemotePages {
             return;
         }
         let inst = self.inst.clone();
-        self.job_label = Some(format!("Taking over the compose file on {}", inst.name).into());
+        self.job_args = Vec::new();
+        self.job_label = Some(t!("Taking over the compose file on {server}", server = inst.name).into());
         self.job.update(cx, |job, cx| {
             job.set_plan(std::iter::once(crate::jobplan::connect()).chain(crate::jobplan::takeover()).collect());
-            job.start(format!("Taking over SENTIENT on {}", inst.name),
+            job.start(t!("Taking over SENTIENT on {server}", server = inst.name),
                 move |sink| {
                     sink(sentient_installer_core::progress::Progress::Step { name: crate::jobplan::CONNECT.into() });
                     remote::deploy(&inst, &sink)?;
@@ -2767,10 +2784,11 @@ impl RemotePages {
             return;
         }
         let inst = self.inst.clone();
-        self.job_label = Some(format!("Applying settings on {}", inst.name).into());
+        self.job_args = Vec::new();
+        self.job_label = Some(t!("Applying settings on {server}", server = inst.name).into());
         self.job.update(cx, |job, cx| {
-            job.set_plan(vec![crate::jobplan::connect(), sentient_installer_core::progress::PlanStep::new("Applying the settings").detail("SENTIENT restarts where a setting needs it").weight(3.)]);
-            job.start(format!("Applying settings on {}", inst.name),
+            job.set_plan(vec![crate::jobplan::connect(), sentient_installer_core::progress::PlanStep::new("Applying the settings").detail(t!("SENTIENT restarts where a setting needs it")).weight(3.)]);
+            job.start(t!("Applying settings on {server}", server = inst.name),
                 move |sink| {
                     sink(sentient_installer_core::progress::Progress::Step { name: crate::jobplan::CONNECT.into() });
                     remote::deploy(&inst, &sink)?;
@@ -2807,14 +2825,14 @@ impl RemotePages {
         // any check: the notice shows and the change stays off until the
         // takeover is done.
         let notice = match &self.preflight {
-            _ if external => Some(foreign_compose_notice(&theme, "The database type cannot be changed now.", self.take_over_button("r-mig-take-over", busy, cx))),
+            _ if external => Some(foreign_compose_notice(&theme, t!("The database type cannot be changed now."), self.take_over_button("r-mig-take-over", busy, cx))),
             Preflight::Failed(why) => Some(preflight_notice(&theme, why, None)),
             _ => None,
         };
         // Until the status says which type runs, nothing can be picked.
         let locked = busy || external || now.is_none();
         v_flex().gap(px(ui::GAP)).children(notice).child(ui::panel(&theme)
-            .child(div().text_sm().font_weight(FontWeight::MEDIUM).child("Database type"))
+            .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(t!("Database type")))
             .child(crate::manager::migration::type_cards(&theme, "r-", now, chosen, &targets, locked, crate::remote::is_windows(&self.inst), std::rc::Rc::new(move |f, cx| {
                 this.update(cx, |p, cx| {
                     if !p.job.read(cx).is_running() {
@@ -2835,7 +2853,7 @@ impl RemotePages {
                         r.child(
                             crate::ui::button("r-migrate")
                                 .primary()
-                                .label(chosen.map(|f| format!("Change to {}", crate::installation::flavor_label(f))).unwrap_or_else(|| "Change database".into()))
+                                .label(chosen.map(|f| t!("Change to {database}", database = crate::installation::flavor_label(f))).unwrap_or_else(|| t!("Change database").into()))
                                 // Off while the preflight says the change cannot be made.
                                 .disabled(busy || external || chosen.is_none() || now.is_none() || self.preflight != Preflight::Idle)
                                 .loading(self.preflight == Preflight::Checking)
@@ -2847,14 +2865,14 @@ impl RemotePages {
                         r.child(
                             crate::ui::button("r-migrate-confirm")
                                 .danger()
-                                .label("Stop SENTIENT and change now")
+                                .label(t!("Stop SENTIENT and change now"))
                                 .disabled(busy)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.migrate_confirm = false;
-                                    this.run_job("Moving the database", vec!["migrate".into(), f.as_str().into()], cx);
+                                    this.run_job(t!("Moving the database"), vec!["migrate".into(), f.as_str().into()], cx);
                                 })),
                         )
-                        .child(crate::ui::button("r-migrate-no").ghost().label("Cancel").on_click(cx.listener(|this, _, _, cx| {
+                        .child(crate::ui::button("r-migrate-no").ghost().label(t!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
                             this.migrate_confirm = false;
                             cx.notify();
                         })))
@@ -2926,7 +2944,7 @@ impl RemotePages {
                     }
                     p.preflight = Preflight::Idle;
                     if creds.db.is_none() && creds.ch.is_none() {
-                        p.run_job("Taking over the compose file", args, cx);
+                        p.run_job(t!("Taking over the compose file"), args, cx);
                     } else {
                         // Passwords go in files only the account reads, which
                         // the agent removes when it read them.
@@ -2941,7 +2959,7 @@ impl RemotePages {
     }
 
     fn take_over_button(&self, id: &'static str, busy: bool, cx: &mut Context<Self>) -> AnyElement {
-        crate::ui::button(id).outline().label("Take over the compose file").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.open_take_over(cx))).into_any_element()
+        crate::ui::button(id).outline().label(t!("Take over the compose file")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.open_take_over(cx))).into_any_element()
     }
 
     fn repair_page(&self, cx: &mut Context<Self>) -> Div {
@@ -2952,13 +2970,13 @@ impl RemotePages {
         // The same panels as this computer's Repair.
         let take_over = external.then(|| {
             ui::panel(&theme)
-                .child(div().font_weight(FontWeight::MEDIUM).child("Take over the compose file"))
+                .child(div().font_weight(FontWeight::MEDIUM).child(t!("Take over the compose file")))
                 .child(
                     h_flex()
                         .gap_1()
                         .items_center()
-                        .child(div().text_sm().text_color(theme.muted_foreground).child("SENTIENT runs from a compose file the Platform Manager did not write."))
-                        .child(ui::info("r-take-over-help".into(), "The Platform Manager does not change that file. Changing settings or the database type needs the Platform Manager's own compose file: the same containers on the same data.".into())),
+                        .child(div().text_sm().text_color(theme.muted_foreground).child(t!("SENTIENT runs from a compose file the Platform Manager did not write.")))
+                        .child(ui::info("r-take-over-help".into(), t!("The Platform Manager does not change that file. Changing settings or the database type needs the Platform Manager's own compose file: the same containers on the same data.").into())),
                 )
                 .child(h_flex().child(self.take_over_button("r-take-over", busy, cx)))
         });
@@ -2969,24 +2987,24 @@ impl RemotePages {
             let line = crate::manager::gateway::runs_as(&get("kind"), &target.name, get("managed") == "true", get("recorded") == "true");
             let button = crate::ui::button("r-repair-gw-remove")
                 .danger()
-                .label("Remove the Gateway")
+                .label(t!("Remove the Gateway"))
                 .disabled(busy)
                 .on_click(cx.listener(move |this, _, _, cx| this.open_gateway_remove(target.clone(), cx)))
                 .into_any_element();
             crate::manager::gateway::remove_panel(&theme, "r-repair-gw", line, button)
         });
         v_flex().gap(px(ui::GAP)).children(take_over).child(ui::panel(&theme)
-            .child(div().font_weight(FontWeight::MEDIUM).child("Repair"))
+            .child(div().font_weight(FontWeight::MEDIUM).child(t!("Repair")))
             .child(div().text_sm().text_color(theme.muted_foreground).child(
-                "For a SENTIENT that does not start or a service that went missing: the services and their configuration are written again from this installation's record, and SENTIENT is started. Data and settings are kept.",
+                t!("For a SENTIENT that does not start or a service that went missing: the services and their configuration are written again from this installation's record, and SENTIENT is started. Data and settings are kept."),
             ))
-            .child(h_flex().child(crate::ui::button("r-repair").outline().label("Repair").disabled(busy || !installed).on_click(cx.listener(|this, _, _, cx| this.run_job("Repairing", vec!["repair".into()], cx)))))).children(gw)
+            .child(h_flex().child(crate::ui::button("r-repair").outline().label(t!("Repair")).disabled(busy || !installed).on_click(cx.listener(|this, _, _, cx| this.run_job(t!("Repairing"), vec!["repair".into()], cx)))))).children(gw)
             .when(installed, |c| {
                 c.child(
                     ui::panel(&theme)
-                        .child(div().font_weight(FontWeight::MEDIUM).child("Uninstall"))
-                        .child(div().text_sm().text_color(theme.muted_foreground).child("Choose what to remove from this server, the same way as on this computer."))
-                        .child(ui::button_row(vec![crate::ui::button("r-uninstall").danger().label("Uninstall").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.open_uninstall(cx))).into_any_element()])),
+                        .child(div().font_weight(FontWeight::MEDIUM).child(t!("Uninstall")))
+                        .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Choose what to remove from this server, the same way as on this computer.")))
+                        .child(ui::button_row(vec![crate::ui::button("r-uninstall").danger().label(t!("Uninstall")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.open_uninstall(cx))).into_any_element()])),
                 )
             })
     }
@@ -3035,8 +3053,8 @@ impl RemotePages {
             let found = self.updates.read(cx).found.as_ref().map(|f| f.gateway.clone());
             let offer = found.clone().and_then(|r| r.ok()).flatten();
             let looking = match &found {
-                Some(Err(e)) => Some(format!("Gateway updates: {e}")),
-                Some(Ok(None)) => Some("No gateway release on this channel.".to_string()),
+                Some(Err(e)) => Some(t!("Gateway updates: {error}", error = e)),
+                Some(Ok(None)) => Some(t!("No gateway release on this channel.").to_string()),
                 _ => None,
             };
             let why = offer.as_ref().and_then(|o| sentient_installer_core::gateway::offer_blocker(&status, o, crate::remote::is_windows(&self.inst)));
@@ -3053,11 +3071,11 @@ impl RemotePages {
                 busy,
                 std::rc::Rc::new(move |_, cx: &mut App| {
                     let v = v.clone();
-                    this.update(cx, |p, cx| p.run_job("Updating the gateway", vec!["gateway-update".into(), v], cx)).ok();
+                    this.update(cx, |p, cx| p.run_job(t!("Updating the gateway"), vec!["gateway-update".into(), v], cx)).ok();
                 }),
             );
         }
-        let legacy = Some(get("legacy")).filter(|n| !n.is_empty()).map(|n| div().text_sm().text_color(theme.muted_foreground).child(crate::manager::gateway::legacy_line(&n, "this server")));
+        let legacy = Some(get("legacy")).filter(|n| !n.is_empty()).map(|n| div().text_sm().text_color(theme.muted_foreground).child(crate::manager::gateway::legacy_line(&n, t!("this server"))));
         let mut p = ui::panel(&theme).child(
             h_flex()
                 .gap_3()
@@ -3065,8 +3083,8 @@ impl RemotePages {
                 .flex_wrap()
                 .items_center()
                 .child(ui::product_logo(ui::Product::Gateway, 24.))
-                .child(div().font_weight(FontWeight::MEDIUM).child("Sentient Gateway"))
-                .child(if !installed { ui::pill(&theme, Tone::Neutral, "Not installed") } else if running { ui::pill(&theme, Tone::Good, "Gateway is running") } else { ui::pill(&theme, Tone::Bad, "Gateway is stopped") })
+                .child(div().font_weight(FontWeight::MEDIUM).child(t!("Sentient Gateway")))
+                .child(if !installed { ui::pill(&theme, Tone::Neutral, t!("Not installed")) } else if running { ui::pill(&theme, Tone::Good, t!("Gateway is running")) } else { ui::pill(&theme, Tone::Bad, t!("Gateway is stopped")) })
                 .children({
                     let s = match &self.gw_settings {
                         Read::Got(s) => Some(Ok(s.clone())),
@@ -3082,7 +3100,7 @@ impl RemotePages {
         let recorded = get("recorded") == "true";
         let managed = get("managed") == "true";
         let target = crate::manager::gateway::RemoveTarget::of_remote(&get, self.inst.name.clone());
-        let runs_as = if kind.is_empty() { "Not known".to_string() } else { crate::manager::gateway::runs_as(&kind, &target.name, managed, recorded) };
+        let runs_as = if kind.is_empty() { t!("Not known").to_string() } else { crate::manager::gateway::runs_as(&kind, &target.name, managed, recorded) };
         let outside = !managed && !recorded && kind != "windows-service" && !kind.is_empty();
         // A container started outside the Platform Manager (recorded or not),
         // on a Linux server: taken over, it becomes the agent's own.
@@ -3095,19 +3113,19 @@ impl RemotePages {
         let page = get("page");
         p = p
             .children(legacy)
-            .when(!version.is_empty(), |p| p.child(ui::fact(&theme, "Version", version.clone())))
-            .when(!kind.is_empty(), |p| p.child(ui::fact(&theme, "Runs as", runs_as.clone())))
-            .when(!host.is_empty(), |p| p.child(ui::fact(&theme, "Connects to", format!("{host}:{}", get("port")))))
+            .when(!version.is_empty(), |p| p.child(ui::fact(&theme, t!("Version"), version.clone())))
+            .when(!kind.is_empty(), |p| p.child(ui::fact(&theme, t!("Runs as"), runs_as.clone())))
+            .when(!host.is_empty(), |p| p.child(ui::fact(&theme, t!("Connects to"), format!("{host}:{}", get("port")))))
             .when(!compose.is_empty(), |p| {
                 let proj = get("project");
-                p.child(ui::fact(&theme, "Compose", if proj.is_empty() { compose.clone() } else { format!("{proj}, in {compose}") }))
+                p.child(ui::fact(&theme, t!("Compose"), if proj.is_empty() { compose.clone() } else { t!("{project}, in {file}", project = proj, file = compose) }))
             })
-            .when(!volumes.is_empty(), |p| p.child(ui::fact(&theme, "Volumes", volumes.replace(',', ", "))))
+            .when(!volumes.is_empty(), |p| p.child(ui::fact(&theme, t!("Volumes"), volumes.replace(',', ", "))))
             .when(!page.is_empty(), |p| {
                 p.child(if page == "off" {
-                    ui::fact_help(&theme, "Web page", "Off", crate::manager::gateway::page_off_help(&kind))
+                    ui::fact_help(&theme, t!("Web page"), t!("Off"), crate::manager::gateway::page_off_help(&kind))
                 } else {
-                    ui::fact(&theme, "Web page", page.clone())
+                    ui::fact(&theme, t!("Web page"), page.clone())
                 })
             });
         // A plain process has no service to start it again: no controls.
@@ -3126,11 +3144,11 @@ impl RemotePages {
         let act = |action: &'static str| -> std::rc::Rc<dyn Fn(&mut Window, &mut App)> {
             let this = this.clone();
             std::rc::Rc::new(move |_, cx| {
-                this.update(cx, |p, cx| p.run_job("Gateway", vec!["gateway-control".into(), action.into()], cx)).ok();
+                this.update(cx, |p, cx| p.run_job(t!("Gateway"), vec!["gateway-control".into(), action.into()], cx)).ok();
             })
         };
         let services = if controllable {
-            crate::manager::status::service_buttons(&theme, "r-gw-", busy, Some(crate::manager::status::Running { serving: running, any_up: running }), "Stop", act("start"), act("restart"), act("stop"))
+            crate::manager::status::service_buttons(&theme, "r-gw-", busy, Some(crate::manager::status::Running { serving: running, any_up: running }), t!("Stop"), act("start"), act("restart"), act("stop"))
         } else {
             Vec::new()
         };
@@ -3152,14 +3170,14 @@ impl RemotePages {
                 // A wrapped line ends at the right too.
                 .justify_end()
                 .items_center()
-                .child(crate::ui::probed(crate::ui::button("r-gw-remove").danger().label("Remove the Gateway").disabled(busy).on_click(cx.listener(move |this, _, _, cx| this.open_gateway_remove(target.clone(), cx)))))
+                .child(crate::ui::probed(crate::ui::button("r-gw-remove").danger().label(t!("Remove the Gateway")).disabled(busy).on_click(cx.listener(move |this, _, _, cx| this.open_gateway_remove(target.clone(), cx)))))
                 .when(take_over, |r| {
                     let (name, dir) = (get("container"), Some(compose.clone()).filter(|c| !c.is_empty()));
                     r.child(crate::ui::probed(
                         h_flex()
                             .gap_1()
                             .items_center()
-                            .child(crate::ui::button("r-gw-takeover").outline().label("Take it over").disabled(busy).on_click(cx.listener(move |_, _, _, cx| {
+                            .child(crate::ui::button("r-gw-takeover").outline().label(t!("Take it over")).disabled(busy).on_click(cx.listener(move |_, _, _, cx| {
                                 let me = cx.entity().downgrade();
                                 crate::manager::gateway::open_take_over_dialog(
                                     name.clone(),
@@ -3171,20 +3189,20 @@ impl RemotePages {
                                             if !comment {
                                                 args.push("--warn-only".into());
                                             }
-                                            me.update(cx, |p, cx| p.run_job("Taking over the gateway", args, cx)).ok();
+                                            me.update(cx, |p, cx| p.run_job(t!("Taking over the gateway"), args, cx)).ok();
                                         }
                                     }),
                                     cx,
                                 );
                             })))
-                            .child(ui::info("r-gw-takeover-help".into(), crate::manager::gateway::TAKE_OVER_HELP.into())),
+                            .child(ui::info("r-gw-takeover-help".into(), crate::manager::gateway::take_over_help().into())),
                     ))
                 })
                 .when(outside && !take_over, |r| {
                     r.child(crate::ui::probed(
-                        h_flex().gap_1().items_center().child(crate::ui::button("r-gw-adopt").outline().label("Manage it here").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.run_job("Recording the gateway", vec!["gateway-adopt".into()], cx)))).child(ui::info(
+                        h_flex().gap_1().items_center().child(crate::ui::button("r-gw-adopt").outline().label(t!("Manage it here")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.run_job(t!("Recording the gateway"), vec!["gateway-adopt".into()], cx)))).child(ui::info(
                             "r-gw-adopt-help".into(),
-                            "Records this gateway as the one the Platform Manager manages on this server. Nothing about it changes: the container, its compose file and its volumes stay as they are.".into(),
+                            t!("Records this gateway as the one the Platform Manager manages on this server. Nothing about it changes: the container, its compose file and its volumes stay as they are.").into(),
                         )),
                     ))
                 })
@@ -3197,9 +3215,9 @@ impl RemotePages {
                     let v = o.version.clone();
                     let button = crate::ui::button("r-gw-update")
                         .primary()
-                        .label(format!("Update to {}", o.version))
+                        .label(t!("Update to {version}", version = o.version))
                         .disabled(busy || blocker.is_some())
-                        .on_click(cx.listener(move |this, _, _, cx| this.run_job("Updating the gateway", vec!["gateway-update".into(), v.clone()], cx)));
+                        .on_click(cx.listener(move |this, _, _, cx| this.run_job(t!("Updating the gateway"), vec!["gateway-update".into(), v.clone()], cx)));
                     r.child(crate::ui::probed(match blocker.clone() {
                         // A disabled button carries its reason as a tooltip.
                         Some(why) => div().id("r-gw-update-why").child(button).tooltip(crate::ui::tooltip(why)).into_any_element(),
@@ -3231,14 +3249,15 @@ impl RemotePages {
             return;
         }
         if self.job.read(cx).is_running() {
-            let other = self.job_label.clone().map(|l| l.to_string()).unwrap_or_else(|| "another job".into());
-            ui::show_error("The gateway's settings cannot be changed yet", format!("{other} is still running on {}. Try again once it has finished.", inst.name), cx);
+            let other = self.job_label.clone().map(|l| l.to_string()).unwrap_or_else(|| t!("another job").into());
+            ui::show_error(t!("The gateway's settings cannot be changed yet"), t!("{other} is still running on {server}. Try again once it has finished.", other = other, server = inst.name), cx);
             return;
         }
         self.shown_job = Some(Kind::Gateway);
         match work {
             Work::Apply(plan, page_pw) => {
-                self.job_label = Some(format!("Applying the gateway's settings on {}", inst.name).into());
+                self.job_args = Vec::new();
+                self.job_label = Some(t!("Applying the gateway's settings on {server}", server = inst.name).into());
                 let kind = match &self.gw_settings {
                     Read::Got(s) => s.machine.kind.clone(),
                     _ => String::new(),
@@ -3247,10 +3266,10 @@ impl RemotePages {
                 self.job.update(cx, |job, cx| {
                     let mut steps = vec![crate::jobplan::connect(), PlanStep::new("Applying the settings").detail(names).weight(3.), PlanStep::new("Reading the settings back")];
                     if page_pw.is_some() {
-                        steps.push(PlanStep::new("Setting the page's password").detail("Then signing in to the page with it"));
+                        steps.push(PlanStep::new("Setting the page's password").detail(t!("Then signing in to the page with it")));
                     }
                     job.set_plan(steps);
-                    job.set_label(format!("Applying the gateway's settings on {}", inst.name));
+                    job.set_label(t!("Applying the gateway's settings on {server}", server = inst.name));
                     job.set_on_page(true);
                     job.set_instance(inst.id.clone(), inst.name.clone(), inst.color.clone());
                     job.start_labelled(
@@ -3285,10 +3304,11 @@ impl RemotePages {
                 });
             }
             Work::Password(pw) => {
-                self.job_label = Some(format!("Changing the gateway page's password on {}", inst.name).into());
+                self.job_args = Vec::new();
+                self.job_label = Some(t!("Changing the gateway page's password on {server}", server = inst.name).into());
                 self.job.update(cx, |job, cx| {
                     job.set_plan(vec![crate::jobplan::connect(), PlanStep::new("Setting the password")]);
-                    job.set_label(format!("Changing the gateway page's password on {}", inst.name));
+                    job.set_label(t!("Changing the gateway page's password on {server}", server = inst.name));
                     job.set_on_page(true);
                     job.set_instance(inst.id.clone(), inst.name.clone(), inst.color.clone());
                     job.start_labelled(
@@ -3332,14 +3352,14 @@ impl RemotePages {
         let blocker = gateway_install_blocker(windows, &runs, offer.as_ref());
         let runs_row = match runs {
             Ok(r) => r,
-            Err(why) => ("Docker container (Docker is not on this server)".to_string(), why),
+            Err(why) => (t!("Docker container (Docker is not on this server)").to_string(), why),
         };
         let action = match offer {
             Some(o) => {
                 let v = o.version.clone();
                 let button = crate::ui::button("r-gw-install")
                     .primary()
-                    .label("Install the gateway")
+                    .label(t!("Install the gateway"))
                     .disabled(busy || blocker.is_some())
                     .on_click(cx.listener(move |this, _, _, cx| this.start_gateway_install(v.clone(), cx)));
                 // What is installed on the left, Install at the card's end.
@@ -3347,11 +3367,11 @@ impl RemotePages {
                     .w_full()
                     .gap_3()
                     .items_center()
-                    .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(format!(
-                        "Sentient Gateway {}, {}",
-                        o.version,
-                        if windows { "the installer from the SENTIENT releases site, checked before use" } else { "the quakestring/sentient-gateway-rs image, run by Docker" }
-                    )))
+                    .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(if windows {
+                        t!("Sentient Gateway {version}, the installer from the SENTIENT releases site, checked before use", version = o.version)
+                    } else {
+                        t!("Sentient Gateway {version}, the quakestring/sentient-gateway-rs image, run by Docker", version = o.version)
+                    }))
                     .child(match blocker.clone() {
                         // A disabled button carries its reason as a tooltip.
                         Some(why) => div().id("r-gw-install-why").flex_shrink_0().child(button).tooltip(crate::ui::tooltip(why)).into_any_element(),
@@ -3363,9 +3383,9 @@ impl RemotePages {
                 .text_sm()
                 .text_color(theme.muted_foreground)
                 .child(match &found {
-                    Some(Err(e)) => format!("The gateway releases could not be read: {e}"),
-                    Some(Ok(_)) => "No gateway release on this channel.".to_string(),
-                    None => "Looking for the newest gateway…".to_string(),
+                    Some(Err(e)) => t!("The gateway releases could not be read: {error}", error = e),
+                    Some(Ok(_)) => t!("No gateway release on this channel.").to_string(),
+                    None => t!("Looking for the newest gateway…").to_string(),
                 })
                 .into_any_element(),
         };
@@ -3375,14 +3395,14 @@ impl RemotePages {
                     .gap_3()
                     .items_center()
                     .child(ui::product_logo(ui::Product::Gateway, 24.))
-                    .child(div().font_weight(FontWeight::MEDIUM).child("Sentient Gateway"))
-                    .child(ui::pill(&theme, Tone::Neutral, "Not installed"))
-                    .child(ui::info("gw-not-installed".into(), format!("Looked for: {}", sentient_installer_core::gateway::CHECKS).into())),
+                    .child(div().font_weight(FontWeight::MEDIUM).child(t!("Sentient Gateway")))
+                    .child(ui::pill(&theme, Tone::Neutral, t!("Not installed")))
+                    .child(ui::info("gw-not-installed".into(), t!("Looked for: {checks}", checks = sentient_installer_core::gateway::CHECKS).into())),
             )
             .child(div().text_sm().text_color(theme.muted_foreground).child(
-                "The gateway reads devices next to this server. In SENTIENT, add a gateway device and copy its access token (Manage credentials).",
+                t!("The gateway reads devices next to this server. In SENTIENT, add a gateway device and copy its access token (Manage credentials)."),
             ))
-            .child(self.gw_form.fields(&theme, windows, Some(crate::manager::gateway::REMOTE_TOKEN_HELP), Some(runs_row)))
+            .child(self.gw_form.fields(&theme, windows, Some(crate::manager::gateway::remote_token_help()), Some(runs_row)))
             .children(self.gw_problem.clone().map(|p| ui::outcome(&theme, Tone::Bad, p)))
             .children(ui::card_actions(&theme, action))
     }
@@ -3394,8 +3414,8 @@ impl RemotePages {
     fn start_gateway_install(&mut self, version: String, cx: &mut Context<Self>) {
         use sentient_installer_core::progress::{PlanStep, Progress};
         if self.job.read(cx).is_running() {
-            let other = self.job_label.clone().map(|l| l.to_string()).unwrap_or_else(|| "another job".into());
-            ui::show_error("The gateway cannot be installed yet", format!("{other} is still running on {}. Try again once it has finished.", self.inst.name), cx);
+            let other = self.job_label.clone().map(|l| l.to_string()).unwrap_or_else(|| t!("another job").into());
+            ui::show_error(t!("The gateway cannot be installed yet"), t!("{other} is still running on {server}. Try again once it has finished.", other = other, server = self.inst.name), cx);
             return;
         }
         let windows = remote::is_windows(&self.inst);
@@ -3414,7 +3434,8 @@ impl RemotePages {
         let args = remote::gateway_install_args(&settings.host, settings.port, &version);
         self.last_args = args;
         self.shown_job = Some(Kind::Gateway);
-        let label = format!("Installing the gateway on {}", inst.name);
+        let label = t!("Installing the gateway on {server}", server = inst.name);
+        self.job_args = Vec::new();
         self.job_label = Some(label.clone().into());
         let me = cx.entity().downgrade();
         self.job.update(cx, |job, cx| {
@@ -3468,7 +3489,7 @@ impl RemotePages {
                 if image {
                     args.push("--remove-image".into());
                 }
-                this.update(cx, |p, cx| p.run_job("Removing the gateway", args, cx)).ok();
+                this.update(cx, |p, cx| p.run_job(t!("Removing the gateway"), args, cx)).ok();
             }),
             cx,
         );
@@ -3485,32 +3506,32 @@ impl RemotePages {
         let installed = remote::reuse::is_offer(&e);
         let usable = installed && remote::reuse::found(&self.inst.id).is_some_and(|f| remote::reuse::fit(&f.info, &remote::reuse::AgentInfo::this()) == remote::reuse::Fit::Compatible);
         let title = if installed {
-            "Platform Manager installed on this server"
+            t!("Platform Manager installed on this server")
         } else if not_set_up {
-            "Server agent not set up"
+            t!("Server agent not set up")
         } else {
-            "The server does not answer"
+            t!("The server does not answer")
         };
         let set_up = |primary: bool| {
-            let b = crate::ui::button("r-setup").label(if installed { "Set up the agent" } else { "Set up" }).loading(busy).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.set_up(cx)));
+            let b = crate::ui::button("r-setup").label(if installed { t!("Set up the agent") } else { t!("Set up") }).loading(busy).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.set_up(cx)));
             if primary { b.primary() } else { b.outline() }
         };
         ui::panel(&theme)
             .child(div().font_weight(FontWeight::MEDIUM).child(title))
             .child(div().text_sm().text_color(theme.muted_foreground).child(if not_set_up {
-                "The Platform Manager works on a server through its server agent. Set up copies the matching agent over SSH and checks it; nothing else on the server changes.".to_string()
+                t!("The Platform Manager works on a server through its server agent. Set up copies the matching agent over SSH and checks it; nothing else on the server changes.").to_string()
             } else {
                 e.clone()
             }))
             .child(if usable {
                 ui::button_group(vec![
-                    crate::ui::button("r-use-installed").primary().label("Use it").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.use_installed(cx))).into_any_element(),
+                    crate::ui::button("r-use-installed").primary().label(t!("Use it")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.use_installed(cx))).into_any_element(),
                     set_up(false).into_any_element(),
                 ])
             } else if not_set_up || installed {
                 h_flex().child(set_up(true))
             } else {
-                h_flex().child(crate::ui::button("r-retry").primary().label("Try again").on_click(cx.listener(|this, _, _, cx| {
+                h_flex().child(crate::ui::button("r-retry").primary().label(t!("Try again")).on_click(cx.listener(|this, _, _, cx| {
                     this.ready = Read::Loading;
                     this.reload(cx);
                 })))
@@ -3534,15 +3555,16 @@ impl RemotePages {
             return;
         }
         let inst = self.inst.clone();
-        self.job_label = Some(format!("Setting up {}", inst.name).into());
-        let strip_label = format!("Setting up the server agent on {}", inst.name);
+        self.job_args = Vec::new();
+        self.job_label = Some(t!("Setting up {server}", server = inst.name).into());
+        let strip_label = t!("Setting up the server agent on {server}", server = inst.name);
         self.job.update(cx, |job, cx| {
             job.set_label(strip_label);
             // jobview: short (one step, followed in the progress strip).
             job.start_labelled(
                 move |sink| {
                     remote::deploy(&inst, &sink)?;
-                    sink(sentient_installer_core::progress::Progress::Done { message: format!("The Platform Manager is set up on {}.", inst.name) });
+                    sink(sentient_installer_core::progress::Progress::Done { message: t!("The Platform Manager is set up on {server}.", server = inst.name) });
                     Ok(())
                 },
                 cx,
@@ -3557,20 +3579,20 @@ impl Render for RemotePages {
         self.gw_form.apply_clear(window, cx);
         let theme = cx.theme().clone();
         let (title, summary) = match self.kind {
-            Kind::Status => ("Status", "SENTIENT on this server: its state, services and database."),
-            Kind::Logs => ("Logs", "SENTIENT's log and its database's on this server, newest at the bottom."),
-            Kind::Update => ("Update", "A newer SENTIENT for this server, from the update channel."),
-            Kind::Backup => ("Backup and restore", "The backups on this server."),
-            Kind::Settings => ("Platform settings", "SENTIENT's settings on this server."),
-            Kind::Migration => ("Migration", ""),
-            Kind::Repair => ("Repair and uninstall", "Write the services and their configuration again on this server."),
-            Kind::Gateway => ("Gateway", "The Sentient Gateway on this server."),
+            Kind::Status => (t!("Status"), t!("SENTIENT on this server: its state, services and database.")),
+            Kind::Logs => (t!("Logs"), t!("SENTIENT's log and its database's on this server, newest at the bottom.")),
+            Kind::Update => (t!("Update"), t!("A newer SENTIENT for this server, from the update channel.")),
+            Kind::Backup => (t!("Backup and restore"), t!("The backups on this server.")),
+            Kind::Settings => (t!("Platform settings"), t!("SENTIENT's settings on this server.")),
+            Kind::Migration => (t!("Migration"), ""),
+            Kind::Repair => (t!("Repair and uninstall"), t!("Write the services and their configuration again on this server.")),
+            Kind::Gateway => (t!("Gateway"), t!("The Sentient Gateway on this server.")),
         };
         let gateway_only = matches!(&self.status, Read::Got(s) if s.gateway_only());
         let summary = match self.kind {
-            Kind::Status if gateway_only => "This server and what runs on it.",
-            Kind::Status if matches!(&self.status, Read::Got(s) if !s.installed) => "This server: what runs on it, and what can be installed.",
-            Kind::Logs if gateway_only => "The gateway's log and the agent's on this server, newest at the bottom.",
+            Kind::Status if gateway_only => t!("This server and what runs on it."),
+            Kind::Status if matches!(&self.status, Read::Got(s) if !s.installed) => t!("This server: what runs on it, and what can be installed."),
+            Kind::Logs if gateway_only => t!("The gateway's log and the agent's on this server, newest at the bottom."),
             _ => summary,
         };
         // Set up earlier but nothing added: add a lone SENTIENT found there,
@@ -3601,7 +3623,7 @@ impl Render for RemotePages {
         }
         if !self.auto_add_tried && matches!(&self.ready, Read::Got(())) && matches!(&self.status, Read::Got(s) if !s.installed && s.running_job.is_none()) && !self.job.read(cx).is_running() {
             self.auto_add_tried = true;
-            self.run_job("Looking for SENTIENT on the server", vec!["add-if-one".into()], cx);
+            self.run_job(t!("Looking for SENTIENT on the server"), vec!["add-if-one".into()], cx);
         }
         let gate: Option<Div> = match &self.ready {
             Read::Loading => Some(self.skeleton(&theme)),
@@ -3681,8 +3703,8 @@ impl Render for RemotePages {
             ui::notice_with(
                 &theme,
                 Tone::Warn,
-                "The agent on this server is out of date.\nUpdate it to use this page. Nothing else on the server changes.",
-                Some(crate::ui::button("agent-update").primary().label("Update agent").disabled(busy).on_click(cx.listener(|p, _, _, cx| p.update_agent(cx))).into_any_element()),
+                t!("The agent on this server is out of date.\nUpdate it to use this page. Nothing else on the server changes."),
+                Some(crate::ui::button("agent-update").primary().label(t!("Update agent")).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.update_agent(cx))).into_any_element()),
             )
         } else {
             body
@@ -3838,7 +3860,7 @@ mod reopen_tests {
 
 #[cfg(test)]
 mod windows_gateway_tests {
-    use super::{gateway_install_blocker, gateway_install_steps, gateway_offer_blocked, sentient_install_blocked, BUSY, WINDOWS_REMOTE_INSTALL};
+    use super::{gateway_install_blocker, gateway_install_steps, gateway_offer_blocked, sentient_install_blocked, busy_text, windows_remote_install};
     use sentient_installer_core::gateway::Offer;
     use sentient_installer_core::releases::Asset;
 
@@ -3850,14 +3872,14 @@ mod windows_gateway_tests {
     /// SENTIENT stays refused on a Windows server; the gateway does not.
     #[test]
     fn windows_refuses_sentient_but_not_the_gateway() {
-        assert_eq!(sentient_install_blocked(true, false), Some(WINDOWS_REMOTE_INSTALL));
-        assert_eq!(sentient_install_blocked(true, true), Some(WINDOWS_REMOTE_INSTALL));
-        assert!(WINDOWS_REMOTE_INSTALL.contains("SENTIENT"));
+        assert_eq!(sentient_install_blocked(true, false), Some(windows_remote_install()));
+        assert_eq!(sentient_install_blocked(true, true), Some(windows_remote_install()));
+        assert!(windows_remote_install().contains("SENTIENT"));
         assert_eq!(sentient_install_blocked(false, false), None);
-        assert_eq!(sentient_install_blocked(false, true), Some(BUSY));
+        assert_eq!(sentient_install_blocked(false, true), Some(busy_text()));
         assert_eq!(gateway_offer_blocked(true, false), None);
         assert_eq!(gateway_offer_blocked(false, false), None);
-        assert_eq!(gateway_offer_blocked(true, true), Some(BUSY));
+        assert_eq!(gateway_offer_blocked(true, true), Some(busy_text()));
     }
 
     /// The Gateway page's Install on Windows: open with the installer,

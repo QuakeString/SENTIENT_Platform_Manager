@@ -62,13 +62,13 @@ impl Found {
         let usable = record.clone().or_else(|| candidate.as_ref().map(|c| c.record.clone()));
         let has_database = items.iter().any(|i| i.starts_with("PostgreSQL data")) || record.is_some();
         let no_backup = match &usable {
-            None => Some("Not possible: no SENTIENT database could be found to copy.".to_string()),
+            None => Some(t!("Not possible: no SENTIENT database could be found to copy.").to_string()),
             Some(r) => {
                 let port = if r.stack.pg_port == 0 { 5432 } else { r.stack.pg_port };
                 if !checks::port_busy(port) {
-                    Some("Not possible: PostgreSQL does not run, so the database cannot be read.".to_string())
+                    Some(t!("Not possible: PostgreSQL does not run, so the database cannot be read.").to_string())
                 } else if crate::migration::Setup::current(r).is_err() {
-                    Some("Not possible: the database password is not known on this computer.".to_string())
+                    Some(t!("Not possible: the database password is not known on this computer.").to_string())
                 } else {
                     None
                 }
@@ -122,29 +122,43 @@ fn default_ports() -> Vec<(u16, String)> {
 fn ports_line() -> String {
     let ports: Vec<String> = default_ports().iter().map(|(p, _)| p.to_string()).collect();
     let (last, rest) = ports.split_last().map(|(l, r)| (l.clone(), r.join(", "))).unwrap_or_default();
-    format!("Checking that ports {rest} and {last} are free")
+    t!("Checking that ports {ports} and {last} are free", ports = rest, last = last)
 }
 
-const BACKUP: &str = "Saving a backup";
-const REMOVE: &str = "Removing the earlier install";
-const CONTINUE: &str = "Continuing with the install";
-const REPAIR: &str = "Repairing";
-const ADOPT: &str = "Finding the installation's settings";
-const KEEP: &str = "Removing the earlier program, keeping its database";
+// The steps, as planned and as run (the same text in both: the checklist
+// matches them by name).
+fn step_backup() -> &'static str {
+    t!("Saving a backup")
+}
+fn step_remove() -> &'static str {
+    t!("Removing the earlier install")
+}
+fn step_continue() -> &'static str {
+    t!("Continuing with the install")
+}
+fn step_repair() -> &'static str {
+    t!("Repairing")
+}
+fn step_adopt() -> &'static str {
+    t!("Finding the installation's settings")
+}
+fn step_keep() -> &'static str {
+    t!("Removing the earlier program, keeping its database")
+}
 
 /// Remove everything found (a backup first when asked), then make sure the
 /// default ports are free.
 fn remove_fresh(found: Found, backup: bool, sink: ProgressFn) -> Result<(), String> {
     if backup {
-        sink(Progress::Step { name: BACKUP.into() });
-        let r = found.record.clone().or_else(|| found.candidate.as_ref().map(|c| c.record.clone())).ok_or("no database to copy")?;
+        sink(Progress::Step { name: step_backup().into() });
+        let r = found.record.clone().or_else(|| found.candidate.as_ref().map(|c| c.record.clone())).ok_or(t!("no database to copy"))?;
         let dir = backup_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(&dir).map_err(|e| t!("create {path}: {error}", path = dir.display(), error = e))?;
         let file = dir.join(format!("sentient-before-reinstall-{}.sentient-backup", chrono::Local::now().format("%Y-%m-%d_%H%M")));
         crate::backup_jobs::backup(&r, &file, nested(&sink))?;
         sink(Progress::Log { line: format!("Backup saved: {}", file.display()) });
     }
-    sink(Progress::Step { name: REMOVE.into() });
+    sink(Progress::Step { name: step_remove().into() });
     match &found.record {
         Some(r) => crate::maintenance_ops::run_uninstall(r.clone(), false, nested(&sink))?,
         None => crate::leftovers::remove(found.pg_dir.clone(), nested(&sink))?,
@@ -162,7 +176,7 @@ fn remove_fresh(found: Found, backup: bool, sink: ProgressFn) -> Result<(), Stri
     if !busy.is_empty() {
         sink(Progress::Log { line: format!("Still in use: {}. The install asks for other ports for these.", busy.join(", ")) });
     }
-    sink(Progress::Step { name: CONTINUE.into() });
+    sink(Progress::Step { name: step_continue().into() });
     Ok(())
 }
 
@@ -170,21 +184,21 @@ fn repair(found: Found, sink: ProgressFn) -> Result<(), String> {
     let record = match found.record {
         Some(r) => r,
         None => {
-            sink(Progress::Step { name: ADOPT.into() });
-            let c = found.candidate.ok_or("No SENTIENT service is left to repair.")?;
+            sink(Progress::Step { name: step_adopt().into() });
+            let c = found.candidate.ok_or(t!("No SENTIENT service is left to repair."))?;
             crate::adopt::adopt(&c, None, nested(&sink))?
         }
     };
-    sink(Progress::Step { name: REPAIR.into() });
+    sink(Progress::Step { name: step_repair().into() });
     crate::maintenance_ops::run_repair(record, nested(&sink))
 }
 
 fn keep_database(found: Found, sink: ProgressFn) -> Result<(), String> {
     if let Some(r) = found.record {
-        sink(Progress::Step { name: KEEP.into() });
+        sink(Progress::Step { name: step_keep().into() });
         crate::maintenance_ops::run_uninstall(r, true, nested(&sink))?;
     }
-    sink(Progress::Step { name: CONTINUE.into() });
+    sink(Progress::Step { name: step_continue().into() });
     Ok(())
 }
 
@@ -256,15 +270,15 @@ impl EarlierPage {
             Run::Remove => {
                 let mut p = Vec::new();
                 if backup {
-                    p.push(BACKUP.to_string());
+                    p.push(step_backup().to_string());
                 }
-                p.extend([REMOVE.to_string(), ports_line(), CONTINUE.to_string()]);
+                p.extend([step_remove().to_string(), ports_line(), step_continue().to_string()]);
                 p
             }
-            Run::Repair if found.record.is_none() => vec![ADOPT.into(), REPAIR.into()],
-            Run::Repair => vec![REPAIR.into()],
-            Run::Keep if found.record.is_some() => vec![KEEP.into(), CONTINUE.into()],
-            Run::Keep => vec![CONTINUE.into()],
+            Run::Repair if found.record.is_none() => vec![step_adopt().into(), step_repair().into()],
+            Run::Repair => vec![step_repair().into()],
+            Run::Keep if found.record.is_some() => vec![step_keep().into(), step_continue().into()],
+            Run::Keep => vec![step_continue().into()],
         };
         self.planned = planned.clone();
         // Its steps from the first frame (the shared job view).
@@ -272,9 +286,9 @@ impl EarlierPage {
         self.screen = Screen::Running(run);
         self.show_log = false;
         self.job.update(cx, |job, cx| match run {
-            Run::Remove => job.start("Removing the earlier SENTIENT", move |sink| remove_fresh(found, backup, sink), cx),
-            Run::Repair => job.start("Repairing the earlier SENTIENT", move |sink| repair(found, sink), cx),
-            Run::Keep => job.start("Keeping the earlier database", move |sink| keep_database(found, sink), cx),
+            Run::Remove => job.start(t!("Removing the earlier SENTIENT"), move |sink| remove_fresh(found, backup, sink), cx),
+            Run::Repair => job.start(t!("Repairing the earlier SENTIENT"), move |sink| repair(found, sink), cx),
+            Run::Keep => job.start(t!("Keeping the earlier database"), move |sink| keep_database(found, sink), cx),
         });
         cx.notify();
     }
@@ -311,15 +325,15 @@ impl EarlierPage {
         let repair_ok = self.found.can_repair();
         let keep_ok = self.found.has_database;
         vec![
-            div().text_size(px(19.)).font_weight(FontWeight::MEDIUM).child("An earlier SENTIENT install is on this computer").into_any_element(),
-            div().text_color(theme.muted_foreground).child("It is not working. This is what was found:").into_any_element(),
+            div().text_size(px(19.)).font_weight(FontWeight::MEDIUM).child(t!("An earlier SENTIENT install is on this computer")).into_any_element(),
+            div().text_color(theme.muted_foreground).child(t!("It is not working. This is what was found:")).into_any_element(),
             self.found_list(theme).into_any_element(),
             Self::choice(
                 theme,
                 "earlier-remove",
                 Icon::new(Lucide::Trash),
-                "Remove it and install fresh",
-                "Deletes the old services, PostgreSQL, ClickHouse and every database in them. Frees their ports. Then installs SENTIENT new.".into(),
+                t!("Remove it and install fresh"),
+                t!("Deletes the old services, PostgreSQL, ClickHouse and every database in them. Frees their ports. Then installs SENTIENT new.").into(),
                 true,
             )
             .on_click(cx.listener(|this, _, _, cx| {
@@ -332,11 +346,11 @@ impl EarlierPage {
                 theme,
                 "earlier-repair",
                 Icon::new(Lucide::Wrench),
-                "Repair it",
+                t!("Repair it"),
                 if repair_ok {
-                    "Keeps the databases. Puts the program files and services back and starts SENTIENT.".into()
+                    t!("Keeps the databases. Puts the program files and services back and starts SENTIENT.").into()
                 } else {
-                    "Not possible: no SENTIENT service is left to repair.".into()
+                    t!("Not possible: no SENTIENT service is left to repair.").into()
                 },
                 repair_ok,
             )
@@ -346,11 +360,11 @@ impl EarlierPage {
                 theme,
                 "earlier-keep",
                 Icon::new(Lucide::Database),
-                "Install fresh, keep the old database",
+                t!("Install fresh, keep the old database"),
                 if keep_ok {
-                    "Installs SENTIENT new and connects it to the existing database.".into()
+                    t!("Installs SENTIENT new and connects it to the existing database.").into()
                 } else {
-                    "Not possible: there is no database to keep.".into()
+                    t!("Not possible: there is no database to keep.").into()
                 },
                 keep_ok,
             )
@@ -362,14 +376,14 @@ impl EarlierPage {
     fn confirm(&self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let can_backup = self.found.no_backup.is_none();
         vec![
-            div().text_size(px(19.)).font_weight(FontWeight::MEDIUM).child("Remove the earlier install?").into_any_element(),
-            div().text_color(theme.muted_foreground).child("This will be deleted from this computer and cannot be undone:").into_any_element(),
+            div().text_size(px(19.)).font_weight(FontWeight::MEDIUM).child(t!("Remove the earlier install?")).into_any_element(),
+            div().text_color(theme.muted_foreground).child(t!("This will be deleted from this computer and cannot be undone:")).into_any_element(),
             self.found_list(theme).into_any_element(),
             v_flex()
                 .gap_1()
                 .child(
                     Checkbox::new("backup-first")
-                        .label("Save a backup first")
+                        .label(t!("Save a backup first"))
                         .checked(self.backup_first && can_backup)
                         .disabled(!can_backup)
                         .on_change(cx.listener(|this, v: &bool, _, cx| {
@@ -378,12 +392,12 @@ impl EarlierPage {
                         })),
                 )
                 .child(div().pl_6().text_sm().text_color(theme.muted_foreground).child(match &self.found.no_backup {
-                    None => format!("To {}. Possible because PostgreSQL still runs.", backup_dir().display()),
+                    None => t!("To {folder}. Possible because PostgreSQL still runs.", folder = backup_dir().display()),
                     Some(why) => why.clone(),
                 }))
                 .into_any_element(),
             Checkbox::new("understood")
-                .label("I understand that every database listed above is deleted")
+                .label(t!("I understand that every database listed above is deleted"))
                 .checked(self.understood)
                 .on_change(cx.listener(|this, v: &bool, _, cx| {
                     this.understood = *v;
@@ -407,7 +421,7 @@ impl EarlierPage {
             .border_t_1()
             .border_color(theme.border)
             .child(div().flex_1())
-            .child(crate::ui::probed(crate::ui::button("back").outline().label("Back").on_click(cx.listener(|this, _, _, cx| {
+            .child(crate::ui::probed(crate::ui::button("back").outline().label(t!("Back")).on_click(cx.listener(|this, _, _, cx| {
                 this.screen = Screen::Choices;
                 cx.notify();
             }))))
@@ -416,7 +430,7 @@ impl EarlierPage {
                     .danger()
                     
                     
-                    .label("Remove and install fresh")
+                    .label(t!("Remove and install fresh"))
                     .disabled(!self.understood)
                     .on_click(cx.listener(|this, _, _, cx| this.start(Run::Remove, cx))),
             ))
@@ -430,36 +444,36 @@ impl EarlierPage {
             _ => None,
         };
         let title = match (run, finished) {
-            (Run::Remove, Some(false)) => "The earlier install was not removed",
-            (Run::Remove, _) => "Removing the earlier install",
-            (Run::Repair, None) => "Repairing the earlier install",
-            (Run::Repair, Some(true)) => "Repaired: SENTIENT is running",
-            (Run::Repair, Some(false)) => "The earlier install could not be repaired",
-            (Run::Keep, Some(false)) => "The earlier program was not removed",
-            (Run::Keep, _) => "Keeping the old database",
+            (Run::Remove, Some(false)) => t!("The earlier install was not removed"),
+            (Run::Remove, _) => t!("Removing the earlier install"),
+            (Run::Repair, None) => t!("Repairing the earlier install"),
+            (Run::Repair, Some(true)) => t!("Repaired: SENTIENT is running"),
+            (Run::Repair, Some(false)) => t!("The earlier install could not be repaired"),
+            (Run::Keep, Some(false)) => t!("The earlier program was not removed"),
+            (Run::Keep, _) => t!("Keeping the old database"),
         };
         let result = match job.state() {
             JobState::Failed(m) => {
-                let tail = if run == Run::Repair { " Nothing was deleted." } else { "" };
+                let tail = if run == Run::Repair { format!(" {}", t!("Nothing was deleted.")) } else { String::new() };
                 Some(ui::outcome(theme, Tone::Bad, format!("{m}{tail}")))
             }
             _ => None,
         };
         // Secondary first, the primary at the right end.
-        let close = || crate::ui::button("close").outline().label("Close").on_click(|_, window, _| window.remove_window()).into_any_element();
+        let close = || crate::ui::button("close").outline().label(t!("Close")).on_click(|_, window, _| window.remove_window()).into_any_element();
         let acts: Vec<AnyElement> = match finished {
             Some(false) if run == Run::Repair => vec![
                 close(),
-                crate::ui::button("fresh-after-repair").primary().label("Remove it and install fresh").on_click(cx.listener(|this, _, _, cx| {
+                crate::ui::button("fresh-after-repair").primary().label(t!("Remove it and install fresh")).on_click(cx.listener(|this, _, _, cx| {
                     this.screen = Screen::ConfirmRemove;
                     this.understood = false;
                     cx.notify();
                 })).into_any_element(),
             ],
-            Some(false) => vec![close(), crate::ui::button("retry").primary().label("Try again").on_click(cx.listener(move |this, _, _, cx| this.start(run, cx))).into_any_element()],
+            Some(false) => vec![close(), crate::ui::button("retry").primary().label(t!("Try again")).on_click(cx.listener(move |this, _, _, cx| this.start(run, cx))).into_any_element()],
             Some(true) if run == Run::Repair => vec![
                 close(),
-                crate::ui::button("open").primary().label("Open the Platform Manager").on_click(|_, window, _| {
+                crate::ui::button("open").primary().label(t!("Open the Platform Manager")).on_click(|_, window, _| {
                     let exe = crate::self_install::manager_exe();
                     let exe = if exe.exists() { exe } else { std::env::current_exe().unwrap_or(exe) };
                     if crate::self_install::manager_command(&exe).arg("--manager").spawn().is_ok() {

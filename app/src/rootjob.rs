@@ -44,7 +44,7 @@ pub fn run_with_input(args: &[String], input: Option<&str>, sink: &ProgressFn) -
     // program carries (crate::remote::host_self).
     let exe = match crate::remote::host_self() {
         Some(agent) => agent,
-        None => std::env::current_exe().map_err(|e| format!("find this program: {e}"))?,
+        None => std::env::current_exe().map_err(|e| t!("find this program: {error}", error = e))?,
     };
     let mut argv = vec![exe.display().to_string(), "--job".to_string(), "--json".to_string()];
     argv.extend(args.iter().cloned());
@@ -81,6 +81,6 @@ pub fn run_with_input(args: &[String], input: Option<&str>, sink: &ProgressFn) -
     }
     Err(failure.unwrap_or_else(|| {
         let e = stderr.trim();
-        if e.is_empty() { format!("the job ended with exit status {code}") } else { e.to_string() }
+        if e.is_empty() { t!("the job ended with exit status {code}", code = code) } else { e.to_string() }
     }))
 }

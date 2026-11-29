@@ -436,14 +436,14 @@ pub fn hand_over(args: &[String]) {
         match stage_copy() {
             Ok(staged) => (staged, vec![STAGE_ARG.to_string()]),
             Err(e) => {
-                win::tell(&format!("The Platform Manager could not prepare its administrator copy: {e}"));
+                win::tell(&t!("The Platform Manager could not prepare its administrator copy: {error}", error = e));
                 return;
             }
         }
     } else if helper_exe().is_file() {
         (helper_exe(), Vec::new())
     } else {
-        win::tell("The Platform Manager's administrator copy is missing. Start the Platform Manager again.");
+        win::tell(t!("The Platform Manager's administrator copy is missing. Start the Platform Manager again."));
         return;
     };
     argv.extend(args.iter().cloned());
@@ -455,7 +455,7 @@ pub fn hand_over(args: &[String]) {
 /// Copy this program to a new folder under the staging folder.
 #[cfg(windows)]
 fn stage_copy() -> Result<PathBuf, String> {
-    let me = std::env::current_exe().map_err(|e| format!("locate this program: {e}"))?;
+    let me = std::env::current_exe().map_err(|e| t!("locate this program: {error}", error = e))?;
     // Earlier staged copies (each in its own folder; one still running is
     // left for the next time).
     if let Ok(entries) = std::fs::read_dir(staging_dir()) {
@@ -464,9 +464,9 @@ fn stage_copy() -> Result<PathBuf, String> {
         }
     }
     let dir = staging_dir().join(format!("{}-{}", std::process::id(), chrono::Local::now().format("%Y%m%d%H%M%S")));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| t!("create {folder}: {error}", folder = dir.display(), error = e))?;
     let to = dir.join(STAGE_EXE);
-    std::fs::copy(&me, &to).map_err(|e| format!("copy to {}: {e}", to.display()))?;
+    std::fs::copy(&me, &to).map_err(|e| t!("copy to {file}: {error}", file = to.display(), error = e))?;
     Ok(to)
 }
 
@@ -476,19 +476,19 @@ fn stage_copy() -> Result<PathBuf, String> {
 #[cfg(windows)]
 pub fn finish_stage(args: &[String]) -> i32 {
     if !crate::elevate::is_admin() {
-        win::tell("The Platform Manager's administrator copy needs administrator rights.");
+        win::tell(t!("The Platform Manager's administrator copy needs administrator rights."));
         return 2;
     }
     match crate::self_install::install_manager() {
         Ok(helper) => match crate::self_install::manager_command(&helper).args(args).spawn() {
             Ok(_) => 0,
             Err(e) => {
-                win::tell(&format!("The Platform Manager could not start ({}): {e}", helper.display()));
+                win::tell(&t!("The Platform Manager could not start ({program}): {error}", program = helper.display(), error = e));
                 1
             }
         },
         Err(e) => {
-            win::tell(&format!("The Platform Manager could not put its administrator copy in place: {e}"));
+            win::tell(&t!("The Platform Manager could not put its administrator copy in place: {error}", error = e));
             1
         }
     }
@@ -506,7 +506,7 @@ pub fn lock_helper_dir(dir: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     for d in [Some(dir), dir.parent()].into_iter().flatten() {
         if std::fs::symlink_metadata(d).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(format!("{} is a link to another folder; remove it and start the Platform Manager again", d.display()));
+            return Err(t!("{folder} is a link to another folder; remove it and start the Platform Manager again", folder = d.display()));
         }
     }
     let icacls = |args: Vec<String>| -> Result<(), String> {
@@ -514,15 +514,15 @@ pub fn lock_helper_dir(dir: &Path) -> Result<(), String> {
             .args(args)
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
             .output()
-            .map_err(|e| format!("could not run icacls.exe: {e}"))?;
+            .map_err(|e| t!("could not run icacls.exe: {error}", error = e))?;
         if out.status.success() {
             Ok(())
         } else {
-            Err(format!(
-                "restrict access to {}: {} {}",
-                dir.display(),
-                String::from_utf8_lossy(&out.stderr).trim(),
-                String::from_utf8_lossy(&out.stdout).trim()
+            Err(t!(
+                "restrict access to {folder}: {errors} {output}",
+                folder = dir.display(),
+                errors = String::from_utf8_lossy(&out.stderr).trim(),
+                output = String::from_utf8_lossy(&out.stdout).trim()
             ))
         }
     };
@@ -533,7 +533,7 @@ pub fn lock_helper_dir(dir: &Path) -> Result<(), String> {
             if !helper_dir_keeps(&e.file_name().to_string_lossy()) {
                 let p = e.path();
                 let gone = if p.is_dir() && !e.file_type().is_ok_and(|t| t.is_symlink()) { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p).or_else(|_| std::fs::remove_dir(&p)) };
-                gone.map_err(|err| format!("remove {} from the helper folder: {err}", p.display()))?;
+                gone.map_err(|err| t!("remove {file} from the helper folder: {error}", file = p.display(), error = err))?;
             }
         }
     }

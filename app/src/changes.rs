@@ -20,8 +20,10 @@ pub struct Change {
     pub id: &'static str,
     /// What it does, in the operator's words.
     pub text: &'static str,
-    /// The step's name while it runs.
+    /// The step's name while it runs (its Progress::Step name, English).
     pub step: &'static str,
+    /// The step's name as the window shows it.
+    pub shown_step: &'static str,
     /// SENTIENT is stopped while it runs.
     pub restarts: bool,
     applies: fn(&InstallationRecord) -> bool,
@@ -33,40 +35,45 @@ pub fn all() -> Vec<Change> {
     vec![
         Change {
             id: "clickhouse-clean-stop",
-            text: "ClickHouse is stopped cleanly before Windows shuts down.",
+            text: t!("ClickHouse is stopped cleanly before Windows shuts down."),
             step: "Setting up the clean ClickHouse stop",
+            shown_step: t!("Setting up the clean ClickHouse stop"),
             restarts: true,
             applies: clickhouse_on_windows,
             run: clickhouse_clean_stop,
         },
         Change {
             id: "start-without-delay",
-            text: "SENTIENT starts without the 2-minute Windows delay.",
+            text: t!("SENTIENT starts without the 2-minute Windows delay."),
             step: "Registering the services to start without delay",
+            shown_step: t!("Registering the services to start without delay"),
             restarts: false,
             applies: native_windows,
             run: start_without_delay,
         },
         Change {
             id: "windows-firewall",
-            text: "Other computers can reach SENTIENT: its ports are opened in Windows Firewall.",
+            text: t!("Other computers can reach SENTIENT: its ports are opened in Windows Firewall."),
             step: "Opening SENTIENT's ports in Windows Firewall",
+            shown_step: t!("Opening SENTIENT's ports in Windows Firewall"),
             restarts: false,
             applies: native_windows,
             run: open_firewall,
         },
         Change {
             id: "docker-address-pools",
-            text: "SENTIENT stays reachable after Windows restarts: Docker's networks move out of WSL 2's address range.",
+            text: t!("SENTIENT stays reachable after Windows restarts: Docker's networks move out of WSL 2's address range."),
             step: "Moving Docker's networks out of WSL 2's range",
+            shown_step: t!("Moving Docker's networks out of WSL 2's range"),
             restarts: true,
             applies: docker_own_distro_windows,
             run: pin_address_pools,
         },
         Change {
             id: "clickhouse-no-write-through",
-            text: "ClickHouse no longer forces every write straight to the disk, which kept hard disks 100 % busy.",
+            text: t!("ClickHouse no longer forces every write straight to the disk, which kept hard disks 100 % busy."),
             step: "Turning off ClickHouse's forced disk writes",
+            shown_step: t!("Turning off ClickHouse's forced disk writes"),
             restarts: true,
             applies: clickhouse_on_windows,
             run: clickhouse_no_write_through,
@@ -109,9 +116,9 @@ pub const START: &str = "Starting SENTIENT";
 /// "SENTIENT restarts once (about 1 minute). Data and settings are kept."
 pub fn effect(changes: &[Change]) -> &'static str {
     if changes.iter().any(|c| c.restarts) {
-        "SENTIENT restarts once (about 1 minute). Data and settings are kept."
+        t!("SENTIENT restarts once (about 1 minute). Data and settings are kept.")
     } else {
-        "SENTIENT keeps running. Data and settings are kept."
+        t!("SENTIENT keeps running. Data and settings are kept.")
     }
 }
 
@@ -137,7 +144,7 @@ pub fn apply(mut record: InstallationRecord, sink: &ProgressFn) -> Result<Instal
             Ok(()) => record.changes_done.push(change.id.to_string()),
             Err(e) => {
                 sink(Progress::Log { line: format!("{}: {e}", change.step) });
-                failed.get_or_insert(format!("{} could not be done: {e}", change.text.trim_end_matches('.')));
+                failed.get_or_insert(t!("{change} could not be done: {error}", change = change.text.trim_end_matches('.'), error = e));
             }
         }
     }
@@ -147,7 +154,7 @@ pub fn apply(mut record: InstallationRecord, sink: &ProgressFn) -> Result<Instal
     }
     save(&record)?;
     match failed {
-        Some(e) => Err(format!("{e}. SENTIENT is running as before.")),
+        Some(e) => Err(t!("{error}. SENTIENT is running as before.", error = e)),
         None => Ok(record),
     }
 }
@@ -186,7 +193,7 @@ fn clickhouse_on_windows(_: &InstallationRecord) -> bool {
 pub fn clickhouse_clean_stop(record: &InstallationRecord, sink: &ProgressFn) -> Result<(), String> {
     use sentient_installer_core::clickhouse_wsl;
     let password = crate::secrets::get(crate::secrets::Secret::ClickhouseAccount)
-        .ok_or_else(|| "the ClickHouse account's password is not in the secret store".to_string())?;
+        .ok_or_else(|| t!("the ClickHouse account's password is not in the secret store").to_string())?;
     // The work runs as the account with this version of the program.
     let manager = crate::self_install::install_manager()?;
     if let Err(e) = clickhouse_wsl::run_as_account(sink, &password, &manager, clickhouse_wsl::harden_job(), Some(std::time::Duration::from_secs(240))) {
@@ -208,7 +215,7 @@ pub fn clickhouse_clean_stop(record: &InstallationRecord, sink: &ProgressFn) -> 
 fn clickhouse_no_write_through(_: &InstallationRecord, sink: &ProgressFn) -> Result<(), String> {
     use sentient_installer_core::clickhouse_wsl;
     let password = crate::secrets::get(crate::secrets::Secret::ClickhouseAccount)
-        .ok_or_else(|| "the ClickHouse account's password is not in the secret store".to_string())?;
+        .ok_or_else(|| t!("the ClickHouse account's password is not in the secret store").to_string())?;
     let manager = crate::self_install::install_manager()?;
     clickhouse_wsl::run_as_account(sink, &password, &manager, clickhouse_wsl::harden_job(), Some(std::time::Duration::from_secs(240)))
 }

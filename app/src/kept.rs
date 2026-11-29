@@ -42,12 +42,12 @@ fn block_on<F: std::future::Future>(future: F) -> Result<F::Output, String> {
         .enable_all()
         .build()
         .map(|rt| rt.block_on(future))
-        .map_err(|e| format!("start the runtime: {e}"))
+        .map_err(|e| t!("start the runtime: {error}", error = e))
 }
 
 fn conn(record: &InstallationRecord, dbname: &str) -> Result<ConnConfig, String> {
     if record.stack.pg_port == 0 {
-        return Err(crate::installation::PG_NOT_PUBLISHED.into());
+        return Err(crate::i18n::tr_dyn(crate::installation::PG_NOT_PUBLISHED).into());
     }
     let password = match record.engine {
         Engine::Docker => sentient_installer_core::distro::docker_ops::read_secrets(&record.stack)?.db_password,
@@ -95,7 +95,7 @@ pub fn list(record: &InstallationRecord) -> Result<Vec<Kept>, String> {
                 .to_string();
             out.push(Kept {
                 kind: KeptKind::History,
-                detail: format!("History from before the move away from {from}"),
+                detail: t!("History from before the move away from {from}", from = from),
                 bytes: row.get(1),
                 name,
             });
@@ -111,15 +111,15 @@ pub fn list(record: &InstallationRecord) -> Result<Vec<Kept>, String> {
         {
             let name: String = row.get(0);
             let detail = if name.contains("_failed_update_") {
-                "The database a failed update left behind"
+                t!("The database a failed update left behind")
             } else if name.contains("_rolled_back_") {
-                "The database in use before a roll back (what was written after that update)"
+                t!("The database in use before a roll back (what was written after that update)")
             } else if name.contains("_before_restore_") {
-                "The database from before a restore was put into service"
+                t!("The database from before a restore was put into service")
             } else if name.contains("_before_install_") {
-                "The database an earlier install left, set aside when this install started fresh"
+                t!("The database an earlier install left, set aside when this install started fresh")
             } else {
-                "Copy of the database from before an update"
+                t!("Copy of the database from before an update")
             };
             out.push(Kept { kind: KeptKind::DatabaseCopy, detail: detail.into(), bytes: row.get(1), name });
         }
@@ -128,18 +128,18 @@ pub fn list(record: &InstallationRecord) -> Result<Vec<Kept>, String> {
     if record.engine == Engine::Docker && sentient_installer_core::distro::docker_ops::clickhouse_left_behind(&record.stack) {
         kept.push(Kept {
             kind: KeptKind::ClickHouse,
-            name: "ClickHouse (container)".into(),
+            name: t!("ClickHouse (container)").into(),
             bytes: None,
-            detail: "No longer used; holds the history from when this installation used ClickHouse".into(),
+            detail: t!("No longer used; holds the history from when this installation used ClickHouse").into(),
         });
     }
     #[cfg(target_os = "linux")]
     if record.engine == Engine::Native && sentient_installer_core::native_linux::clickhouse_left_behind(&record.native_config()) {
         kept.push(Kept {
             kind: KeptKind::ClickHouse,
-            name: "ClickHouse (service)".into(),
+            name: t!("ClickHouse (service)").into(),
             bytes: None,
-            detail: "No longer used; holds the history from when this installation used ClickHouse".into(),
+            detail: t!("No longer used; holds the history from when this installation used ClickHouse").into(),
         });
     }
     #[cfg(windows)]
@@ -149,9 +149,9 @@ pub fn list(record: &InstallationRecord) -> Result<Vec<Kept>, String> {
     {
         kept.push(Kept {
             kind: KeptKind::ClickHouse,
-            name: "ClickHouse (WSL2)".into(),
+            name: t!("ClickHouse (WSL2)").into(),
             bytes: None,
-            detail: "No longer used; holds the history from when this installation used ClickHouse".into(),
+            detail: t!("No longer used; holds the history from when this installation used ClickHouse").into(),
         });
     }
     // ClickHouse databases besides SENTIENT's own.
@@ -178,9 +178,9 @@ pub fn list(record: &InstallationRecord) -> Result<Vec<Kept>, String> {
                     kept.push(Kept {
                         kind: KeptKind::ClickhouseDatabase,
                         detail: if name.contains("_before_install_") {
-                            "ClickHouse history from an earlier install, set aside when the current install started fresh".into()
+                            t!("ClickHouse history from an earlier install, set aside when the current install started fresh").into()
                         } else {
-                            "ClickHouse data: a restore, or the history from before a restore was put into service".into()
+                            t!("ClickHouse data: a restore, or the history from before a restore was put into service").into()
                         },
                         bytes: sizes.get(name).copied(),
                         name: name.to_string(),
@@ -204,7 +204,7 @@ fn quote_ident(name: &str) -> String {
 
 /// Remove one kept item. Cannot be undone.
 pub fn remove(record: &InstallationRecord, item: &Kept, sink: ProgressFn) -> Result<(), String> {
-    sink(Progress::Step { name: format!("Removing {}", item.name) });
+    sink(Progress::Step { name: t!("Removing {name}", name = item.name) });
     match item.kind {
         KeptKind::History => {
             let cfg = conn(record, &record.stack.db_name)?;
@@ -236,7 +236,7 @@ pub fn remove(record: &InstallationRecord, item: &Kept, sink: ProgressFn) -> Res
         #[cfg(not(target_os = "linux"))]
         KeptKind::ClickHouse => remove_clickhouse(&sink)?,
     }
-    sink(Progress::Done { message: format!("Removed {}.", item.name) });
+    sink(Progress::Done { message: t!("Removed {name}.", name = item.name) });
     Ok(())
 }
 
@@ -247,7 +247,7 @@ pub fn remove_clickhouse(sink: &ProgressFn) -> Result<(), String> {
     {
         use sentient_installer_core::clickhouse_wsl;
         if let Some(password) = crate::secrets::get(crate::secrets::Secret::ClickhouseAccount) {
-            sink(Progress::Step { name: "Removing ClickHouse's WSL distribution".into() });
+            sink(Progress::Step { name: t!("Removing ClickHouse's WSL distribution").into() });
             // A distribution WSL cannot stop must not hold the uninstall
             // forever: give up after three minutes and say so.
             if let Err(e) = clickhouse_wsl::run_as_account(
@@ -271,7 +271,7 @@ pub fn remove_clickhouse(sink: &ProgressFn) -> Result<(), String> {
     #[cfg(not(windows))]
     {
         let _ = sink;
-        Err("ClickHouse in WSL2 exists on Windows only.".into())
+        Err(t!("ClickHouse in WSL2 exists on Windows only.").into())
     }
 }
 

@@ -7,6 +7,7 @@
 
 fn main() {
     embed_agents();
+    pack_locales();
     build_commit();
     build_date();
     println!("cargo:rerun-if-changed=assets/icon.ico");
@@ -101,4 +102,36 @@ fn civil_date(days: u64) -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
     format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// The translations (locales/locale.constant-<code>.json, crate::i18n),
+/// each compressed into the program; English is the code's own text.
+fn pack_locales() {
+    let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    println!("cargo:rerun-if-changed=locales");
+    let mut found: Vec<(String, std::path::PathBuf)> = std::fs::read_dir("locales")
+        .map(|d| d.flatten().map(|e| e.path()).collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|p| {
+            let name = p.file_name()?.to_str()?.to_string();
+            let code = name.strip_prefix("locale.constant-")?.strip_suffix(".json")?.to_string();
+            Some((code, p))
+        })
+        .collect();
+    found.sort();
+    let mut code = String::from("/// The translations in this build: locale code and zstd-compressed JSON.\npub static PACKED: &[(&str, &[u8])] = &[\n");
+    for (lang, path) in found {
+        println!("cargo:rerun-if-changed={}", path.display());
+        let json = std::fs::read(&path).unwrap();
+        // Only the texts: the file's layout is for people.
+        let texts: std::collections::BTreeMap<String, String> = serde_json::from_slice(&json).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let compact = serde_json::to_vec(&texts).unwrap();
+        let packed = zstd::stream::encode_all(&compact[..], 19).unwrap();
+        let dest = out_dir.join(format!("locale-{lang}.json.zst"));
+        std::fs::write(&dest, packed).unwrap();
+        code.push_str(&format!("    ({lang:?}, include_bytes!({:?})),\n", dest.display().to_string()));
+    }
+    code.push_str("];\n");
+    std::fs::write(out_dir.join("locales.rs"), code).unwrap();
 }

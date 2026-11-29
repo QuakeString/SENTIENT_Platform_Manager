@@ -232,6 +232,9 @@ pub struct Row {
     pub default_on: bool,
     /// In the summary.
     pub name: String,
+    /// It was on this computer before Setup (its second line says so): the
+    /// summary keeps it as not installed by Setup.
+    pub not_by_setup: bool,
 }
 
 /// What was picked: every switch that is on.
@@ -253,16 +256,18 @@ impl Choice {
     }
 }
 
-const NOT_BY_SETUP: &str = "not installed by Setup";
-
 /// The row (and summary name) of the WSL distribution Setup made for
 /// SENTIENT in Docker on Windows ([`Facts::own_distro`]). It has no switch
 /// of its own: it goes when the data goes ([`own_distro_goes`]).
-pub const OWN_DISTRO: &str = "SENTIENT's WSL distribution with Docker Engine";
+pub fn own_distro() -> &'static str {
+    t!("SENTIENT's WSL distribution with Docker Engine")
+}
 
-/// A row whose switch follows the others (shown, never switched).
+/// A row whose switch follows the others (shown, never switched): the
+/// Docker row of SENTIENT's own distribution, the one Docker row without a
+/// reason it cannot be picked ("Docker itself" always has one).
 pub fn follows(r: &Row) -> bool {
-    r.key == Key::Docker && r.name == OWN_DISTRO
+    r.key == Key::Docker && r.why.is_none()
 }
 
 /// Whether SENTIENT's own WSL distribution goes: with SENTIENT, when a
@@ -280,11 +285,11 @@ pub fn row_detail(r: &Row, c: &Choice, rows: &[Row]) -> String {
         return r.detail.clone();
     }
     if own_distro_goes(c, rows) {
-        "Removed with the data: the database's Keep volume switch is off".into()
+        t!("Removed with the data: the database's Keep volume switch is off").into()
     } else if effective(c, rows).has(Key::Sentient) {
-        "Stays, stopped, with the kept volumes".into()
+        t!("Stays, stopped, with the kept volumes").into()
     } else {
-        "Stays".into()
+        t!("Stays").into()
     }
 }
 
@@ -302,70 +307,72 @@ pub fn rows(f: &Facts) -> Vec<Row> {
         bytes,
         default_on,
         name: name.into(),
+        not_by_setup: false,
     };
     let docker = f.engine == Engine::Docker;
     let mut out = Vec::new();
     let sentient = if docker {
-        row(Key::Sentient, None, "SENTIENT container", format!("Container {} and image {}", n.app_container, n.image), f.sizes.sentient, true, "SENTIENT container")
+        row(Key::Sentient, None, t!("SENTIENT container"), t!("Container {container} and image {image}", container = n.app_container, image = n.image), f.sizes.sentient, true, t!("SENTIENT container"))
     } else {
         let service = if f.windows { "SentientServer" } else { "sentient" };
-        row(Key::Sentient, None, "SENTIENT server", format!("Service {service}, {}", n.install_dir), f.sizes.sentient, true, "SENTIENT server")
+        row(Key::Sentient, None, t!("SENTIENT server"), t!("Service {service}, {folder}", service = service, folder = n.install_dir), f.sizes.sentient, true, t!("SENTIENT server"))
     };
     out.push(sentient);
     let files = if docker {
-        row(Key::KeepFiles, Some(Key::Sentient), &format!("Keep volume {}", n.vol_data), "File stores and backups".into(), f.sizes.files, true, &format!("volume {}", n.vol_data))
+        row(Key::KeepFiles, Some(Key::Sentient), &t!("Keep volume {volume}", volume = n.vol_data), t!("File stores and backups").into(), f.sizes.files, true, &t!("volume {volume}", volume = n.vol_data))
     } else {
-        row(Key::KeepFiles, Some(Key::Sentient), "Keep file stores and backups", n.files.clone(), f.sizes.files, true, "file stores and backups")
+        row(Key::KeepFiles, Some(Key::Sentient), t!("Keep file stores and backups"), n.files.clone(), f.sizes.files, true, t!("file stores and backups"))
     };
     if docker {
         out.push(files.clone());
     }
 
     // PostgreSQL.
-    let pg_title = if f.timescale { "PostgreSQL and TimescaleDB" } else { "PostgreSQL" };
+    let pg_title = if f.timescale { t!("PostgreSQL and TimescaleDB") } else { "PostgreSQL" };
     // Stopped: unknown, so off unless switched on (below), never locked.
     let unknown = pg_unknown(f);
     let shared = match &f.pg_others {
-        None => Some("Checking what else PostgreSQL holds…".to_string()),
+        None => Some(t!("Checking what else PostgreSQL holds…").to_string()),
         Some(Err(_)) if unknown => None,
-        Some(Ok(list)) if !list.is_empty() => Some(format!("It also holds {}: another program uses it, so it stays.", and_list(list))),
-        Some(Err(e)) => Some(format!("What else it holds could not be checked, so it stays ({e}).")),
+        Some(Ok(list)) if !list.is_empty() => Some(t!("It also holds {databases}: another program uses it, so it stays.", databases = and_list(list))),
+        Some(Err(e)) => Some(t!("What else it holds could not be checked, so it stays ({error}).", error = e)),
         _ => None,
     };
     let by_setup = f.pg_origin != Origin::Before;
     let mut pg = if docker {
-        row(Key::Postgres, None, "PostgreSQL container", "Container and its image".into(), f.sizes.pg_program, true, "PostgreSQL container")
+        row(Key::Postgres, None, t!("PostgreSQL container"), t!("Container and its image").into(), f.sizes.pg_program, true, t!("PostgreSQL container"))
     } else if f.windows {
-        row(Key::Postgres, None, pg_title, format!("Service {} and its program folder; port {}", sentient_installer_core::native::PG_SERVICE, n.pg_port), f.sizes.pg_program, true, pg_title)
+        row(Key::Postgres, None, pg_title, t!("Service {service} and its program folder; port {port}", service = sentient_installer_core::native::PG_SERVICE, port = n.pg_port), f.sizes.pg_program, true, pg_title)
     } else {
-        let what = if f.timescale { "Both packages and the service" } else { "Package and service" };
-        row(Key::Postgres, None, pg_title, format!("{what}; port {}", n.pg_port), f.sizes.pg_program, true, pg_title)
+        let detail = if f.timescale { t!("Both packages and the service; port {port}", port = n.pg_port) } else { t!("Package and service; port {port}", port = n.pg_port) };
+        row(Key::Postgres, None, pg_title, detail, f.sizes.pg_program, true, pg_title)
     };
     if !by_setup {
-        pg.detail = NOT_BY_SETUP[..1].to_uppercase() + &NOT_BY_SETUP[1..];
-        pg.why = Some("It was on this computer before Setup. Remove it with your package manager.".into());
+        pg.detail = t!("Not installed by Setup").into();
+        pg.not_by_setup = true;
+        pg.why = Some(t!("It was on this computer before Setup. Remove it with your package manager.").into());
         pg.bytes = None;
     } else if let Some(why) = shared.clone() {
         pg.why = Some(why);
     } else if unknown {
         pg.default_on = false;
-        pg.extra = Some("PostgreSQL is stopped, so what else it holds could not be checked: it stays unless you switch it on. Switch it on only if no other program keeps databases in it, or start PostgreSQL and open this again to have it checked.".into());
+        pg.extra = Some(t!("PostgreSQL is stopped, so what else it holds could not be checked: it stays unless you switch it on. Switch it on only if no other program keeps databases in it, or start PostgreSQL and open this again to have it checked.").into());
     } else if f.pg_origin == Origin::Unknown {
-        pg.help = Some("This install is from before the Platform Manager recorded what Setup installed. Setup installs PostgreSQL unless one was already there; another program using it would be listed here.".into());
+        pg.help = Some(t!("This install is from before the Platform Manager recorded what Setup installed. Setup installs PostgreSQL unless one was already there; another program using it would be listed here.").into());
     }
     let pg_db = row(
         Key::PgDatabase,
         None,
-        &format!("Database {}", n.db_name),
-        "Drop the database and role SENTIENT created. PostgreSQL itself stays.".into(),
+        &t!("Database {database}", database = n.db_name),
+        t!("Drop the database and role SENTIENT created. PostgreSQL itself stays.").into(),
         f.sizes.pg_data,
         false,
-        &format!("database {}", n.db_name),
+        &t!("database {database}", database = n.db_name),
     );
     let keep_pg = if docker {
-        row(Key::KeepPgData, Some(Key::Postgres), &format!("Keep volume {}", n.vol_pg), format!("Database {}", n.db_name), f.sizes.pg_data, true, &format!("volume {}", n.vol_pg))
+        row(Key::KeepPgData, Some(Key::Postgres), &t!("Keep volume {volume}", volume = n.vol_pg), t!("Database {database}", database = n.db_name), f.sizes.pg_data, true, &t!("volume {volume}", volume = n.vol_pg))
     } else {
-        row(Key::KeepPgData, Some(Key::Postgres), "Keep its data", n.pg_data.clone(), f.sizes.pg_data, true, "PostgreSQL's data")
+        row(Key::KeepPgData, Some(Key::Postgres), t!("Keep its data"), n.pg_data.clone(), f.sizes.pg_data, true, t!("PostgreSQL's data"))
     };
     if pg.why.is_some() {
         // Setup's database in it can still go.
@@ -380,36 +387,37 @@ pub fn rows(f: &Facts) -> Vec<Row> {
     if f.has_clickhouse {
         let (http, native) = n.ch_ports;
         let mut ch = if docker {
-            row(Key::Clickhouse, None, "ClickHouse container", "Container and its image".into(), f.sizes.ch_program, true, "ClickHouse container")
+            row(Key::Clickhouse, None, t!("ClickHouse container"), t!("Container and its image").into(), f.sizes.ch_program, true, t!("ClickHouse container"))
         } else if f.ch_in_wsl {
-            row(Key::Clickhouse, None, "ClickHouse", "Guard service, keep-alive task, hidden account".into(), f.sizes.ch_program, true, "ClickHouse")
+            row(Key::Clickhouse, None, "ClickHouse", t!("Guard service, keep-alive task, hidden account").into(), f.sizes.ch_program, true, "ClickHouse")
         } else {
-            row(Key::Clickhouse, None, "ClickHouse", format!("Program and service; ports {http}, {native}"), f.sizes.ch_program, true, "ClickHouse")
+            row(Key::Clickhouse, None, "ClickHouse", t!("Program and service; ports {http}, {native}", http = http, native = native), f.sizes.ch_program, true, "ClickHouse")
         };
         let keep_ch = if docker {
-            row(Key::KeepChData, Some(Key::Clickhouse), &format!("Keep volume {}", n.vol_ch), "Telemetry".into(), f.sizes.ch_data, true, &format!("volume {}", n.vol_ch))
+            row(Key::KeepChData, Some(Key::Clickhouse), &t!("Keep volume {volume}", volume = n.vol_ch), t!("Telemetry").into(), f.sizes.ch_data, true, &t!("volume {volume}", volume = n.vol_ch))
         } else if f.ch_in_wsl {
-            row(Key::KeepChData, Some(Key::Clickhouse), "Keep its data", "Telemetry inside the WSL disk (parked, reused by a later install)".into(), f.sizes.ch_data, true, "ClickHouse's data")
+            row(Key::KeepChData, Some(Key::Clickhouse), t!("Keep its data"), t!("Telemetry inside the WSL disk (parked, reused by a later install)").into(), f.sizes.ch_data, true, t!("ClickHouse's data"))
         } else {
-            row(Key::KeepChData, Some(Key::Clickhouse), "Keep its data", "/var/lib/clickhouse (telemetry)".into(), f.sizes.ch_data, true, "ClickHouse's data")
+            row(Key::KeepChData, Some(Key::Clickhouse), t!("Keep its data"), t!("/var/lib/clickhouse (telemetry)").into(), f.sizes.ch_data, true, t!("ClickHouse's data"))
         };
         if f.ch_origin == Origin::Before {
-            ch.detail = "Not installed by Setup".into();
-            ch.why = Some("It was on this computer before Setup. Remove it with your package manager.".into());
+            ch.detail = t!("Not installed by Setup").into();
+            ch.not_by_setup = true;
+            ch.why = Some(t!("It was on this computer before Setup. Remove it with your package manager.").into());
             ch.bytes = None;
-            out.push(row(Key::ChDatabase, None, &format!("ClickHouse database {}", n.db_name), "Drop the database and user SENTIENT created. ClickHouse itself stays.".into(), f.sizes.ch_data, false, "ClickHouse database"));
+            out.push(row(Key::ChDatabase, None, &t!("ClickHouse database {database}", database = n.db_name), t!("Drop the database and user SENTIENT created. ClickHouse itself stays.").into(), f.sizes.ch_data, false, t!("ClickHouse database")));
             out.push(ch);
         } else {
             out.push(ch);
             out.push(keep_ch);
         }
         if f.ch_in_wsl {
-            let mut d = row(Key::WslDistro, Some(Key::Clickhouse), "SENTIENT WSL machine", "Unregister machine sentient and delete its disk".into(), f.sizes.distro, true, "SENTIENT WSL machine");
-            d.help = Some("ClickHouse runs in Docker in this WSL machine, under its own hidden account. Its disk holds ClickHouse's data.".into());
+            let mut d = row(Key::WslDistro, Some(Key::Clickhouse), t!("SENTIENT WSL machine"), t!("Unregister machine sentient and delete its disk").into(), f.sizes.distro, true, t!("SENTIENT WSL machine"));
+            d.help = Some(t!("ClickHouse runs in Docker in this WSL machine, under its own hidden account. Its disk holds ClickHouse's data.").into());
             out.push(d);
-            let mut w = row(Key::Wsl, None, "WSL itself", "Turn the Windows feature off. Windows restarts.".into(), None, false, "WSL");
+            let mut w = row(Key::Wsl, None, t!("WSL itself"), t!("Turn the Windows feature off. Windows restarts.").into(), None, false, "WSL");
             w.why = wsl_guard(f.wsl_origin, &f.other_distros).err();
-            w.extra = Some(if f.other_distros.is_empty() { "Other WSL machines: none".into() } else { format!("Other WSL machines: {}", f.other_distros.join(", ")) });
+            w.extra = Some(if f.other_distros.is_empty() { t!("Other WSL machines: none").into() } else { t!("Other WSL machines: {machines}", machines = f.other_distros.join(", ")) });
             out.push(w);
         }
     }
@@ -417,24 +425,25 @@ pub fn rows(f: &Facts) -> Vec<Row> {
         out.push(files);
     }
     if f.gateway {
-        let mut g = row(Key::Gateway, None, "Gateway", "The Sentient Gateway on this computer".into(), None, false, "Gateway");
-        g.help = Some("Its service or container and its program go; its settings stay for a new install.".into());
+        let mut g = row(Key::Gateway, None, t!("Gateway"), t!("The Sentient Gateway on this computer").into(), None, false, t!("Gateway"));
+        g.help = Some(t!("Its service or container and its program go; its settings stay for a new install.").into());
         out.push(g);
     }
     if docker && f.own_distro {
         // Setup made it: it goes with the data (row_detail says which).
-        let mut d = row(Key::Docker, None, OWN_DISTRO, String::new(), f.sizes.distro, false, OWN_DISTRO);
-        d.help = Some("Setup made this WSL distribution (sentient) for SENTIENT and installed Docker Engine in it. It holds the containers and their volumes: it is removed when the database's Keep volume switch is off, and stays, stopped, while the database is kept. The task that starts it with Windows and its command file (docker-keepalive.cmd) go either way.".into());
+        let mut d = row(Key::Docker, None, own_distro(), String::new(), f.sizes.distro, false, own_distro());
+        d.help = Some(t!("Setup made this WSL distribution (sentient) for SENTIENT and installed Docker Engine in it. It holds the containers and their volumes: it is removed when the database's Keep volume switch is off, and stays, stopped, while the database is kept. The task that starts it with Windows and its command file (docker-keepalive.cmd) go either way.").into());
         out.push(d);
     } else if docker {
-        let mut d = row(Key::Docker, None, "Docker itself", "Not installed by Setup".into(), None, false, "Docker");
-        d.why = Some("Docker is never removed: other programs may use it.".into());
+        let mut d = row(Key::Docker, None, t!("Docker itself"), t!("Not installed by Setup").into(), None, false, "Docker");
+        d.not_by_setup = true;
+        d.why = Some(t!("Docker is never removed: other programs may use it.").into());
         out.push(d);
     }
-    out.push(row(Key::Shortcuts, None, "Shortcuts", if f.windows { "SENTIENT on the desktop and in Start".into() } else { "Menu entry and desktop icon".into() }, None, true, "shortcuts"));
+    out.push(row(Key::Shortcuts, None, t!("Shortcuts"), if f.windows { t!("SENTIENT on the desktop and in Start").into() } else { t!("Menu entry and desktop icon").into() }, None, true, t!("shortcuts")));
     if !f.store {
-        let manager_detail = if f.windows { "Tray icon and program; removed last" } else { "Removed last" };
-        out.push(row(Key::Manager, None, "Platform Manager", manager_detail.into(), f.sizes.manager, false, "Platform Manager"));
+        let manager_detail = if f.windows { t!("Tray icon and program; removed last") } else { t!("Removed last") };
+        out.push(row(Key::Manager, None, t!("Platform Manager"), manager_detail.into(), f.sizes.manager, false, t!("Platform Manager")));
     }
     out
 }
@@ -442,12 +451,12 @@ pub fn rows(f: &Facts) -> Vec<Row> {
 /// WSL can go only when Setup turned it on and no other distribution uses it.
 pub fn wsl_guard(origin: Origin, others: &[String]) -> Result<(), String> {
     match origin {
-        Origin::Before => return Err("WSL was on before Setup ran.".into()),
-        Origin::Unknown => return Err("Not recorded whether Setup turned WSL on, so it stays.".into()),
+        Origin::Before => return Err(t!("WSL was on before Setup ran.").into()),
+        Origin::Unknown => return Err(t!("Not recorded whether Setup turned WSL on, so it stays.").into()),
         Origin::Setup => {}
     }
     if !others.is_empty() {
-        return Err(format!("Other WSL machines use it: {}.", others.join(", ")));
+        return Err(t!("Other WSL machines use it: {machines}.", machines = others.join(", ")));
     }
     Ok(())
 }
@@ -471,10 +480,10 @@ pub fn rule(key: Key, c: &Choice, rows: &[Row]) -> Option<String> {
     }
     let present = |k: Key| rows.iter().any(|r| r.key == k);
     match key {
-        Key::Postgres | Key::Clickhouse | Key::PgDatabase | Key::ChDatabase if !c.has(Key::Sentient) => Some("SENTIENT uses it: pick SENTIENT too.".into()),
-        Key::Manager if !c.has(Key::Sentient) => Some("SENTIENT stays, and the Platform Manager is how it is managed.".into()),
-        Key::WslDistro if on(Key::KeepChData, c, rows) => Some("It holds ClickHouse's kept data.".into()),
-        Key::Wsl if present(Key::WslDistro) && !on(Key::WslDistro, c, rows) => Some("The SENTIENT WSL machine stays, and it needs WSL.".into()),
+        Key::Postgres | Key::Clickhouse | Key::PgDatabase | Key::ChDatabase if !c.has(Key::Sentient) => Some(t!("SENTIENT uses it: pick SENTIENT too.").into()),
+        Key::Manager if !c.has(Key::Sentient) => Some(t!("SENTIENT stays, and the Platform Manager is how it is managed.").into()),
+        Key::WslDistro if on(Key::KeepChData, c, rows) => Some(t!("It holds ClickHouse's kept data.").into()),
+        Key::Wsl if present(Key::WslDistro) && !on(Key::WslDistro, c, rows) => Some(t!("The SENTIENT WSL machine stays, and it needs WSL.").into()),
         _ => None,
     }
 }
@@ -494,7 +503,7 @@ fn and_list(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => t!("{list} and {last}", list = rest.join(", "), last = last),
     }
 }
 
@@ -524,8 +533,8 @@ pub fn gone_and_kept(c: &Choice, rows: &[Row]) -> (Vec<String>, Vec<String>, u64
                 gone.push(r.name.clone());
                 free += r.bytes.unwrap_or(0);
             }
-        } else if r.why.is_some() && (r.key == Key::Docker || r.detail == "Not installed by Setup") {
-            kept.push(format!("{} ({NOT_BY_SETUP})", r.name));
+        } else if r.why.is_some() && (r.key == Key::Docker || r.not_by_setup) {
+            kept.push(t!("{name} (not installed by Setup)", name = r.name));
         } else if picked {
             gone.push(r.name.clone());
             free += r.bytes.unwrap_or(0);
@@ -540,13 +549,13 @@ pub fn gone_and_kept(c: &Choice, rows: &[Row]) -> (Vec<String>, Vec<String>, u64
 pub fn summary(c: &Choice, rows: &[Row]) -> (String, String) {
     let (gone, kept, free) = gone_and_kept(c, rows);
     let removes = if gone.is_empty() {
-        "Nothing picked.".to_string()
+        t!("Nothing picked.").to_string()
     } else if free > 0 {
-        format!("Removes: {}. Frees {}.", gone.join(", "), human(free))
+        t!("Removes: {parts}. Frees {size}.", parts = gone.join(", "), size = human(free))
     } else {
-        format!("Removes: {}.", gone.join(", "))
+        t!("Removes: {parts}.", parts = gone.join(", "))
     };
-    let keeps = format!("Keeps: {}.", if kept.is_empty() { "nothing".to_string() } else { kept.join(", ") });
+    let keeps = if kept.is_empty() { t!("Keeps: nothing.").to_string() } else { t!("Keeps: {parts}.", parts = kept.join(", ")) };
     (removes, keeps)
 }
 
@@ -558,7 +567,7 @@ pub fn size_text(r: &Row, c: &Choice, rows: &[Row]) -> String {
     match r.bytes {
         Some(b) if b > 0 => {
             if r.key.is_keep() && c.has(r.key) {
-                "kept".into()
+                t!("kept").into()
             } else {
                 human(b)
             }
@@ -1239,8 +1248,16 @@ fn expect(record: &InstallationRecord, e: &Choice, facts: &Facts, pg: Option<DbR
 /// The job's last line.
 pub fn done_message(e: &Choice, rows: &[Row], checks: &[Check], problems: &[String]) -> String {
     let left = checks.iter().filter(|c| !c.ok).count();
-    let (removes, _) = summary(e, rows);
-    let mut m = removes.replacen("Removes: ", "Removed: ", 1).replacen(" Frees ", " Freed ", 1);
+    // The job's output: English (the terminal's too), not the dialog's
+    // translated summary.
+    let (gone, _, free) = gone_and_kept(e, rows);
+    let mut m = if gone.is_empty() {
+        "Nothing picked.".to_string()
+    } else if free > 0 {
+        format!("Removed: {}. Freed {}.", gone.join(", "), human(free))
+    } else {
+        format!("Removed: {}.", gone.join(", "))
+    };
     if left > 0 {
         m.push_str(&format!(" {left} {} left: see the list.", if left == 1 { "thing is" } else { "things are" }));
     } else if !problems.is_empty() {
@@ -1260,31 +1277,31 @@ pub fn checked_line(checks: &[Check]) -> Option<String> {
     }
     let mut parts = Vec::new();
     if ok.iter().any(|c| c.what.ends_with("process running")) {
-        parts.push("no process".to_string());
+        parts.push(t!("no process").to_string());
     }
     let ports: Vec<String> = ok.iter().filter_map(|c| c.what.strip_prefix("Port ")?.split(' ').next().map(str::to_string)).collect();
     let mut ports_d = ports.clone();
     ports_d.dedup();
     match ports_d.len() {
         0 => {}
-        1 => parts.push(format!("port {} free", ports_d[0])),
-        _ => parts.push(format!("ports {} free", ports_d.join(", "))),
+        1 => parts.push(t!("port {port} free", port = ports_d[0])),
+        _ => parts.push(t!("ports {ports} free", ports = ports_d.join(", "))),
     }
     let units = ok.iter().any(|c| c.what.ends_with(" service") && c.what.starts_with("No "));
     let containers = ok.iter().any(|c| c.what.ends_with(" container"));
     match (units, containers) {
-        (true, true) => parts.push("no units or containers left".into()),
-        (true, false) => parts.push("no units left".into()),
-        (false, true) => parts.push("no containers left".into()),
+        (true, true) => parts.push(t!("no units or containers left").into()),
+        (true, false) => parts.push(t!("no units left").into()),
+        (false, true) => parts.push(t!("no containers left").into()),
         _ => {}
     }
     if ok.iter().any(|c| c.what.starts_with("Package ")) {
-        parts.push("packages removed".into());
+        parts.push(t!("packages removed").into());
     }
     if ok.iter().any(|c| c.what.ends_with(" removed") && !c.what.starts_with("Package ")) {
-        parts.push("folders removed".into());
+        parts.push(t!("folders removed").into());
     }
-    Some(format!("Checked: {}", parts.join(", ")))
+    Some(t!("Checked: {checks}", checks = parts.join(", ")))
 }
 
 /// The Platform Manager goes last, after the result screen, as the account
@@ -1483,21 +1500,21 @@ mod tests {
         let r = win_docker();
         assert_eq!(keys(&r), [Key::Sentient, Key::KeepFiles, Key::Postgres, Key::KeepPgData, Key::Docker, Key::Shortcuts]);
         let d = r.iter().find(|r| r.key == Key::Docker).unwrap();
-        assert_eq!(d.title, OWN_DISTRO);
+        assert_eq!(d.title, own_distro());
         assert!(follows(d) && d.why.is_none());
         // Data kept (the default): the distribution stays, stopped.
         let mut c = default_choice(&r);
         assert!(!own_distro_goes(&c, &r));
         assert_eq!(row_detail(d, &c, &r), "Stays, stopped, with the kept volumes");
         let (rm, kp) = summary(&c, &r);
-        assert!(kp.contains(OWN_DISTRO) && !kp.contains("not installed by Setup"), "{kp}");
+        assert!(kp.contains(own_distro()) && !kp.contains("not installed by Setup"), "{kp}");
         assert!(rm.contains("shortcuts"), "{rm}");
         // A Keep volume switch off: it goes, and the summary says so.
         c.set(Key::KeepPgData, false);
         assert!(own_distro_goes(&c, &r));
         assert_eq!(row_detail(d, &c, &r), "Removed with the data: the database's Keep volume switch is off");
         let (gone, kept, _) = gone_and_kept(&c, &r);
-        assert!(gone.iter().any(|g| g == OWN_DISTRO) && !kept.iter().any(|k| k == OWN_DISTRO));
+        assert!(gone.iter().any(|g| g == own_distro()) && !kept.iter().any(|k| k == own_distro()));
         assert!(!kept.iter().any(|k| k.contains("Docker")));
         // SENTIENT stays: so does the distribution.
         c.set(Key::Sentient, false);

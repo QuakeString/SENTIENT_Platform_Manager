@@ -89,7 +89,7 @@ impl DiagnosisView {
                         let id = crate::remote::start_job(&inst, &["diagnose-fix", &json])?;
                         crate::remote::follow(&inst, &id, &sink)
                     }
-                    None if remote => Err("The server is no longer in the list.".into()),
+                    None if remote => Err(t!("The server is no longer in the list.").into()),
                     None => sentient_installer_core::diagnose::apply(&action, &sink).map(|message| sink(sentient_installer_core::progress::Progress::Done { message })),
                 },
                 cx,
@@ -127,7 +127,7 @@ pub(crate) fn command_box_in(theme: &gpui_kit::component::Theme, id: SharedStrin
                         .ghost()
                         
                         .icon(IconName::Copy)
-                        .tooltip("Copy the command")
+                        .tooltip(t!("Copy the command"))
                         .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))),
                 ),
         )
@@ -192,9 +192,9 @@ impl Render for DiagnosisView {
                     .when(fixing || !matches!(fix_state, JobState::Idle), |c| {
                         let label = self.fix_label.clone().unwrap_or_default();
                         c.child(match &fix_state {
-                            JobState::Running => div().text_color(theme.foreground).child(format!("{label}: {fix_step}")).into_any_element(),
+                            JobState::Running => div().text_color(theme.foreground).child(t!("{fix}: {step}", fix = label, step = fix_step)).into_any_element(),
                             JobState::Done(m) => ui::outcome(&theme, ui::Tone::Good, m.to_string()).into_any_element(),
-                            JobState::Failed(m) => ui::outcome(&theme, ui::Tone::Bad, format!("{label} did not finish: {}", crate::remote::split_failure(m).0)).into_any_element(),
+                            JobState::Failed(m) => ui::outcome(&theme, ui::Tone::Bad, t!("{fix} did not finish: {reason}", fix = label, reason = crate::remote::split_failure(m).0)).into_any_element(),
                             JobState::Idle => div().into_any_element(),
                         })
                         .when(fixing && !fix_log.is_empty(), |c| {
@@ -206,7 +206,7 @@ impl Render for DiagnosisView {
                     .when(!d.last_lines.is_empty(), |c| c.child(
                         v_flex()
                             .gap_1()
-                            .child(div().text_xs().font_weight(FontWeight::MEDIUM).child(if d.is_known() { "What it printed last" } else { "The last lines it printed" }))
+                            .child(div().text_xs().font_weight(FontWeight::MEDIUM).child(if d.is_known() { t!("What it printed last") } else { t!("The last lines it printed") }))
                             .child(
                                 crate::ui::scroll_y(v_flex()
                                     .id("diag-last")
@@ -243,7 +243,7 @@ impl Render for DiagnosisView {
                                 ui::button("diag-show-log")
                                     .ghost()
                                     
-                                    .label(if show_log { "Hide the full log" } else { "Show the full log" })
+                                    .label(if show_log { t!("Hide the full log") } else { t!("Show the full log") })
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.show_log = !this.show_log;
                                         cx.notify();
@@ -253,7 +253,7 @@ impl Render for DiagnosisView {
                                 ui::button("diag-copy-details")
                                     .ghost()
                                     
-                                    .label(if copied { "Copied" } else { "Copy details" })
+                                    .label(if copied { t!("Copied") } else { t!("Copy details") })
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(details.clone()));
                                         this.copied = true;

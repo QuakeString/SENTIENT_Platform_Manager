@@ -38,7 +38,7 @@ fn block_on<F: std::future::Future>(future: F) -> Result<F::Output, String> {
         .enable_all()
         .build()
         .map(|rt| rt.block_on(future))
-        .map_err(|e| format!("start the runtime: {e}"))
+        .map_err(|e| t!("start the runtime: {error}", error = e))
 }
 
 fn quote_ident(name: &str) -> String {
@@ -88,7 +88,7 @@ async fn rename_database(pg: &ConnConfig, from: &str, to: &str) -> Result<(), St
 fn ch_exchange(ch: &ChConn, restored: &str) -> Result<(), String> {
     for table in CH_DATA_TABLES {
         ch.text(&format!("EXCHANGE TABLES {}.{table} AND {restored}.{table}", ch.database))
-            .map_err(|e| format!("exchange {table}: {e}"))?;
+            .map_err(|e| t!("exchange {table}: {error}", table = table, error = e))?;
     }
     Ok(())
 }
@@ -129,8 +129,8 @@ async fn schema_version(pg: &ConnConfig) -> Result<i64, String> {
     let row = client
         .query_opt("SELECT schema_version FROM tb_schema_settings LIMIT 1", &[])
         .await
-        .map_err(|e| format!("read the schema version of {}: {e}", pg.dbname))?;
-    row.map(|r| r.get(0)).ok_or_else(|| format!("{} has no schema version", pg.dbname))
+        .map_err(|e| t!("read the schema version of {database}: {error}", database = pg.dbname, error = e))?;
+    row.map(|r| r.get(0)).ok_or_else(|| t!("{database} has no schema version", database = pg.dbname))
 }
 
 /// After a restore into `target`: its schema against the running SENTIENT's.
@@ -148,8 +148,11 @@ pub(crate) fn match_schema(
     let restored = ConnConfig { dbname: target.to_string(), ..live.clone() };
     let (have, got) = block_on(async { Ok::<_, String>((schema_version(live).await?, schema_version(&restored).await?)) })??;
     if got > have {
-        return Err(format!(
-            "The backup is from a newer SENTIENT (schema {got}) than the installed one (schema {have}). Update SENTIENT, then put the restored database {target} into service."
+        return Err(t!(
+            "The backup is from a newer SENTIENT (schema {got}) than the installed one (schema {have}). Update SENTIENT, then put the restored database {target} into service.",
+            got = got,
+            have = have,
+            target = target
         ));
     }
     if got == have {
@@ -166,7 +169,7 @@ pub(crate) fn match_schema(
             cfg.db_password = live.password.clone();
             cfg.ch_password = ch_password.to_string();
             let out = sentient_installer_core::native::safe_update::upgrade_restored(&cfg, target)
-                .map_err(|e| format!("The restored data could not be upgraded to this SENTIENT's schema: {e}"))?;
+                .map_err(|e| t!("The restored data could not be upgraded to this SENTIENT's schema: {error}", error = e))?;
             for line in out.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev() {
                 sink(Progress::Log { line: line.to_string() });
             }
@@ -186,22 +189,23 @@ pub fn run(record: &InstallationRecord, name: &str, sink: ProgressFn) -> Result<
 /// telemetry): only PostgreSQL switches.
 pub fn run_with(record: &InstallationRecord, name: &str, exchange_history: bool, sink: ProgressFn) -> Result<String, String> {
     if !valid_name(name) {
-        return Err(format!("'{name}' is not a database name this can use."));
+        return Err(t!("'{name}' is not a database name this can use.", name = name));
     }
     let setup = Setup::current(record)?;
     let pg = setup.pg();
     let live = pg.dbname.clone();
     if name == live {
-        return Err("That is the database SENTIENT already uses.".into());
+        return Err(t!("That is the database SENTIENT already uses.").into());
     }
     if !block_on(database_exists(&pg, name))?? {
-        return Err(format!("There is no PostgreSQL database called {name}; restore a backup into it first."));
+        return Err(t!("There is no PostgreSQL database called {name}; restore a backup into it first.", name = name));
     }
     let ch = (exchange_history && setup.flavor() == Flavor::Clickhouse).then(|| setup.ch());
     if let Some(ch) = &ch {
         if !ch_database_exists(ch, name)? {
-            return Err(format!(
-                "There is no ClickHouse database called {name}: the backup was restored without its ClickHouse history."
+            return Err(t!(
+                "There is no ClickHouse database called {name}: the backup was restored without its ClickHouse history.",
+                name = name
             ));
         }
     }
@@ -226,7 +230,7 @@ pub fn run_with(record: &InstallationRecord, name: &str, exchange_history: bool,
     })?;
     if let Err(e) = switched {
         setup.restart_as_was(&sink);
-        return Err(format!("Could not switch the databases ({e}); SENTIENT runs on its data as before."));
+        return Err(t!("Could not switch the databases ({error}); SENTIENT runs on its data as before.", error = e));
     }
     let undo_pg = || {
         let _ = block_on(async {
@@ -242,7 +246,7 @@ pub fn run_with(record: &InstallationRecord, name: &str, exchange_history: bool,
             let _ = ch_exchange(ch, name);
             undo_pg();
             setup.restart_as_was(&sink);
-            return Err(format!("Could not switch ClickHouse ({e}); SENTIENT runs on its data as before."));
+            return Err(t!("Could not switch ClickHouse ({error}); SENTIENT runs on its data as before.", error = e));
         }
     }
 
@@ -252,13 +256,13 @@ pub fn run_with(record: &InstallationRecord, name: &str, exchange_history: bool,
             step(&sink, "Installing the restored data's secrets key");
             match crate::secrets_key::install(record, new, &sink) {
                 Ok(()) => {
-                    key_note = " Its secrets key is installed. The previous key stays in the key file so the data from before still opens; SENTIENT reports this as an unfinished key rotation until the key is rotated (Security, Secrets).".into()
+                    key_note = format!(" {}", t!("Its secrets key is installed. The previous key stays in the key file so the data from before still opens; SENTIENT reports this as an unfinished key rotation until the key is rotated (Security, Secrets)."))
                 }
-                Err(e) => key_note = format!(" Its secrets key could not be installed ({e}): stored passwords do not open until it is."),
+                Err(e) => key_note = format!(" {}", t!("Its secrets key could not be installed ({error}): stored passwords do not open until it is.", error = e)),
             }
         }
         crate::secrets_key::KeyChange::Missing => {
-            key_note = " Its stored passwords (mail, SMS, integrations…) need the secrets key file the backup was made with: restore again with that key file, or enter them again.".into();
+            key_note = format!(" {}", t!("Its stored passwords (mail, SMS, integrations…) need the secrets key file the backup was made with: restore again with that key file, or enter them again."));
         }
         crate::secrets_key::KeyChange::None => {}
     }
@@ -276,17 +280,20 @@ pub fn run_with(record: &InstallationRecord, name: &str, exchange_history: bool,
         }
         undo_pg();
         setup.restart_as_was(&sink);
-        let back = if wait_answering(record.stack.http_port) {
-            "It runs on its previous data again"
+        return Err(if wait_answering(record.stack.http_port) {
+            t!("SENTIENT did not start on the restored data. It runs on its previous data again; the restored database is unchanged.").to_string()
         } else {
-            "Its previous data is back in place but SENTIENT is not answering yet; check Status and the logs"
-        };
-        return Err(format!("SENTIENT did not start on the restored data. {back}; the restored database is unchanged."));
+            t!("SENTIENT did not start on the restored data. Its previous data is back in place but SENTIENT is not answering yet; check Status and the logs; the restored database is unchanged.").to_string()
+        });
     }
 
-    let ch_note = if ch.is_some() { format!(", and ClickHouse's in the database {name}") } else { String::new() };
+    let done = if ch.is_some() {
+        t!("SENTIENT runs on the restored data. The data from before is kept as {aside}, and ClickHouse's in the database {name}.", aside = aside, name = name)
+    } else {
+        t!("SENTIENT runs on the restored data. The data from before is kept as {aside}.", aside = aside)
+    };
     sink(Progress::Done {
-        message: format!("SENTIENT runs on the restored data. The data from before is kept as {aside}{ch_note}.{key_note}"),
+        message: format!("{done}{key_note}"),
     });
     Ok(aside)
 }
