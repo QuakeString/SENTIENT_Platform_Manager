@@ -75,3 +75,9 @@ drivers for exercising them without the app:
 - `sinative <cmd> <root|->` — the native engine (Windows services or Linux
   systemd). `SINATIVE_FLAVOR`, `SINATIVE_LICENSE_SERVER_URL` and
   `SINATIVE_EXTRA_ENV` steer a test run.
+
+## Licence
+
+SENTIENT Platform Manager is open source under the
+[Apache License 2.0](LICENSE); see [NOTICE](NOTICE). SENTIENT itself is
+separate software with its own licence.
