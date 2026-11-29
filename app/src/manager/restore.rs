@@ -57,7 +57,7 @@ pub enum Target {
 impl Target {
     pub fn name(&self) -> String {
         match self {
-            Target::Here(_) => "this computer".into(),
+            Target::Here(_) => t!("this computer").into(),
             Target::Server(i) => i.name.clone(),
         }
     }
@@ -65,7 +65,7 @@ impl Target {
     /// "Fabrikam IIoT", or "this instance" for this computer.
     fn instance_name(&self) -> String {
         match self {
-            Target::Here(_) => "this instance".into(),
+            Target::Here(_) => t!("this instance").into(),
             Target::Server(i) => i.name.clone(),
         }
     }
@@ -73,7 +73,7 @@ impl Target {
     /// What the confirm step asks to type.
     fn confirm_word(&self) -> String {
         match self {
-            Target::Here(_) => "this computer".into(),
+            Target::Here(_) => t!("this computer").into(),
             Target::Server(i) => i.name.clone(),
         }
     }
@@ -92,7 +92,7 @@ impl Target {
     /// Move data to another disk on the same instance (X3, B2).
     fn open_move_data(&self, window: &mut Window, cx: &mut App) {
         match self {
-            Target::Here(_) => crate::manager::movedata::open(crate::movedata::Target::Local, "This computer", None, window, cx),
+            Target::Here(_) => crate::manager::movedata::open(crate::movedata::Target::Local, t!("This computer"), None, window, cx),
             Target::Server(i) => crate::manager::movedata::open(crate::movedata::Target::Remote(i.clone()), i.name.clone(), None, window, cx),
         }
     }
@@ -208,12 +208,14 @@ impl EventEmitter<Leave> for RestoreFlow {}
 // Small parts shared by the steps
 // ---------------------------------------------------------------------------
 
-const STEPS: [&str; 7] = ["Source", "Check", "What", "Where", "Pre-check", "Settings", "Confirm"];
+fn steps() -> [&'static str; 7] {
+    [t!("Source"), t!("Check"), t!("What"), t!("Where"), t!("Pre-check"), t!("Settings"), t!("Confirm")]
+}
 
 /// The wizard's steps: done ✓, this one filled, the rest outlined.
 fn stepper(theme: &gpui_kit::component::Theme, current: usize) -> Div {
     let mut row = h_flex().flex_wrap().gap(px(8.)).items_center().text_sm();
-    for (i, s) in STEPS.iter().enumerate() {
+    for (i, s) in steps().iter().enumerate() {
         if i > 0 {
             row = row.child(div().w(px(16.)).h(px(1.)).bg(theme.border));
         }
@@ -305,7 +307,7 @@ fn blk(theme: &gpui_kit::component::Theme, warn: bool, title: impl Into<SharedSt
         .child(h_flex().gap(px(10.)).items_start().font_weight(FontWeight::MEDIUM).child(Icon::new(ic).size(px(18.)).text_color(fg).mt(px(2.)).flex_shrink_0()).child(div().flex_1().min_w_0().child(title.into())))
         .child(div().text_sm().child(why.into()))
         .when(!steps.is_empty(), |c| {
-            c.child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child("To fix it"))
+            c.child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(t!("To fix it")))
                 .child(v_flex().gap(px(4.)).text_sm().children(steps.iter().enumerate().map(|(i, s)| h_flex().gap(px(8.)).items_start().child(div().w(px(14.)).flex_shrink_0().text_color(theme.muted_foreground).child(format!("{}.", i + 1))).child(div().flex_1().min_w_0().child(s.clone())))))
         })
         .when(!actions.is_empty(), |c| c.child(ui::button_row(actions)))
@@ -423,7 +425,7 @@ pub struct RestoreFlow {
 
 impl RestoreFlow {
     pub fn new(target: Target, source: Source, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let pass = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Passphrase"));
+        let pass = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("Passphrase")));
         let from = cx.new(|cx| InputState::new(window, cx).placeholder("1 Sep 2026"));
         let to = cx.new(|cx| InputState::new(window, cx).placeholder("14 Nov 2026"));
         let confirm = cx.new(|cx| InputState::new(window, cx));
@@ -524,7 +526,7 @@ impl RestoreFlow {
 
     fn label(&self, what: &str) -> String {
         match &self.target {
-            Target::Server(i) => format!("{what} on {}", i.name),
+            Target::Server(i) => t!("{job} on {server}", job = what, server = i.name),
             Target::Here(_) => what.to_string(),
         }
     }
@@ -564,7 +566,7 @@ impl RestoreFlow {
         self.unreadable = None;
         self.check_error = None;
         let req = self.base_request();
-        let label = self.label("Checking the backup");
+        let label = self.label(t!("Checking the backup"));
         let job = self.check.clone();
         self.start(&job, "restore-inspect", label, req, cx);
         cx.notify();
@@ -711,7 +713,7 @@ impl RestoreFlow {
         // The pre-check measures the safety backup when it may be taken.
         let mut req = self.request(cx);
         req.safety_backup = !self.skip_safety && (self.delete_old || matches!(req.scope, Scope::Range { .. }) || self.safety);
-        let label = self.label("Checking the room for the restore");
+        let label = self.label(t!("Checking the room for the restore"));
         let job = self.pre.clone();
         self.start(&job, "restore-precheck", label, req, cx);
         cx.notify();
@@ -798,7 +800,7 @@ impl RestoreFlow {
         self.planned = rf::planned_steps(&req);
         self.outcome = None;
         self.show_log = false;
-        let label = self.label("Restoring");
+        let label = self.label(t!("Restoring"));
         let job = self.run.clone();
         job.update(cx, |j, _| j.set_plan(self.plan_of(&req)));
         self.start(&job, "restore-run", label, req, cx);
@@ -822,7 +824,7 @@ fn day_label(ms: i64) -> String {
 
 fn mins(secs: u64) -> String {
     let m = secs.div_ceil(60).max(1);
-    if m >= 90 { format!("{} h {} min", m / 60, m % 60) } else { format!("{m} min") }
+    if m >= 90 { t!("{h} h {m} min", h = m / 60, m = m % 60) } else { t!("{n} min", n = m) }
 }
 
 // ---------------------------------------------------------------------------
@@ -837,35 +839,38 @@ impl RestoreFlow {
     /// The comparison of the backup with the instance (R9, B1).
     fn compare(&self, theme: &gpui_kit::component::Theme, i: &Inspection) -> Div {
         let here = self.target.instance_name();
-        let here_cap = if self.target.is_server() { here.clone() } else { "This instance".into() };
-        let theirs_v = i.manifest.source.sentient_version.clone().unwrap_or_else(|| "Not recorded".into());
+        let here_cap = if self.target.is_server() { here.clone() } else { t!("This instance").into() };
+        let theirs_v = i.manifest.source.sentient_version.clone().unwrap_or_else(|| t!("Not recorded").into());
         let bad = |t: String, b: bool| -> AnyElement { div().when(b, |d| d.text_color(theme.danger).font_weight(FontWeight::MEDIUM)).child(t).into_any_element() };
-        let type_what = if i.same_type() { "The same type".to_string() } else { format!("History is converted to {}", i.here.database_type.trim_start_matches("PostgreSQL + ")) };
+        let type_what = if i.same_type() { t!("The same type").to_string() } else { t!("History is converted to {database}", database = i.here.database_type.trim_start_matches("PostgreSQL + ")) };
         let version_what = if i.newer_schema() {
-            "Newer than this SENTIENT: blocked".to_string()
+            t!("Newer than this SENTIENT: blocked").to_string()
         } else if theirs_v == i.here.sentient_version {
-            "The same version".into()
+            t!("The same version").into()
         } else {
-            format!("Brought up to {}", i.here.sentient_version)
+            t!("Brought up to {version}", version = i.here.sentient_version)
         };
-        let schema = |s: Option<i64>| s.map(|s| s.to_string()).unwrap_or_else(|| "Not recorded".into());
+        let schema = |s: Option<i64>| s.map(|s| s.to_string()).unwrap_or_else(|| t!("Not recorded").into());
         let schema_what = match (i.manifest.source.schema_version, i.here.schema_version) {
-            (Some(t), Some(o)) if t > o => "Cannot be read here".to_string(),
-            (Some(t), Some(o)) if t < o => format!("Upgraded {t} → {o} after the restore"),
-            (Some(_), Some(_)) => "The same schema".into(),
-            _ => "Checked after the restore".into(),
+            (Some(t), Some(o)) if t > o => t!("Cannot be read here").to_string(),
+            (Some(t), Some(o)) if t < o => t!("Upgraded {from} → {to} after the restore", from = t, to = o),
+            (Some(_), Some(_)) => t!("The same schema").into(),
+            _ => t!("Checked after the restore").into(),
         };
-        let made = format!("{}{}", i.made, i.manifest.source.host.as_ref().map(|h| format!(" on {h}")).unwrap_or_default());
+        let made = match i.manifest.source.host.as_ref() {
+            Some(h) => t!("{when} on {host}", when = i.made, host = h),
+            None => i.made.to_string(),
+        };
         table(
             theme,
             &[1.1, 1.3, 1.3, 1.7],
-            &["", "In the backup", &format!("On {here_cap}"), "What happens"],
+            &["", t!("In the backup"), &t!("On {name}", name = here_cap), t!("What happens")],
             vec![
-                vec![txt("Database type"), txt(i.database_type.clone()), txt(i.here.database_type.clone()), txt(type_what)],
+                vec![txt(t!("Database type")), txt(i.database_type.clone()), txt(i.here.database_type.clone()), txt(type_what)],
                 vec![txt("SENTIENT"), bad(theirs_v, i.newer_schema()), txt(i.here.sentient_version.clone()), bad(version_what, i.newer_schema())],
-                vec![txt("Schema"), bad(schema(i.manifest.source.schema_version), i.newer_schema()), txt(schema(i.here.schema_version)), bad(schema_what, i.newer_schema())],
-                vec![txt("Holds"), txt(capital(&i.holds.join(", "))), txt(""), txt("")],
-                vec![txt("Made"), txt(made), txt(""), txt("")],
+                vec![txt(t!("Schema")), bad(schema(i.manifest.source.schema_version), i.newer_schema()), txt(schema(i.here.schema_version)), bad(schema_what, i.newer_schema())],
+                vec![txt(t!("Holds")), txt(capital(&i.holds.join(", "))), txt(""), txt("")],
+                vec![txt(t!("Made")), txt(made), txt(""), txt("")],
             ],
             13.5,
         )
@@ -876,24 +881,24 @@ impl RestoreFlow {
         // R8, B4: the passphrase.
         if let Some(u @ (Unreadable::Passphrase | Unreadable::WrongPassphrase)) = self.unreadable.clone() {
             let wrong = u == Unreadable::WrongPassphrase;
-            let body = card(theme, "This backup is encrypted", None)
-                .child(muted(theme, "Type its passphrase to read it. Nothing is kept on the server."))
+            let body = card(theme, t!("This backup is encrypted"), None)
+                .child(muted(theme, t!("Type its passphrase to read it. Nothing is kept on the server.")))
                 .child(
                     h_flex()
                         .flex_wrap()
                         .gap_2()
                         .items_center()
                         .child(div().w(px(320.)).max_w_full().when(wrong, |d| d.rounded(theme.radius).border_1().border_color(theme.danger)).child(Input::new(&self.pass).mask_toggle()))
-                        .child(ui::button("rs-read").primary().label("Read the backup").disabled(running).on_click(cx.listener(|f, _, _, cx| f.read_with_passphrase(cx)))),
+                        .child(ui::button("rs-read").primary().label(t!("Read the backup")).disabled(running).on_click(cx.listener(|f, _, _, cx| f.read_with_passphrase(cx)))),
                 )
                 .when(wrong, |c| {
                     c.child(blk(
                         theme,
                         false,
-                        "The passphrase is wrong, or the file is damaged",
-                        "The file is encrypted with age; the passphrase did not open it.",
-                        &["Type it again: it is case-sensitive.".into(), "If it is surely right, Verify the file from the Backups list.".into()],
-                        vec![ui::button("rs-again").primary().label("Try again").on_click(cx.listener(|f, _, _, cx| f.read_with_passphrase(cx))).into_any_element()],
+                        t!("The passphrase is wrong, or the file is damaged"),
+                        t!("The file is encrypted with age; the passphrase did not open it."),
+                        &[t!("Type it again: it is case-sensitive.").into(), t!("If it is surely right, Verify the file from the Backups list.").into()],
+                        vec![ui::button("rs-again").primary().label(t!("Try again")).on_click(cx.listener(|f, _, _, cx| f.read_with_passphrase(cx))).into_any_element()],
                     ))
                 });
             return (body, false);
@@ -904,10 +909,10 @@ impl RestoreFlow {
                 blk(
                     theme,
                     false,
-                    "This file is not a SENTIENT backup",
-                    "There is no manifest at its start. It may be another program's file, or only part of a split backup.",
-                    &["For a split backup (.001, .002, …), choose the first part, or the folder holding all parts.".into(), "Otherwise, choose another file.".into()],
-                    vec![ui::button("rs-other-file").outline().label("Choose another file").on_click(cx.listener(|f, _, _, cx| f.leave(None, cx))).into_any_element()],
+                    t!("This file is not a SENTIENT backup"),
+                    t!("There is no manifest at its start. It may be another program's file, or only part of a split backup."),
+                    &[t!("For a split backup (.001, .002, …), choose the first part, or the folder holding all parts.").into(), t!("Otherwise, choose another file.").into()],
+                    vec![ui::button("rs-other-file").outline().label(t!("Choose another file")).on_click(cx.listener(|f, _, _, cx| f.leave(None, cx))).into_any_element()],
                 ),
                 false,
             );
@@ -917,7 +922,7 @@ impl RestoreFlow {
             _ => None,
         }) {
             return (
-                blk(theme, false, "The backup could not be read", e, &[], vec![ui::button("rs-check-again").primary().label("Try again").on_click(cx.listener(|f, _, _, cx| f.start_check(cx))).into_any_element()]),
+                blk(theme, false, t!("The backup could not be read"), e, &[], vec![ui::button("rs-check-again").primary().label(t!("Try again")).on_click(cx.listener(|f, _, _, cx| f.start_check(cx))).into_any_element()]),
                 false,
             );
         }
@@ -925,15 +930,15 @@ impl RestoreFlow {
             // R7: reading.
             let (parts, read, total) = self.parts(cx);
             let pct = if total > 0 { read as f32 * 100. / total as f32 } else { 0. };
-            let mut c = card(theme, "Checking the backup", None).child(
+            let mut c = card(theme, t!("Checking the backup"), None).child(
                 h_flex()
                     .gap_3()
                     .items_center()
                     .child(progress_bar(theme, "rs-check-bar", pct, false))
-                    .child(div().flex_shrink_0().text_sm().font_features(ui::tabular()).child(if total > 0 { format!("{} of {}", gb(read), gb(total)) } else { "Reading…".into() })),
+                    .child(div().flex_shrink_0().text_sm().font_features(ui::tabular()).child(if total > 0 { t!("{done} of {total}", done = gb(read), total = gb(total)) } else { t!("Reading…").into() })),
             );
             let mut lines = v_flex().gap_0();
-            for (label, mark, sub) in condense(&parts) {
+            for (label, mark, sub) in condense(&parts, false) {
                 lines = lines.child(check_line(theme, mark, label, sub));
             }
             c = c.child(lines);
@@ -945,10 +950,10 @@ impl RestoreFlow {
                 blk(
                     theme,
                     false,
-                    "This backup needs a newer Platform Manager",
-                    format!("It is in format {}; this Platform Manager reads formats 1 to {}.", i.manifest.format_version, sentient_backup_core::manifest::FORMAT_VERSION),
-                    &[format!("Update the Platform Manager on this computer{}.", if self.target.is_server() { format!(" (and the agent on {} with it)", self.target.name()) } else { String::new() }), "Start the restore again.".into()],
-                    vec![ui::button("rs-update-pm").primary().icon(IconName::RefreshCw).label("Update the Platform Manager").on_click(cx.listener(|f, _, _, cx| f.leave(Some("about"), cx))).into_any_element()],
+                    t!("This backup needs a newer Platform Manager"),
+                    t!("It is in format {format}; this Platform Manager reads formats 1 to {newest}.", format = i.manifest.format_version, newest = sentient_backup_core::manifest::FORMAT_VERSION),
+                    &[if self.target.is_server() { t!("Update the Platform Manager on this computer (and the agent on {server} with it).", server = self.target.name()) } else { t!("Update the Platform Manager on this computer.").into() }, t!("Start the restore again.").into()],
+                    vec![ui::button("rs-update-pm").primary().icon(IconName::RefreshCw).label(t!("Update the Platform Manager")).on_click(cx.listener(|f, _, _, cx| f.leave(Some("about"), cx))).into_any_element()],
                 ),
                 false,
             );
@@ -956,23 +961,24 @@ impl RestoreFlow {
         // B1: a newer schema.
         if i.newer_schema() {
             let here = self.target.instance_name();
-            let v = i.manifest.source.sentient_version.clone().unwrap_or_else(|| "a newer SENTIENT".into());
+            let v = i.manifest.source.sentient_version.clone().unwrap_or_else(|| t!("a newer SENTIENT").into());
             return (
                 v_flex()
                     .gap(px(ui::GAP))
                     .child(blk(
                         theme,
                         false,
-                        "This backup is from a newer SENTIENT",
-                        format!(
-                            "Made on SENTIENT {v} (schema {}). {} runs {} (schema {}) and cannot read newer data.",
-                            i.manifest.source.schema_version.unwrap_or_default(),
-                            capital(&here),
-                            i.here.sentient_version,
-                            i.here.schema_version.unwrap_or_default()
+                        t!("This backup is from a newer SENTIENT"),
+                        t!(
+                            "Made on SENTIENT {version} (schema {schema}). {name} runs {here_version} (schema {here_schema}) and cannot read newer data.",
+                            version = v,
+                            schema = i.manifest.source.schema_version.unwrap_or_default(),
+                            name = capital(&here),
+                            here_version = i.here.sentient_version,
+                            here_schema = i.here.schema_version.unwrap_or_default()
                         ),
-                        &[format!("Update SENTIENT on {here} to {v} or later."), "Start the restore again; this backup stays chosen.".into()],
-                        vec![ui::button("rs-update").primary().icon(IconName::RefreshCw).label("Update SENTIENT").on_click(cx.listener(|f, _, _, cx| f.leave(Some("update"), cx))).into_any_element()],
+                        &[t!("Update SENTIENT on {name} to {version} or later.", name = here, version = v), t!("Start the restore again; this backup stays chosen.").into()],
+                        vec![ui::button("rs-update").primary().icon(IconName::RefreshCw).label(t!("Update SENTIENT")).on_click(cx.listener(|f, _, _, cx| f.leave(Some("update"), cx))).into_any_element()],
                     ))
                     .child(self.compare(theme, &i)),
                 false,
@@ -986,35 +992,40 @@ impl RestoreFlow {
             let mut steps: Vec<String> = Vec::new();
             let mut acts: Vec<AnyElement> = Vec::new();
             if let Some(copy) = i.other_copy.clone() {
-                steps.push(format!("Use the copy in {}, or", copy.parent().map(|p| p.display().to_string()).unwrap_or_default()));
-                let label = format!("Use the copy in {}", copy.parent().map(|p| p.display().to_string()).unwrap_or_default());
+                steps.push(t!("Use the copy in {folder}, or", folder = copy.parent().map(|p| p.display().to_string()).unwrap_or_default()));
+                let label = t!("Use the copy in {folder}", folder = copy.parent().map(|p| p.display().to_string()).unwrap_or_default());
                 acts.push(ui::button("rs-copy").primary().label(label).on_click(cx.listener(move |f, _, _, cx| {
                     f.source.file = copy.clone();
                     f.start_check(cx);
                 })).into_any_element());
             }
-            steps.push(if i.damage_is_months() { "choose another backup, or".into() } else { "choose another backup.".into() });
-            acts.push(ui::button("rs-another").outline().label("Choose another backup").on_click(cx.listener(|f, _, _, cx| f.leave(None, cx))).into_any_element());
+            steps.push(if i.damage_is_months() { t!("choose another backup, or").into() } else { t!("choose another backup.").into() });
+            acts.push(ui::button("rs-another").outline().label(t!("Choose another backup")).on_click(cx.listener(|f, _, _, cx| f.leave(None, cx))).into_any_element());
             if i.damage_is_months() {
                 let months: Vec<String> = names.iter().map(|n| n.trim_start_matches("Telemetry history, ").to_string()).collect();
-                steps.push(format!("restore without {}.", months.join(", ")));
+                steps.push(t!("restore without {months}.", months = months.join(", ")));
                 let skip: Vec<String> = damaged.iter().map(|d| d.0.clone()).collect();
-                acts.push(ui::button("rs-skip").outline().label(format!("Restore without {}", months.join(", "))).on_click(cx.listener(move |f, _, _, cx| {
+                acts.push(ui::button("rs-skip").outline().label(t!("Restore without {months}", months = months.join(", "))).on_click(cx.listener(move |f, _, _, cx| {
                     f.skip = skip.clone();
                     f.step = Step::What;
                     cx.notify();
                 })).into_any_element());
             }
             let marks: Vec<(String, u64, StepMark)> = i.parts.iter().map(|p| (p.label.clone(), p.bytes, if p.ok { StepMark::Done } else { StepMark::Failed })).collect();
-            let parts = card(theme, "Parts", None).child(v_flex().children(condense(&marks).into_iter().map(|(l, m, sub)| check_line(theme, m, l, Some(if m == StepMark::Failed { "does not match".into() } else { sub.map(|s| s.replace("SHA-256 matches", "match")).unwrap_or_else(|| "matches".into()) })))).children(i.missing.iter().map(|m| check_line(theme, StepMark::Failed, sentient_backup_core::restore::member_label(m), Some("missing".into())))));
+            let parts = card(theme, t!("Parts"), None).child(v_flex().children(condense(&marks, true).into_iter().map(|(l, m, sub)| check_line(theme, m, l, Some(if m == StepMark::Failed { t!("does not match").into() } else { sub.unwrap_or_else(|| t!("matches").into()) })))).children(i.missing.iter().map(|m| check_line(theme, StepMark::Failed, sentient_backup_core::restore::member_label(m), Some(t!("missing").into())))));
             return (
                 v_flex()
                     .gap(px(ui::GAP))
                     .child(blk(
                         theme,
                         false,
-                        "This backup is damaged",
-                        format!("{} {} not match its SHA-256. The other {sound} part{} are sound.", names.join(", "), if names.len() == 1 { "does" } else { "do" }, if sound == 1 { "" } else { "s" }),
+                        t!("This backup is damaged"),
+                        match (names.len() == 1, sound == 1) {
+                            (true, true) => t!("{parts} does not match its SHA-256. The other {n} part are sound.", parts = names.join(", "), n = sound),
+                            (true, false) => t!("{parts} does not match its SHA-256. The other {n} parts are sound.", parts = names.join(", "), n = sound),
+                            (false, true) => t!("{parts} do not match its SHA-256. The other {n} part are sound.", parts = names.join(", "), n = sound),
+                            (false, false) => t!("{parts} do not match its SHA-256. The other {n} parts are sound.", parts = names.join(", "), n = sound),
+                        },
                         &steps,
                         acts,
                     ))
@@ -1024,8 +1035,8 @@ impl RestoreFlow {
         }
         // R9: sound.
         let n = i.parts.len();
-        let c = card(theme, "The backup is sound", None)
-            .child(ui::outcome(theme, Tone::Good, format!("Every part matches its SHA-256 ({n} parts, {}). Format {}.", gb(i.file_bytes), i.manifest.format_version)))
+        let c = card(theme, t!("The backup is sound"), None)
+            .child(ui::outcome(theme, Tone::Good, t!("Every part matches its SHA-256 ({n} parts, {size}). Format {format}.", n = n, size = gb(i.file_bytes), format = i.manifest.format_version)))
             .child(self.compare(theme, &i));
         (c, true)
     }
@@ -1042,29 +1053,29 @@ impl RestoreFlow {
                 .min_w(px(240.))
                 .when(enabled, |c| c.on_click(cx.listener(move |f, _, window, cx| f.set_scope(n, window, cx))))
         };
-        let no = "This backup holds no telemetry.".to_string();
+        let no = t!("This backup holds no telemetry.").to_string();
         let options = h_flex()
             .flex_wrap()
             .gap_3()
-            .child(opt(self, 0, "Everything", "Configuration and all telemetry in the backup.".into(), true, cx))
-            .child(opt(self, 1, "Configuration only, without telemetry", "Devices, dashboards, users and settings. Offered even when the backup holds telemetry.".into(), true, cx))
-            .child(opt(self, 2, "Telemetry only", if holds { format!("History from the backup into {here}; its configuration stays.") } else { no.clone() }, holds, cx))
-            .child(opt(self, 3, "Telemetry for a date range", if holds { "From the backup, within the dates you pick.".into() } else { no }, holds, cx));
-        let mut c = card(theme, "What to restore", None).child(options);
+            .child(opt(self, 0, t!("Everything"), t!("Configuration and all telemetry in the backup.").into(), true, cx))
+            .child(opt(self, 1, t!("Configuration only, without telemetry"), t!("Devices, dashboards, users and settings. Offered even when the backup holds telemetry.").into(), true, cx))
+            .child(opt(self, 2, t!("Telemetry only"), if holds { t!("History from the backup into {name}; its configuration stays.", name = here) } else { no.clone() }, holds, cx))
+            .child(opt(self, 3, t!("Telemetry for a date range"), if holds { t!("From the backup, within the dates you pick.").into() } else { no }, holds, cx));
+        let mut c = card(theme, t!("What to restore"), None).child(options);
         let span = i.telemetry_span();
         match self.scope {
             1 => {
                 let live = self.precheck.as_ref().map(|p| p.live.clone());
-                let help = live.as_ref().map(|l| format!("{} of history now. Kept history stays tied to device ids; a device that the backup does not have keeps its history, but nothing shows it.", gb(l.telemetry_bytes))).unwrap_or_else(|| "Kept history stays tied to device ids; a device that the backup does not have keeps its history, but nothing shows it.".into());
+                let help = live.as_ref().map(|l| t!("{size} of history now. Kept history stays tied to device ids; a device that the backup does not have keeps its history, but nothing shows it.", size = gb(l.telemetry_bytes))).unwrap_or_else(|| t!("Kept history stays tied to device ids; a device that the backup does not have keeps its history, but nothing shows it.").into());
                 let mut t = tint(theme)
-                    .child(h_flex().gap_2().items_center().child(div().font_weight(FontWeight::MEDIUM).child(format!("The telemetry on {here} now"))).child(ui::info("rs-keep-help".into(), help.into())))
+                    .child(h_flex().gap_2().items_center().child(div().font_weight(FontWeight::MEDIUM).child(t!("The telemetry on {name} now", name = here))).child(ui::info("rs-keep-help".into(), help.into())))
                     .child({
                         let mut seg = ui::seg_track(theme);
-                        seg = seg.child(ui::seg_item(theme, "rs-keep", "Keep it", self.keep).on_click(cx.listener(|f, _, _, cx| {
+                        seg = seg.child(ui::seg_item(theme, "rs-keep", t!("Keep it"), self.keep).on_click(cx.listener(|f, _, _, cx| {
                             f.keep = true;
                             f.start_precheck(cx);
                         })));
-                        seg = seg.child(ui::seg_item(theme, "rs-clear", "Clear it", !self.keep).on_click(cx.listener(|f, _, _, cx| {
+                        seg = seg.child(ui::seg_item(theme, "rs-clear", t!("Clear it"), !self.keep).on_click(cx.listener(|f, _, _, cx| {
                             f.keep = false;
                             f.precheck = None;
                             cx.notify();
@@ -1074,13 +1085,20 @@ impl RestoreFlow {
                 let orphans = self.precheck.as_ref().and_then(|p| p.orphans.clone());
                 t = if self.keep {
                     t.child(ui::outcome(theme, Tone::Neutral, match orphans {
-                        Some((names, n)) if n > 0 => format!("Telemetry of {n} device{} not in the backup stays without a device ({}{}). It is removed with the next retention clean-up or by hand.", if n == 1 { "" } else { "s" }, names.join(", "), if n > names.len() { ", …" } else { "" }),
-                        Some(_) => "Every device with telemetry here is in the backup: the kept history stays with its devices.".into(),
-                        None if self.pre.read(cx).is_running() => "Looking for telemetry the backup has no device for…".into(),
-                        None => "Telemetry of devices the backup does not have stays without a device. It is removed with the next retention clean-up or by hand.".into(),
+                        Some((names, n)) if n > 0 => {
+                            let list = format!("{}{}", names.join(", "), if n > names.len() { ", …" } else { "" });
+                            if n == 1 {
+                                t!("Telemetry of {n} device not in the backup stays without a device ({devices}). It is removed with the next retention clean-up or by hand.", n = n, devices = list)
+                            } else {
+                                t!("Telemetry of {n} devices not in the backup stays without a device ({devices}). It is removed with the next retention clean-up or by hand.", n = n, devices = list)
+                            }
+                        }
+                        Some(_) => t!("Every device with telemetry here is in the backup: the kept history stays with its devices.").into(),
+                        None if self.pre.read(cx).is_running() => t!("Looking for telemetry the backup has no device for…").into(),
+                        None => t!("Telemetry of devices the backup does not have stays without a device. It is removed with the next retention clean-up or by hand.").into(),
                     }))
                 } else {
-                    t.child(ui::outcome(theme, Tone::Warn, format!("The history on {here} is deleted after the switch. The data from before is kept beside it until you remove it.")))
+                    t.child(ui::outcome(theme, Tone::Warn, t!("The history on {name} is deleted after the switch. The data from before is kept beside it until you remove it.", name = here)))
                 };
                 c = c.child(t);
             }
@@ -1103,24 +1121,24 @@ impl RestoreFlow {
                                 .flex_wrap()
                                 .gap_2()
                                 .items_center()
-                                .child(div().w(px(44.)).text_sm().text_color(theme.muted_foreground).child("From"))
+                                .child(div().w(px(44.)).text_sm().text_color(theme.muted_foreground).child(t!("From")))
                                 .child(div().w(px(150.)).child(Input::new(&self.from).suffix(icon("calendar").size(px(15.)).text_color(theme.muted_foreground))))
-                                .child(div().w(px(24.)).text_sm().text_color(theme.muted_foreground).child("to"))
+                                .child(div().w(px(24.)).text_sm().text_color(theme.muted_foreground).child(t!("to")))
                                 .child(div().w(px(150.)).child(Input::new(&self.to).suffix(icon("calendar").size(px(15.)).text_color(theme.muted_foreground))))
-                                .child(muted(theme, if self.range_valid(cx) { format!("{months} of {all} months · about {}", gb(bytes)) } else { "The first day must come before the last.".into() })),
+                                .child(muted(theme, if self.range_valid(cx) { t!("{months} of {all} months · about {size}", months = months, all = all, size = gb(bytes)) } else { t!("The first day must come before the last.").into() })),
                         )
-                        .child(muted(theme, format!("Telemetry on {here} for the same dates is replaced; other dates stay."))),
+                        .child(muted(theme, t!("Telemetry on {name} for the same dates is replaced; other dates stay.", name = here))),
                 );
             }
             _ => {}
         }
         if !holds {
-            c = c.child(muted(theme, "This backup was made with “Configuration only”, so it holds no telemetry. Everything restores its configuration."));
+            c = c.child(muted(theme, t!("This backup was made with “Configuration only”, so it holds no telemetry. Everything restores its configuration.")));
         } else if let Some((a, b)) = span {
-            c = c.child(muted(theme, format!("The backup holds telemetry from {} to {}.", day_label(a), day_label(b - 1))));
+            c = c.child(muted(theme, t!("The backup holds telemetry from {from} to {to}.", from = day_label(a), to = day_label(b - 1))));
         }
         if !self.skip.is_empty() {
-            c = c.child(ui::outcome(theme, Tone::Warn, format!("Left out: {}.", self.skip.iter().map(|p| sentient_backup_core::restore::member_label(p)).collect::<Vec<_>>().join(", "))));
+            c = c.child(ui::outcome(theme, Tone::Warn, t!("Left out: {parts}.", parts = self.skip.iter().map(|p| sentient_backup_core::restore::member_label(p)).collect::<Vec<_>>().join(", "))));
         }
         (c, self.range_valid(cx))
     }
@@ -1128,7 +1146,7 @@ impl RestoreFlow {
     fn where_view(&mut self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> (Div, bool) {
         let here = self.target.instance_name();
         if self.into_live() {
-            let c = card(theme, "Where to restore", None).child(ui::radio_card(theme, "rs-place-live", format!("Into the running data of {here}"), "SENTIENT keeps running; the backup's telemetry is added to its own. Rows already there for the same device, key and time stay as they are.", true));
+            let c = card(theme, t!("Where to restore"), None).child(ui::radio_card(theme, "rs-place-live", t!("Into the running data of {name}", name = here), t!("SENTIENT keeps running; the backup's telemetry is added to its own. Rows already there for the same device, key and time stay as they are."), true));
             return (c, true);
         }
         let opt = |f: &Self, n: usize, title: String, desc: &str, enabled: bool, why: Option<&str>, cx: &mut Context<Self>| {
@@ -1145,12 +1163,19 @@ impl RestoreFlow {
                 })))
         };
         let server = self.target.is_server();
-        let c = card(theme, "Where to restore", None).child(
+        let ch = self.inspection.as_ref().is_some_and(|i| i.here.database_type.contains("ClickHouse"));
+        let keeps = match (server, ch) {
+            (true, true) => t!("This server keeps its own PostgreSQL, ClickHouse, ports and licence; only the data inside is replaced."),
+            (true, false) => t!("This server keeps its own PostgreSQL, ports and licence; only the data inside is replaced."),
+            (false, true) => t!("This computer keeps its own PostgreSQL, ClickHouse, ports and licence; only the data inside is replaced."),
+            (false, false) => t!("This computer keeps its own PostgreSQL, ports and licence; only the data inside is replaced."),
+        };
+        let c = card(theme, t!("Where to restore"), None).child(
             v_flex()
                 .gap_3()
-                .child(opt(self, 0, format!("Replace the data of {here}"), &format!("{} keeps its own PostgreSQL{}, ports and licence; only the data inside is replaced.", if server { "This server" } else { "This computer" }, if self.inspection.as_ref().is_some_and(|i| i.here.database_type.contains("ClickHouse")) { ", ClickHouse" } else { "" }), true, None, cx))
-                .child(opt(self, 1, format!("A new instance on {}", if server { here.clone() } else { "this computer".into() }), "Beside the current one, on other ports. Good to look at the backup first.", false, Some("Set up SENTIENT on that server first (Instances > Add), then restore there with Replace."), cx))
-                .child(opt(self, 2, "A new instance on another server".into(), "Pick a server; SENTIENT is set up there and the backup restored into it.", false, Some("Set up SENTIENT on that server first (Instances > Add), then restore there with Replace."), cx)),
+                .child(opt(self, 0, t!("Replace the data of {name}", name = here), keeps, true, None, cx))
+                .child(opt(self, 1, t!("A new instance on {name}", name = if server { here.clone() } else { t!("this computer").into() }), t!("Beside the current one, on other ports. Good to look at the backup first."), false, Some(t!("Set up SENTIENT on that server first (Instances > Add), then restore there with Replace.")), cx))
+                .child(opt(self, 2, t!("A new instance on another server").into(), t!("Pick a server; SENTIENT is set up there and the backup restored into it."), false, Some(t!("Set up SENTIENT on that server first (Instances > Add), then restore there with Replace.")), cx)),
         );
         (c, self.place == 0)
     }
@@ -1159,7 +1184,8 @@ impl RestoreFlow {
 /// The check's lines, short: a run of three or more telemetry months
 /// already checked reads as one line, and the parts still to come after
 /// the next two as "and N more".
-fn condense(parts: &[(String, u64, StepMark)]) -> Vec<(String, StepMark, Option<String>)> {
+/// `damaged`: the damaged backup's list, its notes short ("match").
+fn condense(parts: &[(String, u64, StepMark)], damaged: bool) -> Vec<(String, StepMark, Option<String>)> {
     const T: &str = "Telemetry history, ";
     let mut out: Vec<(String, StepMark, Option<String>)> = Vec::new();
     let mut i = 0;
@@ -1172,7 +1198,7 @@ fn condense(parts: &[(String, u64, StepMark)]) -> Vec<(String, StepMark, Option<
                 j += 1;
             }
             if j - i >= 3 {
-                out.push((format!("{T}{} – {}", &parts[i].0[T.len()..], &parts[j - 1].0[T.len()..]), StepMark::Done, Some(format!("{} parts, SHA-256 matches", j - i))));
+                out.push((format!("{T}{} – {}", &parts[i].0[T.len()..], &parts[j - 1].0[T.len()..]), StepMark::Done, Some(if damaged { t!("{n} parts, match", n = j - i) } else { t!("{n} parts, SHA-256 matches", n = j - i) })));
                 i = j;
                 continue;
             }
@@ -1181,11 +1207,11 @@ fn condense(parts: &[(String, u64, StepMark)]) -> Vec<(String, StepMark, Option<
             todo += 1;
             if todo > 2 {
                 let rest = parts.len() - i;
-                out.push((format!("and {rest} more part{}", if rest == 1 { "" } else { "s" }), StepMark::Todo, None));
+                out.push((if rest == 1 { t!("and {n} more part", n = rest) } else { t!("and {n} more parts", n = rest) }, StepMark::Todo, None));
                 break;
             }
         }
-        let sub = (*mark == StepMark::Done && i > 0).then(|| "SHA-256 matches".to_string());
+        let sub = (*mark == StepMark::Done && i > 0).then(|| if damaged { t!("match") } else { t!("SHA-256 matches") }.to_string());
         out.push((label.clone(), *mark, sub));
         i += 1;
     }
@@ -1223,23 +1249,23 @@ impl RestoreFlow {
             })
             .collect();
         if short {
-            table(theme, &[1.3, 2.6, 0.75, 0.75, 0.75], &["Disk", "Used for", "Needs", "Free", "Short"], rows, 13.5)
+            table(theme, &[1.3, 2.6, 0.75, 0.75, 0.75], &[t!("Disk"), t!("Used for"), t!("Needs"), t!("Free"), t!("Short")], rows, 13.5)
         } else {
-            table(theme, &[1.3, 2.6, 0.8, 0.8, 0.4], &["Disk", "Used for", "Needs", "Free", ""], rows, 13.5)
+            table(theme, &[1.3, 2.6, 0.8, 0.8, 0.4], &[t!("Disk"), t!("Used for"), t!("Needs"), t!("Free"), ""], rows, 13.5)
         }
     }
 
     fn precheck_view(&mut self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> (Div, bool) {
         let here = self.target.instance_name();
         if let Some(e) = self.pre_error.clone() {
-            return (blk(theme, false, "The pre-check could not run", e, &[], vec![ui::button("rs-pre-again").primary().label("Try again").on_click(cx.listener(|f, _, _, cx| f.start_precheck(cx))).into_any_element()]), false);
+            return (blk(theme, false, t!("The pre-check could not run"), e, &[], vec![ui::button("rs-pre-again").primary().label(t!("Try again")).on_click(cx.listener(|f, _, _, cx| f.start_precheck(cx))).into_any_element()]), false);
         }
         let Some(p) = self.precheck.clone() else {
             let job = self.pre.read(cx);
             let step = job.step().to_string();
             return (
-                card(theme, "Pre-check", None)
-                    .child(h_flex().gap_2().items_center().child(Icon::new(IconName::LoaderCircle).size(px(14.)).text_color(theme.primary)).child(muted(theme, if step.is_empty() { "Checking…".to_string() } else { format!("{step}…") })))
+                card(theme, t!("Pre-check"), None)
+                    .child(h_flex().gap_2().items_center().child(Icon::new(IconName::LoaderCircle).size(px(14.)).text_color(theme.primary)).child(muted(theme, if step.is_empty() { t!("Checking…").to_string() } else { format!("{step}…") })))
                     .child(ui::skeleton_block(theme, "rs-pre-sk1", relative(1.).into(), 120.))
                     .child(ui::skeleton_line(theme, "rs-pre-sk2", 280.)),
                 false,
@@ -1254,12 +1280,12 @@ impl RestoreFlow {
             out = out.child(blk(
                 theme,
                 false,
-                format!("ClickHouse on {here} is not answering"),
-                format!("The history goes into ClickHouse. {ch}"),
-                &["Start ClickHouse in Control, or Repair if it does not start.".into()],
+                t!("ClickHouse on {name} is not answering", name = here),
+                t!("The history goes into ClickHouse. {problem}", problem = ch),
+                &[t!("Start ClickHouse in Control, or Repair if it does not start.").into()],
                 vec![
-                    ui::button("rs-open-control").outline().icon(icon("power")).label("Open Control").on_click(cx.listener(|f, _, _, cx| f.leave(Some("control"), cx))).into_any_element(),
-                    ui::button("rs-open-repair").outline().icon(icon("wrench")).label("Repair").on_click(cx.listener(|f, _, _, cx| f.leave(Some("repair"), cx))).into_any_element(),
+                    ui::button("rs-open-control").outline().icon(icon("power")).label(t!("Open Control")).on_click(cx.listener(|f, _, _, cx| f.leave(Some("control"), cx))).into_any_element(),
+                    ui::button("rs-open-repair").outline().icon(icon("wrench")).label(t!("Repair")).on_click(cx.listener(|f, _, _, cx| f.leave(Some("repair"), cx))).into_any_element(),
                 ],
             ));
         }
@@ -1273,45 +1299,50 @@ impl RestoreFlow {
             let safety_here = what.iter().any(|w| w.contains("safety"));
             let temp_here = what.iter().any(|w| w.contains("unpacking"));
             if safety_here || temp_here {
-                steps.push("Put the safety backup or the temporary files on a disk with room, or".to_string());
+                steps.push(t!("Put the safety backup or the temporary files on a disk with room, or").to_string());
             }
             if i.has_telemetry() && self.scope != 1 {
-                steps.push("restore a shorter range of telemetry, or".into());
+                steps.push(t!("restore a shorter range of telemetry, or").into());
             }
-            steps.push(format!("free space on {}, or", d.disk));
+            // The last step ends the sentence.
             if safety_here {
-                steps.push("skip the safety backup.".into());
-            } else if let Some(l) = steps.last_mut() {
-                *l = l.trim_end_matches(", or").to_string() + ".";
+                steps.push(t!("free space on {disk}, or", disk = d.disk));
+                steps.push(t!("skip the safety backup.").into());
+            } else {
+                steps.push(t!("free space on {disk}.", disk = d.disk));
             }
             if safety_here {
-                acts.push(ui::button("rs-safety-dir").outline().icon(IconName::Folder).label("Safety backup on another disk").on_click(cx.listener(|f, _, window, cx| f.choose_dir(true, window, cx))).into_any_element());
+                acts.push(ui::button("rs-safety-dir").outline().icon(IconName::Folder).label(t!("Safety backup on another disk")).on_click(cx.listener(|f, _, window, cx| f.choose_dir(true, window, cx))).into_any_element());
             }
             if temp_here {
-                acts.push(ui::button("rs-temp-dir").outline().icon(IconName::Folder).label("Temporary files on another disk").on_click(cx.listener(|f, _, window, cx| f.choose_dir(false, window, cx))).into_any_element());
+                acts.push(ui::button("rs-temp-dir").outline().icon(IconName::Folder).label(t!("Temporary files on another disk")).on_click(cx.listener(|f, _, window, cx| f.choose_dir(false, window, cx))).into_any_element());
             }
             if i.has_telemetry() && self.scope != 1 {
-                acts.push(ui::button("rs-shorter").outline().icon(icon("calendar")).label("Restore a shorter date range").on_click(cx.listener(|f, _, window, cx| {
+                acts.push(ui::button("rs-shorter").outline().icon(icon("calendar")).label(t!("Restore a shorter date range")).on_click(cx.listener(|f, _, window, cx| {
                     f.set_scope(3, window, cx);
                     f.step = Step::What;
                     cx.notify();
                 })).into_any_element());
             }
             let mut acts2: Vec<AnyElement> = vec![
-                h_flex().gap_1().items_center().child(ui::button("rs-free-files").outline().icon(IconName::Folder).label("Free space in Files").on_click(cx.listener(|f, _, _, cx| f.leave(Some("files"), cx)))).child(ui::info("rs-free-files-i".into(), format!("Opens Files on {here} at the largest folders on {}.", d.disk).into())).into_any_element(),
-                ui::button("rs-move-data").outline().icon(icon("move-disk")).label("Move data to another disk").on_click(cx.listener(|f, _, window, cx| {
+                h_flex().gap_1().items_center().child(ui::button("rs-free-files").outline().icon(IconName::Folder).label(t!("Free space in Files")).on_click(cx.listener(|f, _, _, cx| f.leave(Some("files"), cx)))).child(ui::info("rs-free-files-i".into(), t!("Opens Files on {name} at the largest folders on {disk}.", name = here, disk = d.disk).into())).into_any_element(),
+                ui::button("rs-move-data").outline().icon(icon("move-disk")).label(t!("Move data to another disk")).on_click(cx.listener(|f, _, window, cx| {
                     f.target.open_move_data(window, cx);
                 })).into_any_element(),
             ];
             if safety_here {
-                acts2.push(ui::button("rs-skip-safety").ghost().label("Skip the safety backup").on_click(cx.listener(|f, _, window, cx| f.ask_skip_safety(window, cx))).into_any_element());
+                acts2.push(ui::button("rs-skip-safety").ghost().label(t!("Skip the safety backup")).on_click(cx.listener(|f, _, window, cx| f.ask_skip_safety(window, cx))).into_any_element());
             }
             out = out.child(
                 blk(
                     theme,
                     false,
-                    format!("Not enough free disk on {}", d.disk),
-                    format!("The restore needs about {} on {} with {} left free, and {} is free.{}", gb(d.need), d.disk, gb(p.min_free), d.free.map(gb).unwrap_or_default(), if others_ok { " The other disks have room." } else { "" }),
+                    t!("Not enough free disk on {disk}", disk = d.disk),
+                    if others_ok {
+                        t!("The restore needs about {need} on {disk} with {min} left free, and {free} is free. The other disks have room.", need = gb(d.need), disk = d.disk, min = gb(p.min_free), free = d.free.map(gb).unwrap_or_default())
+                    } else {
+                        t!("The restore needs about {need} on {disk} with {min} left free, and {free} is free.", need = gb(d.need), disk = d.disk, min = gb(p.min_free), free = d.free.map(gb).unwrap_or_default())
+                    },
                     &steps,
                     acts,
                 )
@@ -1321,51 +1352,56 @@ impl RestoreFlow {
             return (out, false);
         }
         let windows = self.target.windows();
-        let mut rows: Vec<(AnyElement, AnyElement)> = vec![(txt("Size"), txt(format!("{} file · about {} once restored", gb(i.file_bytes), gb(p.restored_bytes))))];
+        let mut rows: Vec<(AnyElement, AnyElement)> = vec![(txt(t!("Size")), txt(t!("{file} file · about {restored} once restored", file = gb(i.file_bytes), restored = gb(p.restored_bytes))))];
         let down = if self.into_live() {
-            "SENTIENT keeps running".to_string()
+            t!("SENTIENT keeps running").to_string()
         } else if windows {
-            format!("SENTIENT is down about {}: the SENTIENT service stops and starts", mins(p.estimate.downtime_secs))
+            t!("SENTIENT is down about {time}: the SENTIENT service stops and starts", time = mins(p.estimate.downtime_secs))
         } else {
-            format!("SENTIENT is down about {}, at the switch", mins(p.estimate.downtime_secs))
+            t!("SENTIENT is down about {time}, at the switch", time = mins(p.estimate.downtime_secs))
         };
-        let c = card(theme, "Pre-check", None)
+        let c = card(theme, t!("Pre-check"), None)
             .child(kv(theme, std::mem::take(&mut rows)))
-            .child(div().text_sm().font_weight(FontWeight::MEDIUM).child("Space, per disk"))
+            .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(t!("Space, per disk")))
             .child(self.disk_table(theme, &p, false))
             .child(kv(
                 theme,
                 vec![
-                    (txt("Takes about"), txt(format!("{} · {down}", mins(p.estimate.total_secs)))),
-                    (txt("After the restore"), txt(p.upgrade.clone().unwrap_or_else(|| if self.into_live() { "Nothing to upgrade: only telemetry is added".into() } else { "The same schema: nothing to upgrade".into() }))),
+                    (txt(t!("Takes about")), txt(format!("{} · {down}", mins(p.estimate.total_secs)))),
+                    (txt(t!("After the restore")), txt(p.upgrade.clone().unwrap_or_else(|| if self.into_live() { t!("Nothing to upgrade: only telemetry is added").into() } else { t!("The same schema: nothing to upgrade").into() }))),
                     (
-                        h_flex().gap_1().items_center().child("While it runs").child(ui::info("rs-watch".into(), format!("The restore stops and rolls back when free space on any of these disks falls under {}.", gb(p.min_free)).into())).into_any_element(),
-                        txt(format!("Stops cleanly under {} free on any disk", gb(p.min_free))),
+                        h_flex().gap_1().items_center().child(t!("While it runs")).child(ui::info("rs-watch".into(), t!("The restore stops and rolls back when free space on any of these disks falls under {size}.", size = gb(p.min_free)).into())).into_any_element(),
+                        txt(t!("Stops cleanly under {size} free on any disk", size = gb(p.min_free))),
                     ),
                 ],
             ))
             .when_some(p.orphans.clone().filter(|o| o.1 > 0 && self.scope == 1 && self.keep), |c, (names, n)| {
-                c.child(ui::outcome(theme, Tone::Neutral, format!("Telemetry of {n} device{} not in the backup stays without a device ({}{}). It is removed with the next retention clean-up or by hand.", if n == 1 { "" } else { "s" }, names.join(", "), if n > names.len() { ", …" } else { "" })))
+                let list = format!("{}{}", names.join(", "), if n > names.len() { ", …" } else { "" });
+                c.child(ui::outcome(theme, Tone::Neutral, if n == 1 {
+                    t!("Telemetry of {n} device not in the backup stays without a device ({devices}). It is removed with the next retention clean-up or by hand.", n = n, devices = list)
+                } else {
+                    t!("Telemetry of {n} devices not in the backup stays without a device ({devices}). It is removed with the next retention clean-up or by hand.", n = n, devices = list)
+                }))
             })
-            .when(safety_on && self.skip_safety, |c| c.child(ui::outcome(theme, Tone::Warn, "No safety backup: you chose to restore without it.")));
+            .when(safety_on && self.skip_safety, |c| c.child(ui::outcome(theme, Tone::Warn, t!("No safety backup: you chose to restore without it."))));
         (out.child(c), true)
     }
 
     fn settings_view(&mut self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> (Div, bool) {
         let Some(p) = self.precheck.clone() else { return (div(), false) };
         let here = self.target.instance_name();
-        let here_cap = if self.target.is_server() { here.clone() } else { "This instance".into() };
-        let mut c = card(theme, "Settings that differ", None);
+        let here_cap = if self.target.is_server() { here.clone() } else { t!("This instance").into() };
+        let mut c = card(theme, t!("Settings that differ"), None);
         if !p.recorded {
-            c = c.child(ui::outcome(theme, Tone::Neutral, format!("This backup was made before settings were recorded (Platform Manager 0.8.0 or earlier). Only the SENTIENT version, database type and file store paths can be compared; everything else stays as it is on {here}.")));
+            c = c.child(ui::outcome(theme, Tone::Neutral, t!("This backup was made before settings were recorded (Platform Manager 0.8.0 or earlier). Only the SENTIENT version, database type and file store paths can be compared; everything else stays as it is on {name}.", name = here)));
         } else {
             c = c.child(
                 h_flex()
                     .gap_3()
                     .items_center()
-                    .child(muted(theme, format!("{} differ · {} are the same", p.settings.len(), p.same)))
+                    .child(muted(theme, t!("{differ} differ · {same} are the same", differ = p.settings.len(), same = p.same)))
                     .when(p.settings.len() > 8, |r| {
-                        r.child(ui::button("rs-show-all").ghost().label(if self.show_all { "Show fewer" } else { "Show all" }).on_click(cx.listener(|f, _, _, cx| {
+                        r.child(ui::button("rs-show-all").ghost().label(if self.show_all { t!("Show fewer") } else { t!("Show all") }).on_click(cx.listener(|f, _, _, cx| {
                             f.show_all = !f.show_all;
                             cx.notify();
                         })))
@@ -1378,13 +1414,13 @@ impl RestoreFlow {
         for r in shown {
             let key = r.key.clone();
             let choice: AnyElement = match r.kind {
-                SettingKind::Fixed => muted(theme, if self.target.is_server() { "This server's" } else { "This computer's" }).into_any_element(),
-                SettingKind::Gateway => ui::button(SharedString::from(format!("rs-gw-{key}"))).ghost().label("Open Gateway after").on_click(cx.listener(|f, _, _, cx| f.leave(Some("gateway"), cx))).into_any_element(),
+                SettingKind::Fixed => muted(theme, if self.target.is_server() { t!("This server's") } else { t!("This computer's") }).into_any_element(),
+                SettingKind::Gateway => ui::button(SharedString::from(format!("rs-gw-{key}"))).ghost().label(t!("Open Gateway after")).on_click(cx.listener(|f, _, _, cx| f.leave(Some("gateway"), cx))).into_any_element(),
                 SettingKind::Locked => {
                     licence = Some(r.backup.clone());
                     let mut seg = ui::seg_track(theme);
-                    seg = seg.child(ui::seg_item(theme, SharedString::from(format!("rs-k-{key}")), "Keep current", true).text_size(px(12.5)).h(px(26.)));
-                    seg = seg.child(ui::seg_item(theme, SharedString::from(format!("rs-b-{key}")), "Use from backup", false).text_size(px(12.5)).h(px(26.)).opacity(0.45).cursor_default());
+                    seg = seg.child(ui::seg_item(theme, SharedString::from(format!("rs-k-{key}")), t!("Keep current"), true).text_size(px(12.5)).h(px(26.)));
+                    seg = seg.child(ui::seg_item(theme, SharedString::from(format!("rs-b-{key}")), t!("Use from backup"), false).text_size(px(12.5)).h(px(26.)).opacity(0.45).cursor_default());
                     seg.into_any_element()
                 }
                 SettingKind::Choice { .. } | SettingKind::DatabaseType => {
@@ -1392,7 +1428,7 @@ impl RestoreFlow {
                     let (k1, k2) = (key.clone(), key.clone());
                     let db = r.kind == SettingKind::DatabaseType;
                     let mut seg = ui::seg_track(theme);
-                    seg = seg.child(ui::seg_item(theme, SharedString::from(format!("rs-k-{key}")), "Keep current", !on).text_size(px(12.5)).h(px(26.)).on_click(cx.listener(move |f, _, _, cx| {
+                    seg = seg.child(ui::seg_item(theme, SharedString::from(format!("rs-k-{key}")), t!("Keep current"), !on).text_size(px(12.5)).h(px(26.)).on_click(cx.listener(move |f, _, _, cx| {
                         if db {
                             f.db_type_backup = false;
                         } else {
@@ -1400,7 +1436,7 @@ impl RestoreFlow {
                         }
                         cx.notify();
                     })));
-                    seg = seg.child(ui::seg_item(theme, SharedString::from(format!("rs-b-{key}")), "Use from backup", on).text_size(px(12.5)).h(px(26.)).on_click(cx.listener(move |f, _, _, cx| {
+                    seg = seg.child(ui::seg_item(theme, SharedString::from(format!("rs-b-{key}")), t!("Use from backup"), on).text_size(px(12.5)).h(px(26.)).on_click(cx.listener(move |f, _, _, cx| {
                         if db {
                             f.db_type_backup = true;
                         } else {
@@ -1416,7 +1452,7 @@ impl RestoreFlow {
                 rows.push(vec![v_flex()
                     .gap_1()
                     .child(div().font_weight(FontWeight::MEDIUM).child(r.label.clone()))
-                    .child(div().text_size(px(12.5)).child(format!("In the backup: {} · Here: {}", r.backup, r.here)))
+                    .child(div().text_size(px(12.5)).child(t!("In the backup: {backup} · Here: {here}", backup = r.backup, here = r.here)))
                     .child(h_flex().child(choice))
                     .child(div().text_size(px(12.5)).text_color(theme.muted_foreground).child(r.why.clone()))
                     .into_any_element()]);
@@ -1425,12 +1461,12 @@ impl RestoreFlow {
             rows.push(vec![txt(r.label.clone()), div().text_size(px(12.5)).child(r.backup.clone()).into_any_element(), div().text_size(px(12.5)).child(r.here.clone()).into_any_element(), choice, div().text_size(px(12.5)).text_color(theme.muted_foreground).child(r.why.clone()).into_any_element()]);
         }
         if !p.recorded && !ui::narrow() {
-            rows.push(vec![txt("Ports, URL, TLS, environment, gateways"), muted(theme, "Not recorded").into_any_element(), txt("As now"), muted(theme, "Keep current").into_any_element(), muted(theme, "Nothing to compare with").into_any_element()]);
+            rows.push(vec![txt(t!("Ports, URL, TLS, environment, gateways")), muted(theme, t!("Not recorded")).into_any_element(), txt(t!("As now")), muted(theme, t!("Keep current")).into_any_element(), muted(theme, t!("Nothing to compare with")).into_any_element()]);
         }
         if rows.is_empty() {
-            c = c.child(ui::outcome(theme, Tone::Good, "Every recorded setting is the same as here."));
+            c = c.child(ui::outcome(theme, Tone::Good, t!("Every recorded setting is the same as here.")));
         } else {
-            c = c.child(if ui::narrow() { table(theme, &[1.0], &["Setting"], rows, 13.) } else { table(theme, &[1.0, 1.25, 1.25, 1.75, 1.35], &["Setting", "In the backup", &format!("On {here_cap}"), "Use", "Why"], rows, 13.) });
+            c = c.child(if ui::narrow() { table(theme, &[1.0], &[t!("Setting")], rows, 13.) } else { table(theme, &[1.0, 1.25, 1.25, 1.75, 1.35], &[t!("Setting"), t!("In the backup"), &t!("On {name}", name = here_cap), t!("Use"), t!("Why")], rows, 13.) });
         }
         let mut out = v_flex().gap(px(ui::GAP));
         let mut ok = true;
@@ -1441,29 +1477,36 @@ impl RestoreFlow {
             out = out.child(blk(
                 theme,
                 false,
-                format!("{} cannot run on {} as it is", capital(&here), i.database_type),
-                format!("You chose “Use from backup” for the database type. {} runs {}; a restore keeps the instance's type and converts the history.", capital(&here), i.here.database_type),
-                &[format!("Keep this {}'s type: the history is converted to {} (every direction works), or", if self.target.is_server() { "server" } else { "computer" }, i.here.database_type.trim_start_matches("PostgreSQL + ")), format!("change {here} to {} in Migration, then restore again.", i.database_type)],
+                t!("{name} cannot run on {database} as it is", name = capital(&here), database = i.database_type),
+                t!("You chose “Use from backup” for the database type. {name} runs {database}; a restore keeps the instance's type and converts the history.", name = capital(&here), database = i.here.database_type),
+                &[
+                    if self.target.is_server() {
+                        t!("Keep this server's type: the history is converted to {database} (every direction works), or", database = i.here.database_type.trim_start_matches("PostgreSQL + "))
+                    } else {
+                        t!("Keep this computer's type: the history is converted to {database} (every direction works), or", database = i.here.database_type.trim_start_matches("PostgreSQL + "))
+                    },
+                    t!("change {name} to {database} in Migration, then restore again.", name = here, database = i.database_type),
+                ],
                 vec![
-                    ui::button("rs-keep-type").primary().label(if self.target.is_server() { "Keep this server's type" } else { "Keep this computer's type" }).on_click(cx.listener(|f, _, _, cx| {
+                    ui::button("rs-keep-type").primary().label(if self.target.is_server() { t!("Keep this server's type") } else { t!("Keep this computer's type") }).on_click(cx.listener(|f, _, _, cx| {
                         f.db_type_backup = false;
                         cx.notify();
                     })).into_any_element(),
-                    ui::button("rs-open-migration").outline().icon(icon("arrow-left-right")).label("Open Migration").on_click(cx.listener(|f, _, _, cx| f.leave(Some("migration"), cx))).into_any_element(),
+                    ui::button("rs-open-migration").outline().icon(icon("arrow-left-right")).label(t!("Open Migration")).on_click(cx.listener(|f, _, _, cx| f.leave(Some("migration"), cx))).into_any_element(),
                 ],
             ));
         }
         out = out.child(c);
         if let Some(b) = licence {
             // B7: the licence stays here.
-            let bound = b.split("bound to ").nth(1).unwrap_or("its machine").to_string();
+            let bound = b.split("bound to ").nth(1).unwrap_or(t!("its machine")).to_string();
             out = out.child(blk(
                 theme,
                 true,
-                format!("The licence stays with {here}"),
-                format!("The backup comes from {bound}, whose licence is bound to that machine's hardware. It is not carried over. {} keeps its own licence.", capital(&here)),
-                &[format!("After the restore, check Licence on {here}."), format!("If {here} has none yet, activate one or request a demo licence.")],
-                vec![Checkbox::new("rs-open-licence").label("Open Licence when the restore is done").checked(self.open_licence_after).on_change(cx.listener(|f, v: &bool, _, cx| {
+                t!("The licence stays with {name}", name = here),
+                t!("The backup comes from {source}, whose licence is bound to that machine's hardware. It is not carried over. {name} keeps its own licence.", source = bound, name = capital(&here)),
+                &[t!("After the restore, check Licence on {name}.", name = here), t!("If {name} has none yet, activate one or request a demo licence.", name = here)],
+                vec![Checkbox::new("rs-open-licence").label(t!("Open Licence when the restore is done")).checked(self.open_licence_after).on_change(cx.listener(|f, v: &bool, _, cx| {
                     f.open_licence_after = *v;
                     cx.notify();
                 })).into_any_element()],
@@ -1483,15 +1526,16 @@ impl RestoreFlow {
         let live = p.as_ref().map(|p| p.live.clone()).unwrap_or_default();
         let into_live = self.into_live();
         let scope = self.scope(cx);
-        let title = if into_live { format!("Add the backup's telemetry to {here}?") } else { format!("Replace the data of {here}?") };
+        let title = if into_live { t!("Add the backup's telemetry to {name}?", name = here) } else { t!("Replace the data of {name}?", name = here) };
         let replaced = match &scope {
-            Scope::Everything => format!("Devices, dashboards, users and settings ({} devices, {} dashboards, {} users), and all telemetry, from {backup}", live.devices, live.dashboards, live.users),
-            Scope::Configuration => format!("Devices, dashboards, users and settings ({} devices, {} dashboards, {} users), from {backup}; the telemetry {}", live.devices, live.dashboards, live.users, if self.keep { "stays" } else { "is cleared" }),
-            Scope::TelemetryOnly => format!("Nothing: the telemetry from {backup} is added; rows already there stay"),
-            Scope::Range { .. } => format!("The telemetry {}", scope.label().trim_start_matches("Telemetry ")),
+            Scope::Everything => t!("Devices, dashboards, users and settings ({devices} devices, {dashboards} dashboards, {users} users), and all telemetry, from {backup}", devices = live.devices, dashboards = live.dashboards, users = live.users, backup = backup),
+            Scope::Configuration if self.keep => t!("Devices, dashboards, users and settings ({devices} devices, {dashboards} dashboards, {users} users), from {backup}; the telemetry stays", devices = live.devices, dashboards = live.dashboards, users = live.users, backup = backup),
+            Scope::Configuration => t!("Devices, dashboards, users and settings ({devices} devices, {dashboards} dashboards, {users} users), from {backup}; the telemetry is cleared", devices = live.devices, dashboards = live.dashboards, users = live.users, backup = backup),
+            Scope::TelemetryOnly => t!("Nothing: the telemetry from {backup} is added; rows already there stay", backup = backup),
+            Scope::Range { .. } => t!("The telemetry {range}", range = scope.label().trim_start_matches("Telemetry ")),
         };
         let kept: Vec<String> = {
-            let mut v = vec!["Licence".to_string()];
+            let mut v = vec![t!("Licence").to_string()];
             if let Some(p) = &p {
                 for r in &p.settings {
                     if !self.uses_backup(&r.key, r.kind) && matches!(r.kind, SettingKind::Choice { .. }) {
@@ -1505,9 +1549,9 @@ impl RestoreFlow {
         let mut c = card(theme, title, None).child(kv(
             theme,
             vec![
-                (txt(if into_live { "Changes" } else { "Replaced" }), txt(replaced)),
-                (txt("Kept as now"), txt(if into_live { "Devices, dashboards, users, settings and the licence".to_string() } else { kept.join(", ") })),
-                (txt("Downtime"), txt(if into_live { "None: SENTIENT keeps running".to_string() } else { format!("About {}, at the switch", p.as_ref().map(|p| mins(p.estimate.downtime_secs)).unwrap_or_else(|| "1 min".into())) })),
+                (txt(if into_live { t!("Changes") } else { t!("Replaced") }), txt(replaced)),
+                (txt(t!("Kept as now")), txt(if into_live { t!("Devices, dashboards, users, settings and the licence").to_string() } else { kept.join(", ") })),
+                (txt(t!("Downtime")), txt(if into_live { t!("None: SENTIENT keeps running").to_string() } else { t!("About {time}, at the switch", time = p.as_ref().map(|p| mins(p.estimate.downtime_secs)).unwrap_or_else(|| t!("{n} min", n = 1))) })),
             ],
         ));
         let offered = self.delete_old || matches!(scope, Scope::Range { .. });
@@ -1516,15 +1560,15 @@ impl RestoreFlow {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(Checkbox::new("rs-delete-old").label("Delete the data from before once the restored data runs").checked(self.delete_old).on_change(cx.listener(|f, v: &bool, _, cx| {
+                    .child(Checkbox::new("rs-delete-old").label(t!("Delete the data from before once the restored data runs")).checked(self.delete_old).on_change(cx.listener(|f, v: &bool, _, cx| {
                         f.delete_old = *v;
                         cx.notify();
                     })))
-                    .child(ui::info("rs-delete-old-i".into(), "Without this, the data from before is kept under “Kept after earlier changes” until you remove it; it is the way back.".into())),
+                    .child(ui::info("rs-delete-old-i".into(), t!("Without this, the data from before is kept under “Kept after earlier changes” until you remove it; it is the way back.").into())),
             );
         }
         if scope == Scope::TelemetryOnly {
-            c = c.child(muted(theme, "Nothing is deleted, so no safety backup is needed."));
+            c = c.child(muted(theme, t!("Nothing is deleted, so no safety backup is needed.")));
         }
         if offered && !self.skip_safety {
             let s = p.as_ref().map(|p| format!("{} · {} · {}", p.safety.name, gb(p.safety.bytes), mins(p.safety.secs))).unwrap_or_default();
@@ -1533,12 +1577,12 @@ impl RestoreFlow {
                     .flex_wrap()
                     .gap_2()
                     .items_center()
-                    .child(Checkbox::new("rs-safety").label("Back up the current data first").checked(self.safety).on_change(cx.listener(|f, v: &bool, _, cx| {
+                    .child(Checkbox::new("rs-safety").label(t!("Back up the current data first")).checked(self.safety).on_change(cx.listener(|f, v: &bool, _, cx| {
                         f.safety = *v;
                         cx.notify();
                     })))
                     .child(muted(theme, s))
-                    .child(ui::info("rs-safety-i".into(), "Offered because data is deleted: a full backup file of what runs now, in the backup folder.".into())),
+                    .child(ui::info("rs-safety-i".into(), t!("Offered because data is deleted: a full backup file of what runs now, in the backup folder.").into())),
             );
         }
         c = c.child(
@@ -1547,7 +1591,17 @@ impl RestoreFlow {
                 .gap_3()
                 .items_center()
                 .pt(px(4.))
-                .child(h_flex().gap_1().text_sm().child("Type").child(div().font_weight(FontWeight::SEMIBOLD).child(word.clone())).child("to confirm"))
+                .child({
+                    // One sentence, the word in it set bold.
+                    let text = t!("Type {word} to confirm");
+                    let (before, after) = text.split_once("{word}").unwrap_or((text, ""));
+                    h_flex()
+                        .gap_1()
+                        .text_sm()
+                        .when(!before.trim().is_empty(), |r| r.child(before.trim()))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(word.clone()))
+                        .when(!after.trim().is_empty(), |r| r.child(after.trim()))
+                })
                 .child(div().w(px(240.)).child(Input::new(&self.confirm))),
         );
         (c, ok)
@@ -1599,7 +1653,7 @@ impl RestoreFlow {
                     })
                     .ok();
                 }),
-                title: Some(format!("{} on {}", if safety { "The safety backup's folder" } else { "The folder for temporary files" }, self.target.name())),
+                title: Some(if safety { t!("The safety backup's folder on {name}", name = self.target.name()) } else { t!("The folder for temporary files on {name}", name = self.target.name()) }),
             },
             window,
             cx,
@@ -1612,7 +1666,7 @@ impl RestoreFlow {
         let word = self.target.confirm_word();
         let newest = self.precheck.as_ref().and_then(|p| p.newest_backup.clone());
         let view = cx.new(|cx| SkipSafety::new(flow, word, newest, _window, cx));
-        crate::modal::open(crate::modal::Modal { title: "Restore without a safety backup?".into(), body: view.clone().into(), width: 520., icon: Some(Icon::new(IconName::TriangleAlert)), on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: t!("Restore without a safety backup?").into(), body: view.clone().into(), width: 520., icon: Some(Icon::new(IconName::TriangleAlert)), on_close: None }, cx);
         let footer = cx.new(|cx| SkipFooter { _o: cx.observe(&view, |_, _, cx| cx.notify()), dialog: view });
         crate::modal::set_footer(footer.into(), cx);
     }
@@ -1645,8 +1699,21 @@ impl Render for SkipSafety {
         let here = self.flow.read(cx).target.instance_name();
         v_flex()
             .gap_3()
-            .child(ui::outcome(&theme, Tone::Warn, format!("Without it, the data on {here} now can only come back from the data kept beside it, until that is removed, or from an older backup{}.", self.newest.as_ref().map(|n| format!(" (newest: {n})")).unwrap_or_default())))
-            .child(h_flex().flex_wrap().gap_3().items_center().child(h_flex().gap_1().text_sm().child("Type").child(div().font_weight(FontWeight::SEMIBOLD).child(self.word.clone())).child("to restore without it")).child(div().w(px(200.)).child(Input::new(&self.input))))
+            .child(ui::outcome(&theme, Tone::Warn, match &self.newest {
+                Some(n) => t!("Without it, the data on {name} now can only come back from the data kept beside it, until that is removed, or from an older backup (newest: {newest}).", name = here, newest = n),
+                None => t!("Without it, the data on {name} now can only come back from the data kept beside it, until that is removed, or from an older backup.", name = here),
+            }))
+            .child(h_flex().flex_wrap().gap_3().items_center().child({
+                // One sentence, the word in it set bold.
+                let text = t!("Type {word} to restore without it");
+                let (before, after) = text.split_once("{word}").unwrap_or((text, ""));
+                h_flex()
+                    .gap_1()
+                    .text_sm()
+                    .when(!before.trim().is_empty(), |r| r.child(before.trim()))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(self.word.clone()))
+                    .when(!after.trim().is_empty(), |r| r.child(after.trim()))
+            }).child(div().w(px(200.)).child(Input::new(&self.input))))
     }
 }
 
@@ -1662,8 +1729,8 @@ impl Render for SkipFooter {
         h_flex()
             .gap(crate::ui::button_gap())
             .justify_end()
-            .child(crate::ui::probed(ui::button("rs-skip-back").outline().label("Back").on_click(|_, _, cx| crate::modal::close(cx))))
-            .child(crate::ui::probed(ui::button("rs-skip-go").danger().label("Restore without it").disabled(!ok).on_click(move |_, _, cx| {
+            .child(crate::ui::probed(ui::button("rs-skip-back").outline().label(t!("Back")).on_click(|_, _, cx| crate::modal::close(cx))))
+            .child(crate::ui::probed(ui::button("rs-skip-go").danger().label(t!("Restore without it")).disabled(!ok).on_click(move |_, _, cx| {
                 crate::modal::close(cx);
                 flow.update(cx, |f, cx| {
                     f.skip_safety = true;
@@ -1684,7 +1751,7 @@ impl RestoreFlow {
         let here = target.instance_name();
         crate::modal::alert(window, cx, move |d, _, _| {
             let (target, name) = (target.clone(), name.clone());
-            d.title(format!("Remove {name}?")).description(format!("The restored database that did not start is deleted from {here}. The data SENTIENT runs on is not touched.")).confirm().ok_text("Remove").on_ok(move |_, _, cx| {
+            d.title(t!("Remove {name}?", name = name)).description(t!("The restored database that did not start is deleted from {name}. The data SENTIENT runs on is not touched.", name = here)).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
                 let (target, name) = (target.clone(), name.clone());
                 cx.spawn(async move |cx| {
                     let r = cx
@@ -1700,8 +1767,8 @@ impl RestoreFlow {
                         })
                         .await;
                     cx.update(|cx| match r {
-                        Ok(()) => ui::show_info("Removed", "The restored database was removed.", cx),
-                        Err(e) => ui::show_error("Not removed", e, cx),
+                        Ok(()) => ui::show_info(t!("Removed"), t!("The restored database was removed."), cx),
+                        Err(e) => ui::show_error(t!("Not removed"), e, cx),
                     });
                 })
                 .detach();
@@ -1727,11 +1794,11 @@ impl RestoreFlow {
         });
         let into_live = self.into_live();
         let title = match result {
-            Some(Result_::Done) if into_live => format!("The backup's telemetry is in {here}"),
-            Some(Result_::Done) => if self.target.is_server() { "This instance runs on the restored data".to_string() } else { "This computer runs on the restored data".into() },
-            Some(Result_::RolledBack) => "The data was not replaced".into(),
-            _ if into_live => format!("Adding telemetry to {here}"),
-            _ => format!("Replacing the data of {here}"),
+            Some(Result_::Done) if into_live => t!("The backup's telemetry is in {name}", name = here),
+            Some(Result_::Done) => if self.target.is_server() { t!("This instance runs on the restored data").to_string() } else { t!("This computer runs on the restored data").into() },
+            Some(Result_::RolledBack) => t!("The data was not replaced").into(),
+            _ if into_live => t!("Adding telemetry to {name}", name = here),
+            _ => t!("Replacing the data of {name}", name = here),
         };
         let t = self.target.clone();
         let mut view = crate::manager::jobview::JobView::new("rs-run", title, &self.run)
@@ -1742,10 +1809,10 @@ impl RestoreFlow {
             })));
         view = match result {
             None => view,
-            Some(Result_::Done) => view.pill("Done", Tone::Good),
-            Some(Result_::Failed) => view.pill("Failed", Tone::Bad),
-            Some(Result_::RolledBack) => view.pill("Rolled back", Tone::Warn),
-            Some(Result_::Stopped) => view.pill("Stopped", Tone::Bad),
+            Some(Result_::Done) => view.pill(t!("Done"), Tone::Good),
+            Some(Result_::Failed) => view.pill(t!("Failed"), Tone::Bad),
+            Some(Result_::RolledBack) => view.pill(t!("Rolled back"), Tone::Warn),
+            Some(Result_::Stopped) => view.pill(t!("Stopped"), Tone::Bad),
         };
         let back_btn = |id: &'static str, label: &'static str, cx: &mut Context<Self>| ui::button(id).outline().label(label).on_click(cx.listener(|f, _, _, cx| f.leave(None, cx))).into_any_element();
         let mut acts: Vec<AnyElement> = Vec::new();
@@ -1759,55 +1826,55 @@ impl RestoreFlow {
                         Target::Server(i) => format!("http://{}:{port}", i.host),
                         Target::Here(_) => format!("http://localhost:{port}"),
                     };
-                    acts.push(ui::button("rs-reset").outline().label("Reset password").on_click(cx.listener(|f, _, _, cx| f.leave(Some("settings"), cx))).into_any_element());
+                    acts.push(ui::button("rs-reset").outline().label(t!("Reset password")).on_click(cx.listener(|f, _, _, cx| f.leave(Some("settings"), cx))).into_any_element());
                     if outcome.as_ref().is_some_and(|o| o.licence_note) || self.precheck.as_ref().is_some_and(|p| p.settings.iter().any(|r| r.kind == SettingKind::Locked)) {
-                        acts.push(ui::button("rs-licence").outline().icon(icon("key-round")).label("Activate the licence").on_click(cx.listener(|f, _, _, cx| f.leave(Some("licence"), cx))).into_any_element());
+                        acts.push(ui::button("rs-licence").outline().icon(icon("key-round")).label(t!("Activate the licence")).on_click(cx.listener(|f, _, _, cx| f.leave(Some("licence"), cx))).into_any_element());
                     }
                     if self.precheck.as_ref().is_some_and(|p| p.settings.iter().any(|r| r.kind == SettingKind::Gateway)) {
-                        acts.push(ui::button("rs-gateways").outline().label("Point gateways here").on_click(cx.listener(|f, _, _, cx| f.leave(Some("gateway"), cx))).into_any_element());
+                        acts.push(ui::button("rs-gateways").outline().label(t!("Point gateways here")).on_click(cx.listener(|f, _, _, cx| f.leave(Some("gateway"), cx))).into_any_element());
                     }
-                    acts.push(ui::button("rs-open").outline().label("Open SENTIENT").on_click(move |_, _, cx| ui::open_url(&url, cx)).into_any_element());
+                    acts.push(ui::button("rs-open").outline().label(t!("Open SENTIENT")).on_click(move |_, _, cx| ui::open_url(&url, cx)).into_any_element());
                 }
                 let licence_after = self.open_licence_after && outcome.as_ref().is_some_and(|o| o.licence_note);
-                acts.push(ui::button("rs-done").primary().label("Done").on_click(cx.listener(move |f, _, _, cx| f.leave(if licence_after { Some("licence") } else { None }, cx))).into_any_element());
+                acts.push(ui::button("rs-done").primary().label(t!("Done")).on_click(cx.listener(move |f, _, _, cx| f.leave(if licence_after { Some("licence") } else { None }, cx))).into_any_element());
             }
             Some(Result_::Failed) => {
                 view = view.result(ui::outcome(theme, Tone::Bad, message.clone().unwrap_or_default()));
                 let resumable = outcome.as_ref().and_then(|o| o.failed_step.clone()).is_some_and(|s| s != rf::STEP_CHECK && s != rf::STEP_SAFETY);
-                acts.push(back_btn("rs-back-page", "Back to Backup and restore", cx));
+                acts.push(back_btn("rs-back-page", t!("Back to Backup and restore"), cx));
                 if resumable {
-                    acts.push(ui::button("rs-again").outline().label("Start again").on_click(cx.listener(|f, _, _, cx| f.start_run(false, cx))).into_any_element());
+                    acts.push(ui::button("rs-again").outline().label(t!("Start again")).on_click(cx.listener(|f, _, _, cx| f.start_run(false, cx))).into_any_element());
                     acts.push(
                         h_flex()
                             .gap_1()
                             .items_center()
-                            .child(ui::info("rs-resume-i".into(), "Goes on after the last finished step: the safety backup and the check are not repeated.".into()))
-                            .child(ui::button("rs-resume").primary().label("Resume").on_click(cx.listener(|f, _, _, cx| f.start_run(true, cx))))
+                            .child(ui::info("rs-resume-i".into(), t!("Goes on after the last finished step: the safety backup and the check are not repeated.").into()))
+                            .child(ui::button("rs-resume").primary().label(t!("Resume")).on_click(cx.listener(|f, _, _, cx| f.start_run(true, cx))))
                             .into_any_element(),
                     );
                 } else {
-                    acts.push(ui::button("rs-again").primary().label("Start again").on_click(cx.listener(|f, _, _, cx| f.start_run(false, cx))).into_any_element());
+                    acts.push(ui::button("rs-again").primary().label(t!("Start again")).on_click(cx.listener(|f, _, _, cx| f.start_run(false, cx))).into_any_element());
                 }
             }
             Some(Result_::Stopped) => {
                 view = view.result(ui::outcome(theme, Tone::Bad, message.clone().unwrap_or_default()));
-                acts.push(back_btn("rs-back-page", "Back", cx));
-                acts.push(ui::button("rs-free-files").outline().icon(IconName::Folder).label("Free space in Files").on_click(cx.listener(|f, _, _, cx| f.leave(Some("files"), cx))).into_any_element());
-                acts.push(ui::button("rs-move-data").outline().icon(icon("move-disk")).label("Move data to another disk").on_click(cx.listener(|f, _, window, cx| f.target.open_move_data(window, cx))).into_any_element());
-                acts.push(ui::button("rs-again").primary().label("Start again").on_click(cx.listener(|f, _, _, cx| f.start_run(false, cx))).into_any_element());
+                acts.push(back_btn("rs-back-page", t!("Back"), cx));
+                acts.push(ui::button("rs-free-files").outline().icon(IconName::Folder).label(t!("Free space in Files")).on_click(cx.listener(|f, _, _, cx| f.leave(Some("files"), cx))).into_any_element());
+                acts.push(ui::button("rs-move-data").outline().icon(icon("move-disk")).label(t!("Move data to another disk")).on_click(cx.listener(|f, _, window, cx| f.target.open_move_data(window, cx))).into_any_element());
+                acts.push(ui::button("rs-again").primary().label(t!("Start again")).on_click(cx.listener(|f, _, _, cx| f.start_run(false, cx))).into_any_element());
             }
             Some(Result_::RolledBack) => {
                 view = view.result(ui::outcome(
                     theme,
                     Tone::Bad,
-                    format!("{}\nThe previous data is back, and SENTIENT answers on it.", message.clone().unwrap_or_default()),
+                    format!("{}\n{}", message.clone().unwrap_or_default(), t!("The previous data is back, and SENTIENT answers on it.")),
                 ));
                 let restored = outcome.as_ref().and_then(|o| o.restored_db.clone());
-                acts.push(back_btn("rs-back-page", "Back to Backup and restore", cx));
+                acts.push(back_btn("rs-back-page", t!("Back to Backup and restore"), cx));
                 if let Some(name) = restored {
-                    acts.push(ui::button("rs-remove-restored").outline().label("Remove the restored database").on_click(cx.listener(move |f, _, window, cx| f.remove_restored(name.clone(), window, cx))).into_any_element());
+                    acts.push(ui::button("rs-remove-restored").outline().label(t!("Remove the restored database")).on_click(cx.listener(move |f, _, window, cx| f.remove_restored(name.clone(), window, cx))).into_any_element());
                 }
-                acts.push(ui::button("rs-sentient-log").primary().label("Show SENTIENT's log").on_click(cx.listener(|f, _, _, cx| f.leave(Some("logs"), cx))).into_any_element());
+                acts.push(ui::button("rs-sentient-log").primary().label(t!("Show SENTIENT's log")).on_click(cx.listener(|f, _, _, cx| f.leave(Some("logs"), cx))).into_any_element());
             }
         }
         view.actions(acts).render(cx)
@@ -1819,8 +1886,8 @@ impl Render for RestoreFlow {
         let theme = cx.theme().clone();
         if self.step == Step::Run {
             let body = self.run_view(&theme, cx);
-            let summary: &'static str = if self.target.is_server() { "The backups on this server." } else { "Backups of this computer, and restores into it." };
-            return ui::page(&theme, "Backup and restore", summary).child(body);
+            let summary: &'static str = if self.target.is_server() { t!("The backups on this server.") } else { t!("Backups of this computer, and restores into it.") };
+            return ui::page(&theme, t!("Backup and restore"), summary).child(body);
         }
         let (body, can_next) = match self.step {
             Step::Check => self.check_view(&theme, cx),
@@ -1833,14 +1900,14 @@ impl Render for RestoreFlow {
         };
         let busy = self.check.read(cx).is_running() || self.pre.read(cx).is_running();
         let next: AnyElement = if self.step == Step::Confirm {
-            let label = if self.into_live() { "Add the telemetry" } else { "Replace the data" };
+            let label = if self.into_live() { t!("Add the telemetry") } else { t!("Replace the data") };
             let b = ui::button("rs-next").label(label).disabled(!can_next || busy).on_click(cx.listener(|f, _, _, cx| f.next(cx)));
             if self.into_live() { b.primary() } else { b.danger() }.into_any_element()
         } else {
-            ui::button("rs-next").primary().label("Next").disabled(!can_next || busy).on_click(cx.listener(|f, _, _, cx| f.next(cx))).into_any_element()
+            ui::button("rs-next").primary().label(t!("Next")).disabled(!can_next || busy).on_click(cx.listener(|f, _, _, cx| f.next(cx))).into_any_element()
         };
-        let back = ui::button("rs-back").outline().label("Back").on_click(cx.listener(|f, _, _, cx| f.back(cx))).into_any_element();
-        let cancel = ui::button("rs-cancel").ghost().label("Cancel").on_click(cx.listener(|f, _, _, cx| f.leave(None, cx))).into_any_element();
+        let back = ui::button("rs-back").outline().label(t!("Back")).on_click(cx.listener(|f, _, _, cx| f.back(cx))).into_any_element();
+        let cancel = ui::button("rs-cancel").ghost().label(t!("Cancel")).on_click(cx.listener(|f, _, _, cx| f.leave(None, cx))).into_any_element();
         v_flex()
             .id("page")
             .flex_1()
@@ -1850,7 +1917,7 @@ impl Render for RestoreFlow {
             .p(px(ui::PAGE_PAD))
             .gap(px(ui::GAP))
             .bg(theme.muted)
-            .child(ui::back_title(&theme, "rs-title-back", "Restore", self.sub(), false, cx.listener(|f, _, _, cx| f.back(cx))))
+            .child(ui::back_title(&theme, "rs-title-back", t!("Restore"), self.sub(), false, cx.listener(|f, _, _, cx| f.back(cx))))
             .child(stepper(&theme, self.step.index()))
             .child(body)
             .child(footer(Some(back), cancel, Some(next)))
@@ -1907,7 +1974,7 @@ pub struct RestoreFrom {
 impl RestoreFrom {
     pub fn open(target: Target, folder: PathBuf, free: Option<u64>, on_pick: OnPick, cx: &mut App) {
         let view = cx.new(|cx| RestoreFrom::new(target, folder, free, on_pick, cx));
-        crate::modal::open(crate::modal::Modal { title: "Restore from…".into(), body: view.clone().into(), width: 720., icon: Some(icon("history")), on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: t!("Restore from…").into(), body: view.clone().into(), width: 720., icon: Some(icon("history")), on_close: None }, cx);
         let footer = cx.new(|cx| FromFooter { _o: cx.observe(&view, |_, _, cx| cx.notify()), dialog: view });
         crate::modal::set_footer(footer.into(), cx);
     }
@@ -2022,8 +2089,8 @@ impl RestoreFrom {
     fn choose_local(&mut self, cx: &mut Context<Self>) {
         let rx = crate::chooser::open(
             cx,
-            crate::chooser::Ask { title: "Choose the backup to restore", start: None, directory: false },
-            PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Restore this backup".into()) },
+            crate::chooser::Ask { title: t!("Choose the backup to restore"), start: None, directory: false },
+            PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(t!("Restore this backup").into()) },
         );
         let t = cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else { return };
@@ -2118,7 +2185,7 @@ impl RestoreFrom {
             let r = cx.background_executor().spawn(async move { remote::dir_make_writable(&inst, &folder) }).await;
             this.update(cx, |d, cx| match r {
                 Ok(_) => d.start_upload(cx),
-                Err(e) => ui::show_error("Not made writable", remote::split_failure(&e).0, cx),
+                Err(e) => ui::show_error(t!("Not made writable"), remote::split_failure(&e).0, cx),
             })
             .ok();
         });
@@ -2151,11 +2218,11 @@ impl RestoreFrom {
                         }
                         d
                     });
-                    crate::modal::open(crate::modal::Modal { title: "Restore from…".into(), body: view.clone().into(), width: 720., icon: Some(icon("history")), on_close: None }, cx);
+                    crate::modal::open(crate::modal::Modal { title: t!("Restore from…").into(), body: view.clone().into(), width: 720., icon: Some(icon("history")), on_close: None }, cx);
                     let footer = cx.new(|cx| FromFooter { _o: cx.observe(&view, |_, _, cx| cx.notify()), dialog: view });
                     crate::modal::set_footer(footer.into(), cx);
                 }),
-                title: Some(format!("{} on {}", if for_upload { "Upload to a folder" } else { "Backups in another folder" }, self.target.name())),
+                title: Some(if for_upload { t!("Upload to a folder on {name}", name = self.target.name()) } else { t!("Backups in another folder on {name}", name = self.target.name()) }),
             },
             window,
             cx,
@@ -2192,7 +2259,7 @@ impl RestoreFrom {
                             _ => "through this computer",
                         };
                         let name = p.file_name().map(|n| n.to_string_lossy().trim_end_matches(".sentient-backup").to_string()).unwrap_or_default();
-                        (d.on_pick)(Source { file: p.clone(), sub: format!("{name} from {src}"), note: Some(format!("copied from {src}, {how}")) }, cx);
+                        (d.on_pick)(Source { file: p.clone(), sub: t!("{name} from {source}", name = name, source = src), note: Some(format!("copied from {src}, {how}")) }, cx);
                         crate::modal::close(cx);
                         Transfer::Done(p)
                     }
@@ -2218,7 +2285,7 @@ impl RestoreFrom {
             1 => {
                 if let Transfer::Done(p) = &self.upload {
                     let name = p.file_name().map(|n| n.to_string_lossy().trim_end_matches(".sentient-backup").to_string()).unwrap_or_default();
-                    (self.on_pick)(Source { file: p.clone(), sub: format!("{name} from this computer"), note: Some("uploaded from this computer".into()) }, cx);
+                    (self.on_pick)(Source { file: p.clone(), sub: t!("{name} from this computer", name = name), note: Some("uploaded from this computer".into()) }, cx);
                     crate::modal::close(cx);
                 }
             }
@@ -2228,13 +2295,13 @@ impl RestoreFrom {
 
     fn list_table(&self, theme: &gpui_kit::component::Theme, list: &[crate::backups::Entry], selected: Option<usize>, src: bool, cx: &mut Context<Self>) -> Div {
         let mut t = v_flex().px(px(12.)).py(px(4.)).rounded(px(10.)).border_1().border_color(theme.border).text_sm();
-        t = t.child(h_flex().h(px(30.)).text_size(px(12.5)).text_color(theme.muted_foreground).border_b_1().border_color(theme.border).child(div().flex_1().min_w_0().px(px(4.)).child("File")).child(div().w(px(120.)).flex_shrink_0().child("Made")).child(div().w(px(70.)).flex_shrink_0().child("Size")).child(div().w(px(100.)).flex_shrink_0().child("Integrity")));
+        t = t.child(h_flex().h(px(30.)).text_size(px(12.5)).text_color(theme.muted_foreground).border_b_1().border_color(theme.border).child(div().flex_1().min_w_0().px(px(4.)).child(t!("File"))).child(div().w(px(120.)).flex_shrink_0().child(t!("Made"))).child(div().w(px(70.)).flex_shrink_0().child(t!("Size"))).child(div().w(px(100.)).flex_shrink_0().child(t!("Integrity"))));
         for (i, e) in list.iter().enumerate() {
             let damaged = e.check.as_ref().is_some_and(|c| !c.ok);
             let (tone, text) = match &e.check {
-                Some(c) if c.ok => (Tone::Good, "Verified"),
-                Some(_) => (Tone::Bad, "Damaged"),
-                None => (Tone::Neutral, "Not verified"),
+                Some(c) if c.ok => (Tone::Good, t!("Verified")),
+                Some(_) => (Tone::Bad, t!("Damaged")),
+                None => (Tone::Neutral, t!("Not verified")),
             };
             let sel = selected == Some(i);
             t = t.child(
@@ -2267,7 +2334,7 @@ impl RestoreFrom {
 
     fn skeleton(&self, theme: &gpui_kit::component::Theme) -> Div {
         let mut t = v_flex().px(px(12.)).py(px(4.)).rounded(px(10.)).border_1().border_color(theme.border);
-        t = t.child(h_flex().h(px(30.)).text_size(px(12.5)).text_color(theme.muted_foreground).border_b_1().border_color(theme.border).child(div().flex_1().child("File")).child(div().w(px(120.)).child("Made")).child(div().w(px(70.)).child("Size")).child(div().w(px(100.)).child("Integrity")));
+        t = t.child(h_flex().h(px(30.)).text_size(px(12.5)).text_color(theme.muted_foreground).border_b_1().border_color(theme.border).child(div().flex_1().child(t!("File"))).child(div().w(px(120.)).child(t!("Made"))).child(div().w(px(70.)).child(t!("Size"))).child(div().w(px(100.)).child(t!("Integrity"))));
         for (n, w) in [210., 180., 196.].iter().enumerate() {
             t = t.child(
                 h_flex()
@@ -2293,7 +2360,7 @@ impl RestoreFrom {
                 let left = if rate > 0. { ((*total - (*sent).min(*total)) as f64 / rate) as u64 } else { 0 };
                 Some(
                     box_()
-                        .child(h_flex().gap_2().items_center().child(icon("upload").size(px(16.)).text_color(theme.primary)).child(div().font_weight(FontWeight::MEDIUM).child(what.to_string())).child(div().flex_1()).child(muted(theme, format!("{} of {} · {}/s · about {} left", gb(*sent), gb(*total), gb(rate as u64), mins(left))).font_features(ui::tabular())))
+                        .child(h_flex().gap_2().items_center().child(icon("upload").size(px(16.)).text_color(theme.primary)).child(div().font_weight(FontWeight::MEDIUM).child(what.to_string())).child(div().flex_1()).child(muted(theme, t!("{done} of {total} · {rate}/s · about {time} left", done = gb(*sent), total = gb(*total), rate = gb(rate as u64), time = mins(left))).font_features(ui::tabular())))
                         .child(h_flex().gap_3().items_center().child(progress_bar(theme, "rf-transfer", pct, false)).child(div().text_sm().child(format!("{pct:.0}%")))),
                 )
             }
@@ -2302,8 +2369,8 @@ impl RestoreFrom {
                 let name = self.target.name();
                 Some(
                     box_()
-                        .when(*total > 0, |b| b.child(div().font_weight(FontWeight::MEDIUM).child(format!("{what} stopped at {} of {}", gb(*sent), gb(*total)))).child(h_flex().gap_3().items_center().child(progress_bar(theme, "rf-transfer", pct, true)).child(div().text_sm().child(format!("{pct:.0}%")))))
-                        .child(ui::outcome(theme, Tone::Bad, format!("{} {}", if why.to_lowercase().contains("connection") || why.contains("timed out") { format!("The connection to {name} dropped.") } else { why.clone() }, if *sent > 0 { format!("The {} already sent is kept.", gb(*sent)) } else { String::new() }))),
+                        .when(*total > 0, |b| b.child(div().font_weight(FontWeight::MEDIUM).child(t!("{what} stopped at {done} of {total}", what = what, done = gb(*sent), total = gb(*total)))).child(h_flex().gap_3().items_center().child(progress_bar(theme, "rf-transfer", pct, true)).child(div().text_sm().child(format!("{pct:.0}%")))))
+                        .child(ui::outcome(theme, Tone::Bad, format!("{} {}", if why.to_lowercase().contains("connection") || why.contains("timed out") { t!("The connection to {name} dropped.", name = name) } else { why.clone() }, if *sent > 0 { t!("The {size} already sent is kept.", size = gb(*sent)) } else { String::new() }))),
                 )
             }
             _ => None,
@@ -2317,71 +2384,71 @@ impl Render for RestoreFrom {
         let server = self.target.is_server();
         let mut seg = ui::seg_track(&theme);
         if server {
-            seg = seg.child(ui::seg_item_with(&theme, "rf-tab-0", icon("server"), "This server", self.tab == 0).on_click(cx.listener(|d, _, _, cx| d.set_tab(0, cx))));
-            seg = seg.child(ui::seg_item_with(&theme, "rf-tab-1", icon("laptop"), "This computer", self.tab == 1).on_click(cx.listener(|d, _, _, cx| d.set_tab(1, cx))));
+            seg = seg.child(ui::seg_item_with(&theme, "rf-tab-0", icon("server"), t!("This server"), self.tab == 0).on_click(cx.listener(|d, _, _, cx| d.set_tab(0, cx))));
+            seg = seg.child(ui::seg_item_with(&theme, "rf-tab-1", icon("laptop"), t!("This computer"), self.tab == 1).on_click(cx.listener(|d, _, _, cx| d.set_tab(1, cx))));
         } else {
-            seg = seg.child(ui::seg_item_with(&theme, "rf-tab-0", icon("laptop"), "This computer", self.tab == 0).on_click(cx.listener(|d, _, _, cx| d.set_tab(0, cx))));
+            seg = seg.child(ui::seg_item_with(&theme, "rf-tab-0", icon("laptop"), t!("This computer"), self.tab == 0).on_click(cx.listener(|d, _, _, cx| d.set_tab(0, cx))));
         }
-        seg = seg.child(ui::seg_item_with(&theme, "rf-tab-2", icon("server"), "Another instance", self.tab == 2).on_click(cx.listener(|d, _, _, cx| d.set_tab(2, cx))));
+        seg = seg.child(ui::seg_item_with(&theme, "rf-tab-2", icon("server"), t!("Another instance"), self.tab == 2).on_click(cx.listener(|d, _, _, cx| d.set_tab(2, cx))));
         let mut body = v_flex().gap_3().child(h_flex().child(seg));
         match self.tab {
             0 => {
                 body = body.child(match self.list.clone() {
                     Read::Idle | Read::Loading => self.skeleton(&theme),
                     Read::Failed(e) => ui::outcome(&theme, Tone::Bad, e),
-                    Read::Got(l) if l.is_empty() => muted(&theme, format!("No backups in {}.", self.folder.display())),
+                    Read::Got(l) if l.is_empty() => muted(&theme, t!("No backups in {folder}.", folder = self.folder.display())),
                     Read::Got(l) => self.list_table(&theme, &l, self.selected, false, cx),
                 });
-                let mut row = h_flex().flex_wrap().gap(crate::ui::button_gap()).child(crate::ui::probed(ui::button("rf-folder").ghost().icon(IconName::Folder).label(if server { "Pick another folder on the server" } else { "Pick another folder" }).on_click(cx.listener(|d, _, window, cx| d.change_folder(false, window, cx)))));
+                let mut row = h_flex().flex_wrap().gap(crate::ui::button_gap()).child(crate::ui::probed(ui::button("rf-folder").ghost().icon(IconName::Folder).label(if server { t!("Pick another folder on the server") } else { t!("Pick another folder") }).on_click(cx.listener(|d, _, window, cx| d.change_folder(false, window, cx)))));
                 if !server {
-                    row = row.child(crate::ui::probed(ui::button("rf-file").ghost().icon(IconName::File).label("Pick a file elsewhere").on_click(cx.listener(|d, _, _, cx| d.choose_local(cx)))));
+                    row = row.child(crate::ui::probed(ui::button("rf-file").ghost().icon(IconName::File).label(t!("Pick a file elsewhere")).on_click(cx.listener(|d, _, _, cx| d.choose_local(cx)))));
                 }
                 body = body.child(row);
             }
             1 => {
-                let (file, size) = self.local.clone().map(|(p, b)| (p.display().to_string(), gb(b))).unwrap_or_else(|| ("No file chosen".into(), String::new()));
+                let (file, size) = self.local.clone().map(|(p, b)| (p.display().to_string(), gb(b))).unwrap_or_else(|| (t!("No file chosen").into(), String::new()));
                 body = body
                     .child(crate::manager::backup::card_row(
                         &theme,
                         false,
-                        "File",
+                        t!("File"),
                         None,
                         h_flex().min_w_0().gap_2().items_baseline().child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(theme.mono_font_family.clone()).text_size(px(13.5)).child(file)).child(muted(&theme, size)),
-                        Some(ui::button("rf-choose").outline().icon(IconName::Folder).label("Choose").disabled(matches!(self.upload, Transfer::Running { .. })).on_click(cx.listener(|d, _, _, cx| d.choose_local(cx))).into_any_element()),
+                        Some(ui::button("rf-choose").outline().icon(IconName::Folder).label(t!("Choose")).disabled(matches!(self.upload, Transfer::Running { .. })).on_click(cx.listener(|d, _, _, cx| d.choose_local(cx))).into_any_element()),
                         false,
                     ))
                     .child(crate::manager::backup::card_row(
                         &theme,
                         false,
-                        "Upload to",
-                        Some("The server keeps the file in its backup folder, so it shows in Backups afterwards and can be restored again."),
-                        h_flex().min_w_0().gap_2().items_baseline().child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(theme.mono_font_family.clone()).text_size(px(13.5)).child(self.upload_to.clone())).children(self.upload_free.map(|f| muted(&theme, format!("{} free", gb(f))))),
-                        (self.writable == Some(false)).then(|| ui::button("rf-upload-to").outline().icon(IconName::Folder).label("Change").on_click(cx.listener(|d, _, window, cx| d.change_folder(true, window, cx))).into_any_element()),
+                        t!("Upload to"),
+                        Some(t!("The server keeps the file in its backup folder, so it shows in Backups afterwards and can be restored again.")),
+                        h_flex().min_w_0().gap_2().items_baseline().child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(theme.mono_font_family.clone()).text_size(px(13.5)).child(self.upload_to.clone())).children(self.upload_free.map(|f| muted(&theme, t!("{size} free", size = gb(f))))),
+                        (self.writable == Some(false)).then(|| ui::button("rf-upload-to").outline().icon(IconName::Folder).label(t!("Change")).on_click(cx.listener(|d, _, window, cx| d.change_folder(true, window, cx))).into_any_element()),
                         true,
                     ));
                 if self.writable == Some(false) {
                     body = body.child(blk(
                         &theme,
                         false,
-                        format!("SENTIENT cannot write in {}", self.upload_to),
-                        "The folder belongs to another account than the one the Platform Manager signs in with.",
-                        &["Make it writable (asks for the administrator password once), or".into(), "upload to another folder.".into()],
+                        t!("SENTIENT cannot write in {folder}", folder = self.upload_to),
+                        t!("The folder belongs to another account than the one the Platform Manager signs in with."),
+                        &[t!("Make it writable (asks for the administrator password once), or").into(), t!("upload to another folder.").into()],
                         vec![
-                            ui::button("rf-make-writable").primary().icon(icon("lock")).label("Make it writable").on_click(cx.listener(|d, _, _, cx| d.make_writable(cx))).into_any_element(),
-                            ui::button("rf-other-folder").outline().icon(IconName::Folder).label("Pick another folder").on_click(cx.listener(|d, _, window, cx| d.change_folder(true, window, cx))).into_any_element(),
+                            ui::button("rf-make-writable").primary().icon(icon("lock")).label(t!("Make it writable")).on_click(cx.listener(|d, _, _, cx| d.make_writable(cx))).into_any_element(),
+                            ui::button("rf-other-folder").outline().icon(IconName::Folder).label(t!("Pick another folder")).on_click(cx.listener(|d, _, window, cx| d.change_folder(true, window, cx))).into_any_element(),
                         ],
                     ));
                 }
-                body = body.children(self.transfer_card(&theme, &self.upload.clone(), "Uploading")).when(matches!(self.upload, Transfer::Running { .. }), |b| {
-                    b.child(muted(&theme, "Over the same SSH connection. A broken upload goes on from where it stopped."))
+                body = body.children(self.transfer_card(&theme, &self.upload.clone(), t!("Uploading"))).when(matches!(self.upload, Transfer::Running { .. }), |b| {
+                    b.child(muted(&theme, t!("Over the same SSH connection. A broken upload goes on from where it stopped.")))
                 });
                 if let Transfer::Done(p) = &self.upload {
-                    body = body.child(ui::outcome(&theme, Tone::Good, format!("Uploaded to {}. Its size matches; the check reads every part next.", p.display())));
+                    body = body.child(ui::outcome(&theme, Tone::Good, t!("Uploaded to {path}. Its size matches; the check reads every part next.", path = p.display())));
                 }
             }
             _ => {
                 let others: Vec<Instance> = self.instances.clone();
-                let label = self.src.as_ref().map(|s| format!("{} · {}", s.name, s.host)).unwrap_or_else(|| "No other instance".into());
+                let label = self.src.as_ref().map(|s| format!("{} · {}", s.name, s.host)).unwrap_or_else(|| t!("No other instance").into());
                 let this = cx.entity().downgrade();
                 let picker = ui::button("rf-src").outline().label(label).icon(IconName::ChevronDown).disabled(others.is_empty() || matches!(self.copy, Transfer::Running { .. })).dropdown_menu(move |menu, _, _| {
                     let mut m = menu;
@@ -2393,26 +2460,26 @@ impl Render for RestoreFrom {
                     }
                     m
                 });
-                body = body.child(crate::manager::backup::card_row(&theme, false, "Instance", None, h_flex().gap_2().items_center().child(picker).child(muted(&theme, "from Instances")), None, false));
+                body = body.child(crate::manager::backup::card_row(&theme, false, t!("Instance"), None, h_flex().gap_2().items_center().child(picker).child(muted(&theme, t!("from Instances"))), None, false));
                 let src_name = self.src.as_ref().map(|s| s.name.clone()).unwrap_or_default();
                 match self.src_list.clone() {
                     Read::Idle => {}
-                    Read::Loading => body = body.child(self.skeleton(&theme)).child(muted(&theme, format!("Reading the backups on {src_name}…"))),
+                    Read::Loading => body = body.child(self.skeleton(&theme)).child(muted(&theme, t!("Reading the backups on {name}…", name = src_name))),
                     Read::Failed(e) => {
                         let host = self.src.as_ref().map(|s| format!("{}:{}", s.host, s.port)).unwrap_or_default();
                         body = body.child(blk(
                             &theme,
                             false,
-                            format!("{src_name} is not answering"),
-                            if e.contains("did not answer") || e.contains("timed out") { format!("No answer over SSH from {host} within 15 s.") } else { e },
-                            &[format!("Check that {src_name} is on and on the network."), format!("Try again, or take its backup from a USB disk with “This computer”.")],
+                            t!("{name} is not answering", name = src_name),
+                            if e.contains("did not answer") || e.contains("timed out") { t!("No answer over SSH from {host} within 15 s.", host = host) } else { e },
+                            &[t!("Check that {name} is on and on the network.", name = src_name), t!("Try again, or take its backup from a USB disk with “This computer”.").to_string()],
                             vec![
-                                ui::button("rf-src-again").primary().label("Try again").on_click(cx.listener(|d, _, _, cx| {
+                                ui::button("rf-src-again").primary().label(t!("Try again")).on_click(cx.listener(|d, _, _, cx| {
                                     if let Some(s) = d.src.clone() {
                                         d.pick_src(s, cx);
                                     }
                                 })).into_any_element(),
-                                ui::button("rf-instances").outline().icon(icon("server")).label("Open Instances").on_click(|_, _, cx| {
+                                ui::button("rf-instances").outline().icon(icon("server")).label(t!("Open Instances")).on_click(|_, _, cx| {
                                     crate::modal::close(cx);
                                     go("instances", cx);
                                 }).into_any_element(),
@@ -2420,34 +2487,34 @@ impl Render for RestoreFrom {
                         ));
                     }
                     Read::Got(l) => {
-                        body = body.child(if l.is_empty() { muted(&theme, format!("No backups on {src_name}.")) } else { self.list_table(&theme, &l, self.src_sel, true, cx) });
+                        body = body.child(if l.is_empty() { muted(&theme, t!("No backups on {name}.", name = src_name)) } else { self.list_table(&theme, &l, self.src_sel, true, cx) });
                         if let Target::Server(dst) = &self.target {
-                            let help = format!("Server to server: {src_name} sends the file straight to {}; it needs {src_name} to reach {} on SSH port {}. Through this computer: down to here, then up; slower, works whenever this computer reaches both.", dst.name, dst.name, dst.port);
+                            let help = t!("Server to server: {source} sends the file straight to {target}; it needs {source} to reach {target} on SSH port {port}. Through this computer: down to here, then up; slower, works whenever this computer reaches both.", source = src_name, target = dst.name, port = dst.port);
                             let mut seg = ui::seg_track(&theme);
-                            seg = seg.child(ui::seg_item(&theme, "rf-way-0", "Server to server", self.way == remote::CopyWay::Direct).when(self.reaches != Some(false), |s| s.on_click(cx.listener(|d, _, _, cx| {
+                            seg = seg.child(ui::seg_item(&theme, "rf-way-0", t!("Server to server"), self.way == remote::CopyWay::Direct).when(self.reaches != Some(false), |s| s.on_click(cx.listener(|d, _, _, cx| {
                                 d.way = remote::CopyWay::Direct;
                                 cx.notify();
                             }))).when(self.reaches == Some(false), |s| s.opacity(0.5)));
-                            seg = seg.child(ui::seg_item(&theme, "rf-way-1", "Through this computer", self.way == remote::CopyWay::ThroughHere).on_click(cx.listener(|d, _, _, cx| {
+                            seg = seg.child(ui::seg_item(&theme, "rf-way-1", t!("Through this computer"), self.way == remote::CopyWay::ThroughHere).on_click(cx.listener(|d, _, _, cx| {
                                 d.way = remote::CopyWay::ThroughHere;
                                 cx.notify();
                             })));
                             let reach = match self.reaches {
-                                None => "Checking whether it reaches…".to_string(),
-                                Some(true) => format!("{src_name} reaches {} ✓", dst.name),
-                                Some(false) => format!("{src_name} does not reach {}", dst.name),
+                                None => t!("Checking whether it reaches…").to_string(),
+                                Some(true) => t!("{source} reaches {target} ✓", source = src_name, target = dst.name),
+                                Some(false) => t!("{source} does not reach {target}", source = src_name, target = dst.name),
                             };
                             body = body.child(
                                 h_flex()
                                     .flex_wrap()
                                     .gap_3()
                                     .items_center()
-                                    .child(h_flex().w(px(150.)).gap_1().items_center().text_sm().text_color(theme.muted_foreground).child("Copy").child(ui::info("rf-way-i".into(), help.into())))
+                                    .child(h_flex().w(px(150.)).gap_1().items_center().text_sm().text_color(theme.muted_foreground).child(t!("Copy")).child(ui::info("rf-way-i".into(), help.into())))
                                     .child(seg)
                                     .child(muted(&theme, reach)),
                             );
                         }
-                        body = body.children(self.transfer_card(&theme, &self.copy.clone(), "Copying"));
+                        body = body.children(self.transfer_card(&theme, &self.copy.clone(), t!("Copying")));
                     }
                 }
             }
@@ -2466,15 +2533,15 @@ impl Render for FromFooter {
         let d = self.dialog.read(cx);
         let dialog = self.dialog.clone();
         let (label, enabled, cancel) = match d.tab {
-            0 => ("Check this backup", d.selected.is_some(), "Cancel"),
+            0 => (t!("Check this backup"), d.selected.is_some(), t!("Cancel")),
             1 => match &d.upload {
-                Transfer::Running { .. } => ("Check this backup", false, "Cancel upload"),
-                Transfer::Broken { .. } => ("Resume upload", true, "Cancel"),
-                Transfer::Done(_) => ("Check this backup", true, "Cancel"),
-                Transfer::Idle if d.writable == Some(false) => ("Upload", false, "Cancel"),
-                Transfer::Idle => ("Check this backup", false, "Cancel"),
+                Transfer::Running { .. } => (t!("Check this backup"), false, t!("Cancel upload")),
+                Transfer::Broken { .. } => (t!("Resume upload"), true, t!("Cancel")),
+                Transfer::Done(_) => (t!("Check this backup"), true, t!("Cancel")),
+                Transfer::Idle if d.writable == Some(false) => (t!("Upload"), false, t!("Cancel")),
+                Transfer::Idle => (t!("Check this backup"), false, t!("Cancel")),
             },
-            _ => ("Copy and check", d.src_sel.is_some() && matches!(d.src_list, Read::Got(_)) && !matches!(d.copy, Transfer::Running { .. }), "Cancel"),
+            _ => (t!("Copy and check"), d.src_sel.is_some() && matches!(d.src_list, Read::Got(_)) && !matches!(d.copy, Transfer::Running { .. }), t!("Cancel")),
         };
         let resume = d.tab == 1 && matches!(d.upload, Transfer::Broken { .. });
         h_flex()
@@ -2508,14 +2575,14 @@ fn result_pill(theme: &gpui_kit::component::Theme, r: Result_) -> Div {
 /// The Restores card. `entries`: None while it is read. `action`:
 /// the card's button ("Restore from file"), beside its title.
 pub fn history_card(theme: &gpui_kit::component::Theme, target: &Target, entries: Option<&Result<Vec<Entry>, String>>, narrow: bool, action: Option<AnyElement>) -> Div {
-    let here = if target.is_server() { "Restores on this server, who ran them from which computer, and their logs. Kept for a year." } else { "Restores on this computer, who ran them, and their logs. Kept for a year." };
+    let here = if target.is_server() { t!("Restores on this server, who ran them from which computer, and their logs. Kept for a year.") } else { t!("Restores on this computer, who ran them, and their logs. Kept for a year.") };
     let mut c = ui::panel(theme).gap_0().child(
         h_flex()
             .pb_1()
             .gap(crate::ui::button_gap())
             .items_center()
             .min_h(px(28.))
-            .child(h_flex().flex_1().min_w_0().gap_2().items_center().child(div().font_weight(FontWeight::MEDIUM).child("Restores")).child(ui::info("rs-history-i".into(), here.into())))
+            .child(h_flex().flex_1().min_w_0().gap_2().items_center().child(div().font_weight(FontWeight::MEDIUM).child(t!("Restores"))).child(ui::info("rs-history-i".into(), here.into())))
             .children(action),
     );
     match entries {
@@ -2525,10 +2592,10 @@ pub fn history_card(theme: &gpui_kit::component::Theme, target: &Target, entries
             }
         }
         Some(Err(e)) => c = c.child(div().py_2().text_sm().text_color(theme.muted_foreground).child(e.clone())),
-        Some(Ok(l)) if l.is_empty() => c = c.child(div().py_2().text_sm().text_color(theme.muted_foreground).child(if target.is_server() { "No restores on this server yet." } else { "No restores on this computer yet." })),
+        Some(Ok(l)) if l.is_empty() => c = c.child(div().py_2().text_sm().text_color(theme.muted_foreground).child(if target.is_server() { t!("No restores on this server yet.") } else { t!("No restores on this computer yet.") })),
         Some(Ok(l)) => {
             // The list's own small title: the card holds Restore from file too.
-            c = c.child(div().pt_1().pb(px(2.)).text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child("History"));
+            c = c.child(div().pt_1().pb(px(2.)).text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(t!("History")));
             c = c.child(
                 h_flex()
                     .h(px(30.))
@@ -2538,11 +2605,11 @@ pub fn history_card(theme: &gpui_kit::component::Theme, target: &Target, entries
                     .text_color(theme.muted_foreground)
                     .border_b_1()
                     .border_color(theme.border)
-                    .child(div().w(px(if narrow { 96. } else { 132. })).flex_shrink_0().child("When"))
-                    .child(div().flex_1().min_w_0().child("From backup"))
-                    .when(!narrow, |r| r.child(div().w(px(160.)).flex_shrink_0().child("By")))
-                    .child(div().w(px(110.)).flex_shrink_0().child("Result"))
-                    .child(div().w(px(56.)).flex_shrink_0().text_right().child("Log")),
+                    .child(div().w(px(if narrow { 96. } else { 132. })).flex_shrink_0().child(t!("When")))
+                    .child(div().flex_1().min_w_0().child(t!("From backup")))
+                    .when(!narrow, |r| r.child(div().w(px(160.)).flex_shrink_0().child(t!("By"))))
+                    .child(div().w(px(110.)).flex_shrink_0().child(t!("Result")))
+                    .child(div().w(px(56.)).flex_shrink_0().text_right().child(t!("Log"))),
             );
             for (i, e) in l.iter().enumerate() {
                 let (t, e2) = (target.clone(), e.clone());
@@ -2565,7 +2632,7 @@ pub fn history_card(theme: &gpui_kit::component::Theme, target: &Target, entries
                         )
                         .when(!narrow, |r| r.child(div().w(px(160.)).flex_shrink_0().text_size(px(13.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(e.by.clone())))
                         .child(h_flex().w(px(110.)).flex_shrink_0().child(result_pill(theme, e.result)))
-                        .child(h_flex().w(px(56.)).flex_shrink_0().justify_end().child(ui::button(SharedString::from(format!("rh-log-{i}"))).ghost().label("Log").on_click(move |_, _, cx| HistoryDialog::open(t.clone(), e2.clone(), cx)))),
+                        .child(h_flex().w(px(56.)).flex_shrink_0().justify_end().child(ui::button(SharedString::from(format!("rh-log-{i}"))).ghost().label(t!("Log")).on_click(move |_, _, cx| HistoryDialog::open(t.clone(), e2.clone(), cx)))),
                 );
             }
         }
@@ -2582,7 +2649,7 @@ pub struct HistoryDialog {
 
 impl HistoryDialog {
     pub fn open(target: Target, entry: Entry, cx: &mut App) {
-        let title = format!("Restore on {}", when(&entry.at));
+        let title = t!("Restore on {when}", when = when(&entry.at));
         let id = entry.id.clone();
         let view = cx.new(|cx| {
             let t = cx.spawn(async move |this, cx| {
@@ -2608,19 +2675,19 @@ impl Render for HistoryDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let e = &self.entry;
-        let took = |s: u64| if s >= 60 { format!("{} min {:02} s", s / 60, s % 60) } else { format!("{s} s") };
+        let took = |s: u64| if s >= 60 { t!("{m} min {s} s", m = s / 60, s = format!("{:02}", s % 60)) } else { t!("{s} s", s = s) };
         let mut rows: Vec<(AnyElement, AnyElement)> = vec![
-            (txt("Result"), v_flex().gap_1().child(h_flex().child(result_pill(&theme, e.result))).child(div().text_sm().child(e.message.lines().next().unwrap_or("").to_string())).into_any_element()),
-            (txt("From"), h_flex().flex_wrap().gap_2().items_baseline().child(div().font_family(theme.mono_font_family.clone()).text_size(px(13.)).child(e.backup.clone())).children(e.source.clone().map(|s| muted(&theme, s))).into_any_element()),
-            (txt("What"), txt(format!("{}{}", e.scope, e.converted.as_ref().map(|c| format!("; {c}")).unwrap_or_default()))),
-            (txt("By"), txt(format!("{}{}", e.by, if e.manager.is_empty() { String::new() } else { format!(", Platform Manager {}", e.manager) }))),
-            (txt("Took"), txt(format!("{}{}", took(e.took_secs), e.down_secs.map(|d| format!(" · SENTIENT down {}", took(d))).unwrap_or_default()))),
+            (txt(t!("Result")), v_flex().gap_1().child(h_flex().child(result_pill(&theme, e.result))).child(div().text_sm().child(e.message.lines().next().unwrap_or("").to_string())).into_any_element()),
+            (txt(t!("From")), h_flex().flex_wrap().gap_2().items_baseline().child(div().font_family(theme.mono_font_family.clone()).text_size(px(13.)).child(e.backup.clone())).children(e.source.clone().map(|s| muted(&theme, s))).into_any_element()),
+            (txt(t!("What")), txt(format!("{}{}", e.scope, e.converted.as_ref().map(|c| format!("; {c}")).unwrap_or_default()))),
+            (txt(t!("By")), txt(if e.manager.is_empty() { e.by.clone() } else { t!("{who}, Platform Manager {version}", who = e.by, version = e.manager) })),
+            (txt(t!("Took")), txt(format!("{}{}", took(e.took_secs), e.down_secs.map(|d| format!(" · {}", t!("SENTIENT down {time}", time = took(d)))).unwrap_or_default()))),
         ];
         if let Some(s) = &e.safety {
-            rows.push((txt("Safety backup"), div().font_family(theme.mono_font_family.clone()).text_size(px(13.)).child(s.clone()).into_any_element()));
+            rows.push((txt(t!("Safety backup")), div().font_family(theme.mono_font_family.clone()).text_size(px(13.)).child(s.clone()).into_any_element()));
         }
         if let Some(a) = &e.aside {
-            rows.push((txt("Data from before"), div().font_family(theme.mono_font_family.clone()).text_size(px(13.)).child(a.clone()).into_any_element()));
+            rows.push((txt(t!("Data from before")), div().font_family(theme.mono_font_family.clone()).text_size(px(13.)).child(a.clone()).into_any_element()));
         }
         v_flex().gap_3().child(kv(&theme, rows)).child(
             crate::ui::scroll_y(div()
@@ -2634,7 +2701,7 @@ impl Render for HistoryDialog {
                 .children(match &self.log {
                     Read::Got(t) => t.lines().map(|l| div().child(l.to_string())).collect::<Vec<_>>(),
                     Read::Failed(e) => vec![div().text_color(theme.muted_foreground).child(e.clone())],
-                    _ => vec![div().text_color(theme.muted_foreground).child("Reading the log…")],
+                    _ => vec![div().text_color(theme.muted_foreground).child(t!("Reading the log…"))],
                 })),
         )
     }
@@ -2655,7 +2722,7 @@ impl Render for HistoryFooter {
         let name = format!("restore-{}.log", d.entry.id);
         h_flex()
             .gap(crate::ui::button_gap())
-            .child(crate::ui::probed(ui::button("rh-save").outline().label("Save log").disabled(log.is_none()).on_click(move |_, _, cx| {
+            .child(crate::ui::probed(ui::button("rh-save").outline().label(t!("Save log")).disabled(log.is_none()).on_click(move |_, _, cx| {
                 let Some(text) = log.clone() else { return };
                 let rx = cx.prompt_for_new_path(&dirs_home(), Some(&name));
                 cx.spawn(async move |_| {
@@ -2666,7 +2733,7 @@ impl Render for HistoryFooter {
                 .detach();
             })))
             .child(div().flex_1())
-            .child(crate::ui::probed(ui::button("rh-close").primary().label("Close").on_click(|_, _, cx| crate::modal::close(cx))))
+            .child(crate::ui::probed(ui::button("rh-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
     }
 }
 
