@@ -446,7 +446,7 @@ fn sentient_offer(all: &[Release], channel: Channel, installed: &str, native: bo
     let candidates = releases::on_channel(all, channel, releases::is_sentient);
     if candidates.is_empty() {
         return match channel {
-            Channel::Nightly => Err("No nightly SENTIENT build is published.".into()),
+            Channel::Nightly => Err(t!("No nightly SENTIENT build is published.").into()),
             _ => Ok(None),
         };
     }
@@ -536,6 +536,11 @@ fn mb(bytes: u64) -> String {
 /// What the Store build says about its own updates.
 pub const STORE_UPDATES: &str = "Updates come from the Microsoft Store.";
 
+/// [`STORE_UPDATES`] in the current language, to show.
+pub fn store_updates() -> &'static str {
+    t!("Updates come from the Microsoft Store.")
+}
+
 /// Download the Platform Manager `offer` and hand over to it: it replaces
 /// this program and starts the manager again (`--self-update`). Returns
 /// once the new program runs; the caller then quits. The file is checked
@@ -543,7 +548,7 @@ pub const STORE_UPDATES: &str = "Updates come from the Microsoft Store.";
 /// it is not used.
 pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
     if crate::store::is_store() {
-        return Err(STORE_UPDATES.into());
+        return Err(store_updates().into());
     }
     // Installed from a package: updated with that package manager (below);
     // a Flatpak through Flatpak.
@@ -551,18 +556,18 @@ pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
     let owner = crate::self_install::owner_cached();
     #[cfg(target_os = "linux")]
     if let Some(crate::self_install::PackageOwner::Flatpak(_)) = &owner {
-        return Err("This Platform Manager is a Flatpak: Flatpak updates it (Software, or flatpak update).".into());
+        return Err(t!("This Platform Manager is a Flatpak: Flatpak updates it (Software, or flatpak update).").into());
     }
     let [address, downloading, checking, replacing] = SELF_UPDATE_STEPS;
     sink(Progress::Step { name: address.into() });
     let asset = offer
         .installer
         .clone()
-        .ok_or_else(|| format!("Platform Manager {} has no installer for this computer. Nothing was changed.", offer.version))?;
+        .ok_or_else(|| t!("Platform Manager {version} has no installer for this computer. Nothing was changed.", version = offer.version))?;
     let expected = offer
         .sha256
         .clone()
-        .ok_or_else(|| format!("Platform Manager {} has no published checksum, so its download cannot be checked. Nothing was changed.", offer.version))?;
+        .ok_or_else(|| t!("Platform Manager {version} has no published checksum, so its download cannot be checked. Nothing was changed.", version = offer.version))?;
     let dir = std::env::temp_dir().join(format!("sentient-manager-{}", offer.version));
     std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     let file = dir.join(&asset.name);
@@ -570,18 +575,18 @@ pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
         .get(&asset.browser_download_url)
         .set("User-Agent", "SENTIENT-Platform-Manager")
         .call()
-        .map_err(|e| format!("The download of Platform Manager {} could not start ({e}). Nothing was changed.", offer.version))?;
+        .map_err(|e| t!("The download of Platform Manager {version} could not start ({error}). Nothing was changed.", version = offer.version, error = e))?;
     sink(Progress::Step { name: downloading.into() });
     let mut reader = response.into_reader();
     let mut out = std::fs::File::create(&file).map_err(|e| format!("create {}: {e}", file.display()))?;
     let mut copied: u64 = 0;
     let mut buf = vec![0u8; 256 * 1024];
     let incomplete = |copied: u64| {
-        format!(
-            "The download of Platform Manager {} is incomplete ({} of {}). Nothing was changed.",
-            offer.version,
-            mb(copied),
-            mb(asset.size)
+        t!(
+            "The download of Platform Manager {version} is incomplete ({done} of {size}). Nothing was changed.",
+            version = offer.version,
+            done = mb(copied),
+            size = mb(asset.size)
         )
     };
     loop {
@@ -608,7 +613,7 @@ pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
     let actual = manifest::sha256_file(&file)?;
     if actual != expected {
         let _ = std::fs::remove_file(&file);
-        return Err(format!("The downloaded Platform Manager {} is damaged (its checksum does not match the published one). Nothing was changed.", offer.version));
+        return Err(t!("The downloaded Platform Manager {version} is damaged (its checksum does not match the published one). Nothing was changed.", version = offer.version));
     }
     // Its signature, by crate::signing's rule; refused before it is run.
     let refuse = |e: String| {
@@ -616,7 +621,7 @@ pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
         e
     };
     let signature = match &offer.signature {
-        Some(a) => signing::fetch_signature(&a.browser_download_url).map_err(|e| refuse(format!("The signature of Platform Manager {}: {e}. Nothing was changed.", offer.version)))?,
+        Some(a) => signing::fetch_signature(&a.browser_download_url).map_err(|e| refuse(t!("The signature of Platform Manager {version}: {error}. Nothing was changed.", version = offer.version, error = e)))?,
         None => None,
     };
     let data = std::fs::read(&file).map_err(|e| refuse(format!("read {}: {e}", file.display())))?;
@@ -628,7 +633,7 @@ pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
     }
     // Windows: the installer's Authenticode signature too, before it runs.
     #[cfg(windows)]
-    if let Some(w) = crate::authenticode::check(&file).map_err(|e| refuse(format!("{what} is not used: {e}. Nothing was changed.")))? {
+    if let Some(w) = crate::authenticode::check(&file).map_err(|e| refuse(t!("{what} is not used: {error}. Nothing was changed.", what = what, error = e)))? {
         sink(Progress::Log { line: format!("{what}: {w} (allowed until releases are code-signed).") });
     }
     #[cfg(target_os = "linux")]
@@ -657,7 +662,7 @@ pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
 fn install_package(offer: &Offer, file: &std::path::Path, script: &str, sink: &ProgressFn) -> Result<(), String> {
     sink(Progress::Log { line: "Waiting for the administrator password: the package manager installs the update.".into() });
     sentient_installer_core::privileged::run(sink, script).map_err(|e| {
-        format!("Platform Manager {} was downloaded and checked, but installing its package did not finish ({e}). The installed version is unchanged.", offer.version)
+        t!("Platform Manager {version} was downloaded and checked, but installing its package did not finish ({error}). The installed version is unchanged.", version = offer.version, error = e)
     })?;
     let _ = std::fs::remove_file(file);
     crate::self_install::refresh_operator_screen(sink);
@@ -678,7 +683,7 @@ fn install_package(offer: &Offer, file: &std::path::Path, script: &str, sink: &P
         .args(["--manager", "--updated-from", manager_version()])
         .current_dir(dir)
         .spawn()
-        .map_err(|e| format!("Platform Manager {} is installed; start it again from the menu ({e}).", offer.version))?;
+        .map_err(|e| t!("Platform Manager {version} is installed; start it again from the menu ({error}).", version = offer.version, error = e))?;
     Ok(())
 }
 
@@ -894,7 +899,7 @@ impl UpdateState {
 
     pub fn last_checked(&self) -> String {
         if self.prefs.last_check == 0 {
-            return "never".into();
+            return t!("never").into();
         }
         chrono::DateTime::from_timestamp(self.prefs.last_check as i64, 0)
             .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
