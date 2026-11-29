@@ -12,6 +12,15 @@ three things, depending on how it is started:
 - **Platform Manager** — from the Start or application menu: status, start /
   stop, logs, update, backup and restore.
 
+## Get it
+
+- **Windows:** the [Microsoft Store](https://apps.microsoft.com/detail/9PP6JLZV7S2R)
+  (updates come from the Store), or `SENTIENT-Setup-manager-<version>.exe`
+  from [sentient-release](https://github.com/QuakeString/sentient-release/releases)
+  (updates itself from its Update page).
+- **Linux:** the .deb, .rpm, Arch package, AppImage or Flatpak from
+  [sentient-release](https://github.com/QuakeString/sentient-release/releases).
+
 No third-party installer technology is involved: the program installs itself.
 Design and phases: [docs/GPUI_PLATFORM_MANAGER_PLAN.md](docs/GPUI_PLATFORM_MANAGER_PLAN.md).
 
