@@ -1993,7 +1993,7 @@ impl Manager {
                 .map(|c| {
                     let this = this.clone();
                     ui::MenuRow::Item {
-                        id: SharedString::from(format!("theme-{}", c.label())),
+                        id: SharedString::from(format!("theme-{c:?}")),
                         icon: Some(icon_of(c).size(px(18.)).into_any_element()),
                         label: c.label().into(),
                         secondary: None,

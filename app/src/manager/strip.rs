@@ -119,7 +119,7 @@ pub fn is_start_label(label: &str, instance: Option<&str>) -> bool {
     // The label as the window shows it (crate::manager::status::run), or
     // in English (a label not translated).
     instance.is_none()
-        && [t!("Starting SENTIENT"), t!("Restarting SENTIENT"), "Starting SENTIENT", "Restarting SENTIENT"].iter().any(|w| label.starts_with(w))
+        && crate::i18n::begins_like(label, &["Starting SENTIENT", "Restarting SENTIENT"])
 }
 
 /// SENTIENT on this computer is being started (or restarted) by a job
@@ -222,7 +222,7 @@ impl Strip {
                 self.finished_at = Some(Instant::now());
                 // Backups, restores, updates and takeovers that finish are
                 // worth a line in the bell; a start or stop is not.
-                if let Some(l) = self.label.clone().filter(|l| ["Backing up", "Restoring", "Updating", "Taking over", "Moving", "Changing the database"].iter().any(|w| l.starts_with(w))) {
+                if let Some(l) = self.label.clone().filter(|l| crate::i18n::begins_like(l, &["Backing up", "Restoring", "Updating", "Taking over", "Moving", "Changing the database"])) {
                     let inst = job.read(cx).instance();
                     self.push_event(inst, false, t!("{job}: done", job = l), m.to_string(), m.to_string());
                 }

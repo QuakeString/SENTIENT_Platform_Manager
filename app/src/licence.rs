@@ -235,7 +235,6 @@ pub const ALL_LIMITS: &[(&str, &str, Option<&str>)] = &[
 /// A limit's label in the current language, by the limit's key (the
 /// tables above keep the English: `t!` is not const). For where the tables'
 /// labels are shown (crate::manager::licence).
-#[allow(dead_code)]
 pub fn limit_label(key: &str) -> &'static str {
     match key {
         "maxTenants" => t!("Tenants"),

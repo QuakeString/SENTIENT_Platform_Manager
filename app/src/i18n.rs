@@ -56,6 +56,17 @@ pub fn tr(k: u64, english: &'static str) -> &'static str {
     }
 }
 
+/// A fixed English text that is not a literal here (a core crate's
+/// label), in the current language when it is listed for translation
+/// (crate::core_texts); else as it is.
+pub fn tr_dyn(english: &str) -> &str {
+    let current = CURRENT.read().ok().and_then(|c| *c);
+    match current {
+        Some((_, catalog)) => catalog.get(&key(english)).copied().unwrap_or(english),
+        None => english,
+    }
+}
+
 /// `text` with each `{name}` replaced by its value.
 pub fn fill(text: &str, values: &[(&str, &dyn std::fmt::Display)]) -> String {
     let mut out = text.to_string();
@@ -105,6 +116,10 @@ fn catalog(code: &'static str) -> Option<(&'static str, &'static Catalog)> {
     if let Some(c) = LOADED.read().ok().and_then(|l| l.iter().find(|(c, _)| *c == code).copied()) {
         return Some(c);
     }
+    unpack(code)
+}
+
+fn unpack(code: &'static str) -> Option<(&'static str, &'static Catalog)> {
     let packed = PACKED.iter().find(|(c, _)| *c == code)?.1;
     let json = zstd::stream::decode_all(packed).ok()?;
     let texts: HashMap<String, String> = serde_json::from_slice(&json).ok()?;
@@ -130,6 +145,47 @@ pub const SYSTEM: &str = "system";
 /// each by its own name.
 pub fn available() -> Vec<(&'static str, &'static str)> {
     LANGUAGES.iter().copied().filter(|(c, _)| *c == "en_US" || PACKED.iter().any(|(p, _)| p == c)).collect()
+}
+
+/// Whether `shown` (a text made with `t!`, in the current language or in
+/// English) begins like one of the English `prefixes`: for code that tells
+/// kinds of job apart by their label. Each English text starting with a
+/// prefix counts in its translation too, up to its first `{value}`.
+pub fn begins_like(shown: &str, prefixes: &[&str]) -> bool {
+    if prefixes.iter().any(|p| shown.starts_with(p)) {
+        return true;
+    }
+    let Some((_, catalog)) = CURRENT.read().ok().and_then(|c| *c) else { return false };
+    let Some(english) = catalog_of("en_US") else { return false };
+    english.iter().filter(|(_, en)| prefixes.iter().any(|p| en.starts_with(p))).filter_map(|(k, _)| catalog.get(k)).any(|tr| {
+        let head = tr.split('{').next().unwrap_or(tr).trim_end();
+        !head.is_empty() && shown.starts_with(head)
+    })
+}
+
+/// Whether `shown` (an error or message made with `t!`, in the current
+/// language or in English) contains one of the English `fragments`: for
+/// code that recognises a message from another place. A translated message
+/// counts when it contains the translation of an English text that has the
+/// fragment (each piece between its `{values}`, the longest one).
+pub fn contains_like(shown: &str, fragments: &[&str]) -> bool {
+    if fragments.iter().any(|f| shown.contains(f)) {
+        return true;
+    }
+    let Some((_, catalog)) = CURRENT.read().ok().and_then(|c| *c) else { return false };
+    let Some(english) = catalog_of("en_US") else { return false };
+    english.iter().filter(|(_, en)| fragments.iter().any(|f| en.contains(f))).filter_map(|(k, _)| catalog.get(k)).any(|tr| {
+        let piece = tr.split(['{', '}']).enumerate().filter(|(i, _)| i % 2 == 0).map(|(_, p)| p.trim()).max_by_key(|p| p.chars().count()).unwrap_or("");
+        piece.chars().count() >= 4 && shown.contains(piece)
+    })
+}
+
+/// A packed catalog, English included (for [`begins_like`]).
+fn catalog_of(code: &'static str) -> Option<&'static Catalog> {
+    if let Some(c) = LOADED.read().ok().and_then(|l| l.iter().find(|(c, _)| *c == code).map(|(_, c)| *c)) {
+        return Some(c);
+    }
+    unpack(code).map(|(_, c)| c)
 }
 
 /// The desktop's language as one of [`LANGUAGES`]: the exact language and
@@ -261,6 +317,16 @@ macro_rules! t {
             $crate::i18n::tr({ const K: u64 = $crate::i18n::key($en); K }, $en),
             &[$((stringify!($name), &$value as &dyn ::std::fmt::Display)),+],
         )
+    };
+}
+
+/// An English text that stays English where it is written (a `const`, a
+/// marker other code compares) but is listed for translation: the window
+/// shows it with [`tr_dyn`].
+#[macro_export]
+macro_rules! en {
+    ($en:literal) => {
+        $en
     };
 }
 

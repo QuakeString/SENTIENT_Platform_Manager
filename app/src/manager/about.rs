@@ -333,7 +333,7 @@ impl Render for AboutPage {
                 ),
         );
         let channels = ui::seg_track(&theme).children(Channel::ALL.into_iter().map(|c| {
-            ui::seg_item(&theme, SharedString::from(format!("about-channel-{}", c.label())), c.label(), c == channel)
+            ui::seg_item(&theme, SharedString::from(format!("about-channel-{c:?}")), crate::i18n::tr_dyn(c.label()), c == channel)
                 .on_click(cx.listener(move |this, _, _, cx| this.updates.update(cx, |u, cx| u.set_channel(c, cx))))
         }));
         let checks = ui::seg_track(&theme)
@@ -343,7 +343,7 @@ impl Render for AboutPage {
         // the desktop behind the window where the desktop can blur it.
         let choice = crate::theme::Choice::saved();
         let themes = ui::seg_track(&theme).children(crate::theme::Choice::ALL.into_iter().map(|c| {
-            ui::seg_item_with(&theme, SharedString::from(format!("about-theme-{}", c.label())), crate::manager::shell::theme_icon(c), c.label(), c == choice).on_click(cx.listener(move |_, _, window, cx| {
+            ui::seg_item_with(&theme, SharedString::from(format!("about-theme-{c:?}")), crate::manager::shell::theme_icon(c), c.label(), c == choice).on_click(cx.listener(move |_, _, window, cx| {
                 crate::theme::choose(c, Some(window), cx);
                 cx.notify();
             }))

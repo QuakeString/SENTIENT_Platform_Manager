@@ -130,7 +130,7 @@ fn muted(theme: &gpui_kit::component::Theme, text: impl Into<SharedString>) -> D
 fn store_label(store: Store, windows: bool) -> &'static str {
     match (store, windows) {
         (Store::Ch, true) => "ClickHouse (WSL)",
-        _ => store.label(),
+        _ => crate::i18n::tr_dyn(store.label()),
     }
 }
 
@@ -326,7 +326,7 @@ impl Render for LocationsCard {
                 return card;
             }
             // SENTIENT stopped: a plain line, nothing failed.
-            Read::Failed(e) if e == crate::movedata::STOPPED => return card.child(div().pt_2().text_sm().text_color(theme.muted_foreground).child(e.clone())),
+            Read::Failed(e) if e == crate::movedata::STOPPED => return card.child(div().pt_2().text_sm().text_color(theme.muted_foreground).child(crate::i18n::tr_dyn(e).to_string())),
             Read::Failed(e) => return card.child(div().pt_2().text_sm().text_color(theme.danger).child(e.clone())),
             Read::Got(o) => o.clone(),
         };
@@ -362,7 +362,7 @@ impl Render for LocationsCard {
         for o in &ov.old_copies {
             i += 1;
             let label: &'static str = if o.partial { t!("Partial copy") } else { t!("Old copy") };
-            let what = format!("{} · {}{}", o.store.label(), free_label(o.bytes), o.at.get(..10).map(|d| format!(" · {}", t!("since {date}", date = d))).unwrap_or_default());
+            let what = format!("{} · {}{}", crate::i18n::tr_dyn(o.store.label()), free_label(o.bytes), o.at.get(..10).map(|d| format!(" · {}", t!("since {date}", date = d))).unwrap_or_default());
             let value = h_flex().min_w_0().gap_2().items_center().child(mono_value(&theme, o.path.clone())).child(muted(&theme, what));
             let path = o.path.clone();
             let busy = self.removing.as_deref() == Some(o.path.as_str());
@@ -530,7 +530,7 @@ impl MoveFlow {
     fn verdict(&self, d: &Disk, s: Store) -> (bool, &'static str, Option<String>, Tone) {
         let Some(ov) = self.overview() else { return (false, "", None, Tone::Neutral) };
         if self.place(s).and_then(|p| p.mount.as_ref()) == Some(&d.mount) {
-            return (false, t!("Yes"), Some(t!("{store} is here now", store = s.label())), Tone::Neutral);
+            return (false, t!("Yes"), Some(t!("{store} is here now", store = crate::i18n::tr_dyn(s.label()))), Tone::Neutral);
         }
         let blocks = move_data::disk_blocks(d, s, self.needed(s), s.label());
         if let Some(b) = blocks.first() {
@@ -1077,7 +1077,7 @@ impl MoveFlow {
                 verdict.into_any_element(),
             ));
         }
-        let title = if self.windows { t!("Disk for {store}", store = store_label(s, true)) } else { t!("Disk for {store}", store = s.label()) };
+        let title = if self.windows { t!("Disk for {store}", store = store_label(s, true)) } else { t!("Disk for {store}", store = crate::i18n::tr_dyn(s.label())) };
         let mut card = ui::panel(theme).child(card_title(title, None)).child(table);
         match self.disk_block(s) {
             Some(b) => card = card.child(self.block(theme, &b, cx)),
@@ -1233,7 +1233,7 @@ impl MoveFlow {
             None | Some(Read::Loading) => h_flex().gap_2().items_center().text_sm().text_color(theme.muted_foreground).child(t!("Checking the folder…")).into_any_element(),
             Some(Read::Failed(e)) => out_line(theme, Tone::Bad, e.clone()).into_any_element(),
             Some(Read::Got(c)) if c.ok() => {
-                let mut parts = vec![if c.exists { t!("Empty").to_string() } else { t!("A new folder, made by the move").to_string() }, t!("writable by {store}", store = s.label())];
+                let mut parts = vec![if c.exists { t!("Empty").to_string() } else { t!("A new folder, made by the move").to_string() }, t!("writable by {store}", store = crate::i18n::tr_dyn(s.label()))];
                 if let Some(d) = &c.disk {
                     parts.push(d.fstype.clone());
                     parts.push(t!("{free} free, {needed} needed", free = free_label(d.avail), needed = free_label(c.needed)));

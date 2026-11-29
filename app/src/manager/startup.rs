@@ -417,7 +417,7 @@ impl Render for StartupPanel {
             if self.start_on {
                 rows.push(ui::SettingRow {
                     label: t!("Start delay").into(),
-                    help: Some(ui::START_DELAY_HELP.into()),
+                    help: Some(ui::start_delay_help().into()),
                     desc: None,
                     restart: false,
                     changed: typed != was_delay.to_string(),

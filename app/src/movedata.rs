@@ -54,7 +54,7 @@ fn local_record() -> Result<InstallationRecord, String> {
 
 /// What the Data locations card says while SENTIENT is stopped (on Windows
 /// its WSL distro, which a read never starts).
-pub const STOPPED: &str = "SENTIENT is stopped. Where its data is kept is read when it runs.";
+pub const STOPPED: &str = en!("SENTIENT is stopped. Where its data is kept is read when it runs.");
 
 pub fn local_overview() -> Result<Overview, String> {
     let r = local_record()?;

@@ -645,8 +645,8 @@ fn probe(places: Vec<(String, Place)>) -> impl Fn() -> Vec<DiskFree> + Send + Sy
 
 /// Labels of the catalog settings, by name.
 fn setting_label(key: &str) -> String {
-    if let Some((_, l)) = crate::settings::PORTS.iter().find(|(k, _)| *k == key) {
-        return t!("{name} port", name = l);
+    if let Some((k, _)) = crate::settings::PORTS.iter().find(|(k, _)| *k == key) {
+        return t!("{name} port", name = crate::settings::port_label(k));
     }
     crate::catalog::groups().into_iter().flat_map(|g| g.settings).find(|s| s.env == key).map(|s| s.label).unwrap_or_else(|| key.to_string())
 }
@@ -1352,7 +1352,7 @@ fn run_inner(record: &InstallationRecord, req: &Request, passphrase: Option<Stri
         Ok(a) => a,
         Err(e) => {
             fail_at(entry, STEP_SWITCH);
-            if e.contains("did not start on the restored data") {
+            if crate::i18n::contains_like(&e, &["did not start on the restored data"]) {
                 entry.result = Result_::RolledBack;
             }
             entry.down_secs = Some(down.elapsed().as_secs());

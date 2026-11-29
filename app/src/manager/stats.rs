@@ -1405,10 +1405,10 @@ fn services_panel(theme: &gpui_kit::component::Theme, list: &[crate::stats::Serv
         .child(div().pb(px(7.)).font_weight(FontWeight::MEDIUM).child(t!("Services")))
         .child(h_flex().gap_3().pb(px(5.)).child(head(t!("Service"), None, false)).child(head(t!("Processor"), Some(PROC_W), false)).child(head(t!("Memory"), Some(MEM_W), false)).child(head(t!("Restarts"), Some(RESTART_W), true)));
     let mut list = list.to_vec();
-    list.sort_by_key(|v| match ui::service_label(&v.name) {
-        Some("SENTIENT") => 0,
-        Some("Database (PostgreSQL)") => 1,
-        Some("ClickHouse") => 2,
+    list.sort_by_key(|v| match ui::service_kind(&v.name) {
+        Some(ui::ServiceKind::Sentient) => 0,
+        Some(ui::ServiceKind::Database) => 1,
+        Some(ui::ServiceKind::ClickHouse) => 2,
         _ => 3,
     });
     let mut cpu_sum = 0.;

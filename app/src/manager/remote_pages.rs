@@ -356,7 +356,7 @@ pub(crate) fn foreign_compose_notice(theme: &gpui_kit::component::Theme, headlin
 
 pub(crate) fn preflight_notice(theme: &gpui_kit::component::Theme, why: &str, take_over: Option<AnyElement>) -> Div {
     // With the button beside it, the way there needs no words.
-    let why = if take_over.is_some() && (why.contains("did not write") || why.contains("own compose file")) {
+    let why = if take_over.is_some() && crate::i18n::contains_like(&why, &["did not write", "own compose file"]) {
         t!("SENTIENT runs from a compose file the Platform Manager did not write.\nLet the Platform Manager take it over first; the data stays.")
     } else {
         why
@@ -1570,7 +1570,7 @@ impl RemotePages {
             .when_some(docker.filter(|d| d == "true" || d == "false"), |r, d| r.child(if d == "true" { t!("Docker: yes") } else { t!("Docker: no") }))
             .when_some(disk, |r, b| r.child(t!("{size} free", size = crate::dbstatus::bytes_label(b))));
         let version = match &self.newest {
-            Read::Got(Some(v)) => format!("{v}, {}", crate::updates::Prefs::load().channel.label()),
+            Read::Got(Some(v)) => format!("{v}, {}", crate::i18n::tr_dyn(crate::updates::Prefs::load().channel.label())),
             Read::Loading => t!("Looking for the newest…").into(),
             _ => String::new(),
         };
@@ -2587,7 +2587,8 @@ impl RemotePages {
             badges[local::tab_index_of(&st.env)].1 = true;
         }
         let this = cx.entity().downgrade();
-        let tabs = ui::card_tabs(&theme, "r-", &local::TAB_TITLES, self.settings_tab, &badges, std::rc::Rc::new(move |i, cx| {
+        let titles: [&str; 5] = std::array::from_fn(local::tab_title);
+        let tabs = ui::card_tabs(&theme, "r-", &titles, self.settings_tab, &badges, std::rc::Rc::new(move |i, cx| {
             this.update(cx, |p, cx| {
                 p.settings_tab = i;
                 super::session::set_settings_tab(i);
@@ -2656,7 +2657,7 @@ impl RemotePages {
             for (title, keys) in local::TAB_GROUPS[self.settings_tab] {
                 let rows: Vec<ui::SettingRow> = keys.iter().filter_map(|k| all.iter().find(|s| s.env == *k)).filter_map(|st| row_of(st, None, cx)).collect();
                 if !rows.is_empty() {
-                    body = body.child(ui::group(&theme, title, rows, vec![], cx));
+                    body = body.child(ui::group(&theme, local::group_heading(title), rows, vec![], cx));
                 }
             }
             // Database: where each store keeps its data, each with its Move….
@@ -2694,7 +2695,7 @@ impl RemotePages {
                 let rows: Vec<ui::SettingRow> = shown.into_iter().filter_map(|st| row_of(st, Some(st.env.clone()), cx)).collect();
                 if !rows.is_empty() {
                     any = true;
-                    body = body.child(ui::group(&theme, &g.name, rows, vec![], cx));
+                    body = body.child(ui::group(&theme, crate::i18n::tr_dyn(&g.name), rows, vec![], cx));
                 }
             }
             if !any {
@@ -3194,7 +3195,7 @@ impl RemotePages {
                                     cx,
                                 );
                             })))
-                            .child(ui::info("r-gw-takeover-help".into(), crate::manager::gateway::TAKE_OVER_HELP.into())),
+                            .child(ui::info("r-gw-takeover-help".into(), crate::manager::gateway::take_over_help().into())),
                     ))
                 })
                 .when(outside && !take_over, |r| {
@@ -3401,7 +3402,7 @@ impl RemotePages {
             .child(div().text_sm().text_color(theme.muted_foreground).child(
                 t!("The gateway reads devices next to this server. In SENTIENT, add a gateway device and copy its access token (Manage credentials)."),
             ))
-            .child(self.gw_form.fields(&theme, windows, Some(crate::manager::gateway::REMOTE_TOKEN_HELP), Some(runs_row)))
+            .child(self.gw_form.fields(&theme, windows, Some(crate::manager::gateway::remote_token_help()), Some(runs_row)))
             .children(self.gw_problem.clone().map(|p| ui::outcome(&theme, Tone::Bad, p)))
             .children(ui::card_actions(&theme, action))
     }

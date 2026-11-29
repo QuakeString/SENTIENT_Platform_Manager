@@ -51,6 +51,10 @@ pub fn groups() -> Vec<Group> {
         if let Some(value) = engine.get(&setting.env) {
             setting.default = value.clone();
         }
+        // The label and help in the current language (scripts/i18n.py lists
+        // the catalog's texts); group names stay English: they are keys.
+        setting.label = crate::i18n::tr_dyn(&setting.label).to_string();
+        setting.help = crate::i18n::tr_dyn(&setting.help).to_string();
     }
     groups
 }

@@ -400,7 +400,7 @@ impl InstallFlow {
                 match &self.version {
                     None => Err(t!("Looking for the newest SENTIENT…").into()),
                     Some(Ok(Some(_))) => Ok(()),
-                    Some(Ok(None)) => Err(t!("No SENTIENT is published on the {channel} channel.", channel = self.channel.label())),
+                    Some(Ok(None)) => Err(t!("No SENTIENT is published on the {channel} channel.", channel = crate::i18n::tr_dyn(self.channel.label()))),
                     Some(Err(e)) => Err(t!("The SENTIENT releases could not be read: {error}", error = e)),
                 }
             }
@@ -963,9 +963,9 @@ impl InstallFlow {
             (
                 t!("Version"),
                 if self.engine == Engine::Native {
-                    t!("SENTIENT {version}, {channel}, downloaded on the server and checked before use", version = version, channel = self.channel.label())
+                    t!("SENTIENT {version}, {channel}, downloaded on the server and checked before use", version = version, channel = crate::i18n::tr_dyn(self.channel.label()))
                 } else {
-                    t!("SENTIENT {version}, {channel}, its image pulled on the server", version = version, channel = self.channel.label())
+                    t!("SENTIENT {version}, {channel}, its image pulled on the server", version = version, channel = crate::i18n::tr_dyn(self.channel.label()))
                 },
                 CHECK,
             ),

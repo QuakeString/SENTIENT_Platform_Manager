@@ -1331,7 +1331,7 @@ impl SettingsPage {
     }
 
     fn network(&self, theme: &gpui_kit::component::Theme, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut ports: Vec<ui::SettingRow> = PORTS.into_iter().map(|(key, label)| self.port_row(key, label, window, cx)).collect();
+        let mut ports: Vec<ui::SettingRow> = PORTS.into_iter().map(|(key, _)| self.port_row(key, crate::settings::port_label(key), window, cx)).collect();
         ports.extend(self.setting_row("EDGE_GRPC_PORT", None, window, cx));
         let certs: Vec<ui::SettingRow> = CERTS
             .into_iter()
@@ -1451,7 +1451,7 @@ impl SettingsPage {
             }
             if !rows.is_empty() {
                 any = true;
-                out.push(ui::group(theme, &g.name, rows, vec![], cx).into_any_element());
+                out.push(ui::group(theme, crate::i18n::tr_dyn(&g.name), rows, vec![], cx).into_any_element());
             }
         }
         if !any {
@@ -1534,7 +1534,7 @@ impl SettingsPage {
             match self.find(&k) {
                 Some(s) => out.push(change_line(s, &old, &new)),
                 None => {
-                    let label = PORTS.iter().find(|(p, _)| *p == k).map(|(_, l)| t!("{name} port", name = l)).unwrap_or_else(|| k.clone());
+                    let label = PORTS.iter().find(|(p, _)| *p == k).map(|(p, _)| t!("{name} port", name = crate::settings::port_label(p))).unwrap_or_else(|| k.clone());
                     out.push(t!("{name}: {old} to {new}", name = label, old = if old.is_empty() { t!("not set") } else { &old }, new = if new.is_empty() { t!("not set") } else { &new }));
                 }
             }
@@ -1562,7 +1562,7 @@ impl SettingsPage {
         if let Some(k) = self.invalid_keys(cx).first() {
             let (label, number) = match self.find(k) {
                 Some(s) => first_invalid_of(s, &self.value(k, cx)),
-                None => (PORTS.iter().find(|(p, _)| p == k).map(|(_, l)| t!("{name} port", name = l)).unwrap_or_else(|| k.clone()), self.value(k, cx).parse::<u64>().is_err()),
+                None => (PORTS.iter().find(|(p, _)| p == k).map(|(p, _)| t!("{name} port", name = crate::settings::port_label(p))).unwrap_or_else(|| k.clone()), self.value(k, cx).parse::<u64>().is_err()),
             };
             return (ui::pending_line(changes, &[], restart, Some((&label, number))), restart);
         }
@@ -1571,7 +1571,7 @@ impl SettingsPage {
         }
         let mut names: Vec<String> = changed
             .iter()
-            .map(|k| self.find(k).map(|s| s.short_label()).or_else(|| PORTS.iter().find(|(p, _)| p == k).map(|(_, l)| t!("{name} port", name = l))).unwrap_or_else(|| k.clone()))
+            .map(|k| self.find(k).map(|s| s.short_label()).or_else(|| PORTS.iter().find(|(p, _)| p == k).map(|(p, _)| t!("{name} port", name = crate::settings::port_label(p)))).unwrap_or_else(|| k.clone()))
             .collect();
         if let Some(Ok(now)) = &self.retention_now {
             if self.retention_edit.telemetry_days != now.telemetry_days {

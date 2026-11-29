@@ -1174,7 +1174,7 @@ impl BackupPage {
         let low = estimate.as_ref().filter(|(_, low)| *low).map(|(t, _)| t.clone());
         let now_tip = estimate.map(|(t, _)| t).unwrap_or_else(|| {
             // Stopped: its size is read when it runs (a backup starts it).
-            if self.sizes_stopped { format!("{} {}", t!("A backup now, with what the card says."), crate::dbstatus::STOPPED) } else { t!("A backup now, with what the card says.").into() }
+            if self.sizes_stopped { format!("{} {}", t!("A backup now, with what the card says."), crate::dbstatus::stopped_text()) } else { t!("A backup now, with what the card says.").into() }
         });
         let mut list = ui::panel(theme).gap_0().child(
             h_flex()

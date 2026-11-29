@@ -958,7 +958,7 @@ impl Render for GatewayPage {
                     (None, Some(Ok(_))) => div()
                         .text_sm()
                         .text_color(theme.muted_foreground)
-                        .child(t!("Up to date on the {channel} channel.", channel = channel.label()))
+                        .child(t!("Up to date on the {channel} channel.", channel = crate::i18n::tr_dyn(channel.label())))
                         .into_any_element(),
                     (None, None) => div().text_sm().text_color(theme.muted_foreground).child(t!("Looking for gateway updates…")).into_any_element(),
                 })

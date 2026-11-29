@@ -301,7 +301,7 @@ impl SignInBody {
                         after_read(p.ask.clone(), Ok(l), window, cx);
                     }
                     // A refused sign-in: said here, to try again.
-                    Err(e) if e.contains("refused") || e.contains("second factor") => {
+                    Err(e) if crate::i18n::contains_like(&e, &["refused", "second factor"]) => {
                         p.error = Some(e);
                         cx.notify();
                     }

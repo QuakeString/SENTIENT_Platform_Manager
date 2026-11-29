@@ -110,7 +110,7 @@ pub struct DbStatus {
 
 /// What a card says about the database while SENTIENT is stopped (English:
 /// shown through [`stopped_text`]).
-pub const STOPPED: &str = "SENTIENT is stopped. The database is read when it runs.";
+pub const STOPPED: &str = en!("SENTIENT is stopped. The database is read when it runs.");
 
 /// [`STOPPED`] in the current language.
 #[allow(dead_code)] // for the screens that show it
@@ -280,7 +280,10 @@ pub fn plain_table(name: &str) -> Option<(&'static str, &'static str)> {
         "translation_usage" | "translation_target" | "translation_source" | "translator_instance" => (t!("Translations"), ""),
         "task_job" => (t!("Background tasks"), ""),
         "widgets_bundle" | "widgets_bundle_widget" => (t!("Widget bundles"), ""),
-        "tb_user" => (t!("Users"), ""),
+        // (The table's name is not user text: the label is on its own line.)
+        "tb_user" => {
+            (t!("Users"), "")
+        }
         "user_credentials" => (t!("User sign-in data"), ""),
         "report_template" => (t!("Report templates"), ""),
         "report_job" | "report_delivery" => (t!("Report runs"), ""),

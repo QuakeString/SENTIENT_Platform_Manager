@@ -13,6 +13,7 @@
 #[macro_use]
 mod i18n;
 mod adopt;
+mod core_texts;
 // Always built: the menu entries list its actions (crate::self_install).
 mod background;
 #[cfg(feature = "gui")]

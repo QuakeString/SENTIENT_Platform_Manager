@@ -668,7 +668,8 @@ impl Render for LimitsDialog {
         let usage = self.reading.usage.as_ref().map(|u| u.usage.clone()).unwrap_or_default();
         let mut list = v_flex();
         let mut first = true;
-        for (label, key, used) in crate::licence::ALL_LIMITS {
+        for (_, key, used) in crate::licence::ALL_LIMITS {
+            let label = &crate::licence::limit_label(key);
             let Some(v) = limits.get(*key) else { continue };
             let mut value = crate::licence::limit_text(key, v);
             if let Some(n) = used.and_then(|u| usage.get(u)).and_then(serde_json::Value::as_i64) {
@@ -932,7 +933,8 @@ impl LicencePage {
                     })),
             )
             .child(div().h(px(8.)));
-        for (i, (label, lkey, ukey)) in crate::licence::MAIN_LIMITS.iter().enumerate() {
+        for (i, (_, lkey, ukey)) in crate::licence::MAIN_LIMITS.iter().enumerate() {
+            let label = &crate::licence::limit_label(lkey);
             let max = limits.get(*lkey).and_then(serde_json::Value::as_i64).unwrap_or(0);
             let used = usage.get(*ukey).and_then(serde_json::Value::as_i64).unwrap_or(0);
             let over = max > 0 && used > max;

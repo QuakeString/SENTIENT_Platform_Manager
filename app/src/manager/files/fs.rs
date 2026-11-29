@@ -509,7 +509,7 @@ impl Fs for RemoteFs {
     }
 
     fn broken(&self, err: &str) -> bool {
-        err.starts_with("The connection to the server broke")
+        crate::i18n::begins_like(err, &["The connection to the server broke"])
     }
 
     fn counters(&self) -> [u64; 3] {

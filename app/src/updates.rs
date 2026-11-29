@@ -534,7 +534,7 @@ fn mb(bytes: u64) -> String {
 }
 
 /// What the Store build says about its own updates.
-pub const STORE_UPDATES: &str = "Updates come from the Microsoft Store.";
+pub const STORE_UPDATES: &str = en!("Updates come from the Microsoft Store.");
 
 /// [`STORE_UPDATES`] in the current language, to show.
 pub fn store_updates() -> &'static str {

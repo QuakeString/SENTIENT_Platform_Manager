@@ -611,7 +611,7 @@ impl StatusPage {
             .children(failed.map(|m| ui::outcome(theme, Tone::Bad, m)));
         for (i, c) in found.iter().enumerate() {
             let candidate = c.clone();
-            let from = c.facts().into_iter().find(|(l, _)| *l == "From").map(|(_, v)| v).unwrap_or_default();
+            let from = c.facts().into_iter().find(|(l, _)| *l == t!("From")).map(|(_, v)| v).unwrap_or_default();
             let mut help = t!("Started from: {from}", from = from);
             for n in &c.notes {
                 help.push_str("\n\n");
@@ -627,7 +627,7 @@ impl StatusPage {
                     .rounded(theme.radius)
                     // The essentials; where it came from and the notes behind an
                     // (i); a short amber line only when its compose file is gone.
-                    .children(c.facts().into_iter().filter(|(l, _)| ["Runs as", "Version", "Database type", "State", "Web port"].contains(l)).map(|(label, value)| ui::fact(theme, label, value)))
+                    .children(c.facts().into_iter().filter(|(l, _)| [t!("Runs as"), t!("Version"), t!("Database type"), t!("State"), t!("Web port")].contains(l)).map(|(label, value)| ui::fact(theme, label, value)))
                     .when(missing, |d| d.child(div().mt_1().text_sm().text_color(if theme.mode.is_dark() { theme.warning_foreground } else { gpui::rgb(0xb45309).into() }).child(t!("Compose file missing"))))
                     .children(c.problem.clone().map(|p| ui::outcome(theme, Tone::Warn, t!("Cannot be added: {problem}", problem = p))))
                     .child(
@@ -1371,7 +1371,7 @@ pub(crate) fn db_details(
     use crate::dbstatus::{CRITICAL_DISK, LOW_DISK, bytes_label, count_label, month_label, plain_table};
     // SENTIENT stopped: nothing was read, and nothing failed.
     if db.stopped {
-        return panel.child(div().text_sm().text_color(theme.muted_foreground).child(crate::dbstatus::STOPPED));
+        return panel.child(div().text_sm().text_color(theme.muted_foreground).child(crate::dbstatus::stopped_text()));
     }
     let mut panel = panel;
         let pg_bytes = db.pg.as_ref().map(|p| p.db_bytes).unwrap_or(0);

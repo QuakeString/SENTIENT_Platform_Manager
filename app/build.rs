@@ -116,7 +116,7 @@ fn pack_locales() {
         .filter_map(|p| {
             let name = p.file_name()?.to_str()?.to_string();
             let code = name.strip_prefix("locale.constant-")?.strip_suffix(".json")?.to_string();
-            (code != "en_US").then_some((code, p))
+            Some((code, p))
         })
         .collect();
     found.sort();

@@ -4,6 +4,7 @@
 
     scripts/i18n.py extract
         writes app/locales/locale.constant-en_US.json from every t!("...")
+        and en!("...") (a text kept English in the code, shown with tr_dyn)
         in app/src: {key: english}, in the order the texts appear in the code
         (translators see a page's texts together). The key is FNV-1a 64 of
         the English, as crate::i18n::key computes it.
@@ -44,7 +45,7 @@ def key(s):
 
 
 # t!(  then a (raw) string literal.
-T = re.compile(r'\bt!\(\s*(r#*)?"')
+T = re.compile(r'\b(?:t|en)!\(\s*(r#*)?"')
 ESC = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\", '"': '"', "'": "'"}
 
 
@@ -98,6 +99,13 @@ def texts():
                     v, _ = literal(src, m.end(), raw)
                 except (ValueError, IndexError) as e:
                     sys.exit(f"{os.path.relpath(p, ROOT)}: {e}")
+                found.setdefault(key(v), v)
+    # The settings catalog's group names, labels and help (crate::catalog
+    # shows them through crate::i18n::tr_dyn).
+    cat = json.load(open(os.path.join(ROOT, "app", "assets", "settings_catalog.json"), encoding="utf-8"))
+    for g in cat["groups"]:
+        for v in [g["name"]] + [x for s in g["settings"] for x in (s.get("label", ""), s.get("help", ""))]:
+            if v:
                 found.setdefault(key(v), v)
     return found
 

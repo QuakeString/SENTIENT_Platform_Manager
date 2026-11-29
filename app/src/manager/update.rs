@@ -894,7 +894,7 @@ impl UpdatePage {
         let manager_row = {
             let (sub, pill): (String, Option<(Tone, &str)>) = match (&found, &manager_offer) {
                 // The Microsoft Store build: the Store updates it.
-                _ if crate::store::is_store() => (t!("{version} installed. {store_note}", version = this, store_note = crate::updates::STORE_UPDATES), Some((Tone::Neutral, "Microsoft Store"))),
+                _ if crate::store::is_store() => (t!("{version} installed. {store_note}", version = this, store_note = crate::updates::store_updates()), Some((Tone::Neutral, "Microsoft Store"))),
                 (None, _) if checking => (t!("{version} installed. Checking…", version = this), None),
                 (None, _) => (t!("{version} installed.", version = this), Some((Tone::Neutral, t!("Not checked")))),
                 (Some(f), _) if f.manager.is_err() => (t!("{version} installed.", version = this), Some((Tone::Neutral, t!("Not checked")))),
@@ -1087,7 +1087,7 @@ impl UpdatePage {
             .children(gateway_row)
             .children(gateway_progress)
             .when_some(hint, |p, h| p.child(div().px_3().py_2().rounded(theme.radius).bg(theme.accent).text_sm().child(h)))
-            .child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(t!("{channel_note} Last checked: {when}.", channel_note = channel.about(), when = last)))
+            .child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(t!("{channel_note} Last checked: {when}.", channel_note = crate::i18n::tr_dyn(channel.about()), when = last)))
             .child(
                 Checkbox::new("daily-check")
                     .label(t!("Check once a day and show a notice when there is a newer version"))
@@ -1185,7 +1185,7 @@ impl Render for UpdatePage {
                         (None, _, None) => div()
                             .text_sm()
                             .text_color(theme.muted_foreground)
-                            .child(t!("No newer SENTIENT on the {channel} channel.", channel = u.prefs.channel.label()))
+                            .child(t!("No newer SENTIENT on the {channel} channel.", channel = crate::i18n::tr_dyn(u.prefs.channel.label())))
                             .into_any_element(),
                         (Some(o), _, _) => {
                             let (tag, version) = (o.tag.clone(), o.version.clone());

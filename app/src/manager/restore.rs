@@ -2471,7 +2471,7 @@ impl Render for RestoreFrom {
                             &theme,
                             false,
                             t!("{name} is not answering", name = src_name),
-                            if e.contains("did not answer") || e.contains("timed out") { t!("No answer over SSH from {host} within 15 s.", host = host) } else { e },
+                            if crate::i18n::contains_like(&e, &["did not answer", "timed out"]) { t!("No answer over SSH from {host} within 15 s.", host = host) } else { e },
                             &[t!("Check that {name} is on and on the network.", name = src_name), t!("Try again, or take its backup from a USB disk with “This computer”.").to_string()],
                             vec![
                                 ui::button("rf-src-again").primary().label(t!("Try again")).on_click(cx.listener(|d, _, _, cx| {
