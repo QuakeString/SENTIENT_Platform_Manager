@@ -140,6 +140,7 @@ fn main() {
     // that exists, or every program started later fails.
     sentient_installer_core::host::ensure_valid_cwd();
     // The language chosen in About (or the desktop's), before any text.
+    #[cfg(feature = "gui")]
     i18n::set_saved();
     // Release and image lists last read, beside the manager's other small
     // files: a new process (a job, the next start) asks GitHub again only

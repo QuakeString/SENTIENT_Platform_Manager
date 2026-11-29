@@ -253,18 +253,17 @@ impl Setting {
                 if ok {
                     return None;
                 }
-                let what = match unit {
-                    Some("s") => "whole seconds",
-                    Some("ms") => "whole milliseconds",
-                    Some("min") => "whole minutes",
-                    Some("days") => "whole days",
-                    Some("MB") => "whole megabytes",
-                    _ if self.env.ends_with("_PORT") => "a port number",
-                    _ => "a whole number",
-                };
-                Some(format!("Enter {what} from {lo} to {hi}."))
+                Some(match unit {
+                    Some("s") => t!("Enter whole seconds from {lo} to {hi}.", lo = lo, hi = hi),
+                    Some("ms") => t!("Enter whole milliseconds from {lo} to {hi}.", lo = lo, hi = hi),
+                    Some("min") => t!("Enter whole minutes from {lo} to {hi}.", lo = lo, hi = hi),
+                    Some("days") => t!("Enter whole days from {lo} to {hi}.", lo = lo, hi = hi),
+                    Some("MB") => t!("Enter whole megabytes from {lo} to {hi}.", lo = lo, hi = hi),
+                    _ if self.env.ends_with("_PORT") => t!("Enter a port number from {lo} to {hi}.", lo = lo, hi = hi),
+                    _ => t!("Enter a whole number from {lo} to {hi}.", lo = lo, hi = hi),
+                })
             }
-            ValueKind::Switch => (!matches!(v, "true" | "false")).then(|| "Enter true or false.".to_string()),
+            ValueKind::Switch => (!matches!(v, "true" | "false")).then(|| t!("Enter true or false.").to_string()),
             _ => None,
         }
     }

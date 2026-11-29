@@ -21,15 +21,18 @@ pub fn find(default_pg_dir: &std::path::Path) -> Vec<String> {
     let disk = clickhouse_wsl::work_dir();
     let size = disk.join("distro").exists().then(|| native::size_words(dir_bytes(&disk)));
     let port = distro::DeployConfig::default().ch_http_port;
-    let holds = if sentient_installer_core::checks::port_busy(port) { format!(", holds port {port}") } else { String::new() };
+    let holds = sentient_installer_core::checks::port_busy(port);
+    let account = clickhouse_wsl::ACCOUNT;
     match (clickhouse_wsl::is_installed(), size) {
-        (true, Some(size)) => found.push(format!("ClickHouse in WSL2 with its account ({}) and disk ({size}){holds}", clickhouse_wsl::ACCOUNT)),
-        (true, None) => found.push(format!("ClickHouse in WSL2 and its account ({}){holds}", clickhouse_wsl::ACCOUNT)),
-        (false, Some(size)) => found.push(format!("ClickHouse's disk in {} ({size})", disk.display())),
+        (true, Some(size)) if holds => found.push(t!("ClickHouse in WSL2 with its account ({account}) and disk ({size}), holds port {port}", account = account, size = size, port = port)),
+        (true, Some(size)) => found.push(t!("ClickHouse in WSL2 with its account ({account}) and disk ({size})", account = account, size = size)),
+        (true, None) if holds => found.push(t!("ClickHouse in WSL2 and its account ({account}), holds port {port}", account = account, port = port)),
+        (true, None) => found.push(t!("ClickHouse in WSL2 and its account ({account})", account = account)),
+        (false, Some(size)) => found.push(t!("ClickHouse's disk in {folder} ({size})", folder = disk.display(), size = size)),
         (false, None) => {}
     }
     if distro::is_registered() {
-        found.push(format!("The WSL distribution “{}” of an earlier Docker install", distro::DISTRO));
+        found.push(t!("The WSL distribution “{name}” of an earlier Docker install", name = distro::DISTRO));
     }
     found
 }
@@ -83,7 +86,7 @@ pub fn remove(default_pg_dir: std::path::PathBuf, sink: ProgressFn) -> Result<()
     }
     let disk = clickhouse_wsl::work_dir();
     if disk.exists() {
-        sink(Progress::Step { name: format!("Deleting {}", disk.display()) });
+        sink(Progress::Step { name: t!("Deleting {folder}", folder = disk.display()) });
         let mut gone = false;
         for attempt in 0..10u64 {
             if std::fs::remove_dir_all(&disk).is_ok() || !disk.exists() {
@@ -93,20 +96,20 @@ pub fn remove(default_pg_dir: std::path::PathBuf, sink: ProgressFn) -> Result<()
             std::thread::sleep(std::time::Duration::from_millis(500 * (attempt + 1)));
         }
         if !gone {
-            return Err(format!("Could not delete {} (still in use). Restart Windows and press Remove again.", disk.display()));
+            return Err(t!("Could not delete {folder} (still in use). Restart Windows and press Remove again.", folder = disk.display()));
         }
     }
     if distro::is_registered() {
-        sink(Progress::Step { name: format!("Removing the WSL distribution “{}”", distro::DISTRO) });
+        sink(Progress::Step { name: t!("Removing the WSL distribution “{name}”", name = distro::DISTRO) });
         let _ = std::process::Command::new("wsl.exe").args(["--terminate", distro::DISTRO]).output();
         let _ = std::process::Command::new("wsl.exe").args(["--unregister", distro::DISTRO]).output();
     }
     crate::secrets::forget_all();
-    sink(Progress::Done { message: "The earlier install is removed.".into() });
+    sink(Progress::Done { message: t!("The earlier install is removed.").into() });
     Ok(())
 }
 
 #[cfg(not(windows))]
 pub fn remove(_: std::path::PathBuf, _: ProgressFn) -> Result<(), String> {
-    Err("Removing an earlier install from Setup is for Windows.".into())
+    Err(t!("Removing an earlier install from Setup is for Windows.").into())
 }
