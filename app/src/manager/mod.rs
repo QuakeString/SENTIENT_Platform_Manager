@@ -128,19 +128,19 @@ impl Page {
 
     fn title(self) -> &'static str {
         match self {
-            Page::Status => "Status",
-            Page::Logs => "Logs",
-            Page::Files => "Files",
-            Page::Update => "Update",
-            Page::Gateway => "Gateway",
-            Page::Backup => "Backup and restore",
-            Page::Migration => "Migration",
-            Page::Settings => "Platform settings",
-            Page::Repair => "Repair and uninstall",
-            Page::Instances => "Instances",
-            Page::About => "About and preferences",
-            Page::Statistics => "Statistics",
-            Page::Licence => "Licence",
+            Page::Status => t!("Status"),
+            Page::Logs => t!("Logs"),
+            Page::Files => t!("Files"),
+            Page::Update => t!("Update"),
+            Page::Gateway => t!("Gateway"),
+            Page::Backup => t!("Backup and restore"),
+            Page::Migration => t!("Migration"),
+            Page::Settings => t!("Platform settings"),
+            Page::Repair => t!("Repair and uninstall"),
+            Page::Instances => t!("Instances"),
+            Page::About => t!("About and preferences"),
+            Page::Statistics => t!("Statistics"),
+            Page::Licence => t!("Licence"),
         }
     }
 
@@ -536,7 +536,7 @@ impl Manager {
             };
             let on = match &target {
                 crate::movedata::Target::Remote(i) => i.name.clone(),
-                crate::movedata::Target::Local => "This computer".to_string(),
+                crate::movedata::Target::Local => t!("This computer").to_string(),
             };
             movedata::open(target, on, None, _window, cx);
         }
@@ -742,21 +742,21 @@ impl Manager {
         let mut items = Vec::new();
         let (sentient, manager) = self.updates.read(cx).notices();
         if let Some(o) = manager {
-            items.push((format!("Platform Manager {} is available", o.version), Page::Update));
+            items.push((t!("Platform Manager {version} is available", version = o.version), Page::Update));
         }
         if let Some(o) = sentient {
-            items.push((format!("SENTIENT {} is available", o.version), Page::Update));
+            items.push((t!("SENTIENT {version} is available", version = o.version), Page::Update));
         }
         if let Some(o) = self.updates.read(cx).gateway_notice() {
-            items.push((format!("Sentient Gateway {} is available", o.version), Page::Gateway));
+            items.push((t!("Sentient Gateway {version} is available", version = o.version), Page::Gateway));
         }
         let pending = self.record.as_ref().map(|r| crate::changes::pending(r).len()).unwrap_or(0);
         if pending > 0 {
-            items.push((format!("{pending} change{} for this installation waiting", if pending == 1 { "" } else { "s" }), Page::Update));
+            items.push((if pending == 1 { t!("1 change for this installation waiting").to_string() } else { t!("{n} changes for this installation waiting", n = pending) }, Page::Update));
         }
         let shown = if self.open_remote.is_some() { self.remote_monitor } else { self.monitor };
         if let Some(m) = shown.filter(|m| m.disk_low()) {
-            items.push((format!("Disk almost full: {} free", crate::dbstatus::bytes_label(m.disk_free)), Page::Status));
+            items.push((t!("Disk almost full: {size} free", size = crate::dbstatus::bytes_label(m.disk_free)), Page::Status));
         }
         items
     }
@@ -764,28 +764,28 @@ impl Manager {
     /// What needs attention now, for the bell: (title, detail, page, instance
     /// id, its name, its colour). They go away by themselves.
     fn conditions(&self, cx: &App) -> Vec<(String, String, Page, Option<String>, String, String)> {
-        let local = |t: String, d: String, p: Page| (t, d, p, None, "This computer".to_string(), crate::remote::LOCAL_COLOR.to_string());
+        let local = |t: String, d: String, p: Page| (t, d, p, None, t!("This computer").to_string(), crate::remote::LOCAL_COLOR.to_string());
         let mut out: Vec<_> = Vec::new();
         let (sentient, manager) = self.updates.read(cx).notices();
         if let Some(o) = manager {
-            out.push(local(format!("Platform Manager {} is available", o.version), "Update and restart from the Update page.".into(), Page::Update));
+            out.push(local(t!("Platform Manager {version} is available", version = o.version), t!("Update and restart from the Update page.").into(), Page::Update));
         }
         if let Some(o) = sentient {
-            out.push(local(format!("SENTIENT {} is available", o.version), "Update from the Update page.".into(), Page::Update));
+            out.push(local(t!("SENTIENT {version} is available", version = o.version), t!("Update from the Update page.").into(), Page::Update));
         }
         if let Some(o) = self.updates.read(cx).gateway_notice() {
-            out.push(local(format!("Sentient Gateway {} is available", o.version), "Update from the Gateway page.".into(), Page::Gateway));
+            out.push(local(t!("Sentient Gateway {version} is available", version = o.version), t!("Update from the Gateway page.").into(), Page::Gateway));
         }
         let pending = self.record.as_ref().map(|r| crate::changes::pending(r).len()).unwrap_or(0);
         if pending > 0 {
-            out.push(local(format!("{pending} change{} waiting", if pending == 1 { "" } else { "s" }), "For this installation, on the Update page.".into(), Page::Update));
+            out.push(local(if pending == 1 { t!("1 change waiting").to_string() } else { t!("{n} changes waiting", n = pending) }, t!("For this installation, on the Update page.").into(), Page::Update));
         }
         if let Some(m) = self.monitor.filter(|m| m.disk_low()) {
-            out.push(local("Disk almost full".into(), format!("{} free", crate::dbstatus::bytes_label(m.disk_free)), Page::Status));
+            out.push(local(t!("Disk almost full").into(), t!("{size} free", size = crate::dbstatus::bytes_label(m.disk_free)), Page::Status));
         }
         if let (Some(id), Some(m)) = (&self.open_remote, self.remote_monitor.filter(|m| m.disk_low())) {
             if let Some(r) = self.remotes.iter().find(|r| &r.id == id) {
-                out.push(("Disk almost full".into(), format!("{} free", crate::dbstatus::bytes_label(m.disk_free)), Page::Status, Some(r.id.clone()), r.name.clone(), r.color.clone()));
+                out.push((t!("Disk almost full").into(), t!("{size} free", size = crate::dbstatus::bytes_label(m.disk_free)), Page::Status, Some(r.id.clone()), r.name.clone(), r.color.clone()));
             }
         }
         out
@@ -822,7 +822,7 @@ impl Manager {
         let now = chrono::Utc::now().timestamp();
         let ago = |at: i64| {
             let m = (now - at).max(0) / 60;
-            if m < 1 { "just now".to_string() } else if m < 60 { format!("{m} min ago") } else if m < 24 * 60 { format!("{} h ago", m / 60) } else { format!("{} d ago", m / (24 * 60)) }
+            if m < 1 { t!("just now").to_string() } else if m < 60 { t!("{n} min ago", n = m) } else if m < 24 * 60 { t!("{n} h ago", n = m / 60) } else { t!("{n} d ago", n = m / (24 * 60)) }
         };
         let strip = self.strip.clone();
         let this = cx.entity().downgrade();
@@ -886,7 +886,7 @@ impl Manager {
                 .justify_center()
                 .rounded(px(5.))
                 .hover(|d| d.bg(theme.danger.opacity(0.12)))
-                .tooltip(crate::ui::tooltip("Clear"))
+                .tooltip(crate::ui::tooltip(t!("Clear")))
                 .child(Icon::new(IconName::Close).size(px(16.)).text_color(theme.muted_foreground))
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
@@ -901,7 +901,8 @@ impl Manager {
             let (t, t2) = (this.clone(), this.clone());
             // Per type: information (an update waiting) in the info blue, a
             // warning in amber.
-            let icon = if title.contains("available") || title.contains("waiting") { (IconName::ArrowUp, theme::info(cx)) } else { (IconName::TriangleAlert, theme.warning) };
+            // (An update or waiting changes opens Update or Gateway; the disk, Status.)
+            let icon = if matches!(page, Page::Update | Page::Gateway) { (IconName::ArrowUp, theme::info(cx)) } else { (IconName::TriangleAlert, theme.warning) };
             let clear = clear_button(
                 SharedString::from(format!("cond-clear-{i}")),
                 Box::new(move |cx| {
@@ -960,11 +961,11 @@ impl Manager {
             .pb_2()
             .gap(crate::ui::button_gap())
             .items_center()
-            .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child("Notifications"))
-            .when(unread > 0, |h| h.child(crate::ui::probed(crate::ui::button("bell-read").ghost().label("Mark all as read").on_click(move |_, _, cx| s3.update(cx, |s, cx| s.mark_all_read(cx))))))
+            .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child(t!("Notifications")))
+            .when(unread > 0, |h| h.child(crate::ui::probed(crate::ui::button("bell-read").ghost().label(t!("Mark all as read")).on_click(move |_, _, cx| s3.update(cx, |s, cx| s.mark_all_read(cx))))))
             .when(!empty, |h| {
                 let close2 = close.clone();
-                h.child(crate::ui::probed(crate::ui::button("bell-clear").ghost().label("Clear all").on_click(move |_, _, cx| {
+                h.child(crate::ui::probed(crate::ui::button("bell-clear").ghost().label(t!("Clear all")).on_click(move |_, _, cx| {
                     s4.update(cx, |s, cx| s.clear(None, cx));
                     let keys = cond_keys.clone();
                     close2
@@ -1015,7 +1016,7 @@ impl Manager {
                                     .gap_2()
                                     .py_8()
                                     .child(Icon::new(IconName::Bell).size_6().text_color(theme.muted_foreground.opacity(0.6)))
-                                    .child(div().text_sm().text_color(theme.muted_foreground).child("No new notifications"))
+                                    .child(div().text_sm().text_color(theme.muted_foreground).child(t!("No new notifications")))
                                     .into_any_element()
                             } else {
                                 // Short: the list as it is (the panel takes its height).
@@ -1068,9 +1069,9 @@ impl Manager {
         let fg: Hsla = menu_theme.foreground;
         let muted_fg: Hsla = menu_theme.muted_foreground;
         let (name, address): (String, Option<String>) = match (&remote, &self.record) {
-            (Some(r), _) => (r.name.clone(), Some(format!("{} over SSH", r.host))),
-            (None, Some(r)) => ("This computer".into(), Some(format!("SENTIENT {}", self.running_version.as_deref().unwrap_or(&r.sentient_version)))),
-            (None, None) => ("This computer".into(), None),
+            (Some(r), _) => (r.name.clone(), Some(t!("{host} over SSH", host = r.host))),
+            (None, Some(r)) => (t!("This computer").into(), Some(format!("SENTIENT {}", self.running_version.as_deref().unwrap_or(&r.sentient_version)))),
+            (None, None) => (t!("This computer").into(), None),
         };
         let instance = format!("{name} {}", address.clone().unwrap_or_default());
         let light_bar = !dark;
@@ -1089,28 +1090,28 @@ impl Manager {
         // answering; its tooltip says why.
         let shown_m = if remote.is_some() { self.remote_monitor } else { self.monitor };
         let installed = remote.is_some() || self.record.is_some();
-        let (state_dot, state_why): (Hsla, &'static str) = if !installed {
-            (rgb(0x94a3b8).into(), "SENTIENT isn't installed on this computer")
+        // `pulse`: the dot pulses (stopped, or needs a look).
+        let (state_dot, state_why, pulse): (Hsla, &'static str, bool) = if !installed {
+            (rgb(0x94a3b8).into(), t!("SENTIENT isn't installed on this computer"), false)
         } else if let Some(p) = remote.as_ref().and_then(|r| server_card::power_state(&r.id)) {
             // Restarted or shut down from the Server card: not answering is
             // expected, never the "does not answer" state.
             match p {
-                server_card::Power::Restarting => (rgb(0xf59e0b).into(), "The server is restarting: reconnecting"),
-                server_card::Power::ShuttingDown => (rgb(0xf59e0b).into(), "The server is shutting down"),
-                server_card::Power::Off => (rgb(0x94a3b8).into(), "The server is off: it was shut down from here"),
+                server_card::Power::Restarting => (rgb(0xf59e0b).into(), t!("The server is restarting: reconnecting"), false),
+                server_card::Power::ShuttingDown => (rgb(0xf59e0b).into(), t!("The server is shutting down"), false),
+                server_card::Power::Off => (rgb(0x94a3b8).into(), t!("The server is off: it was shut down from here"), false),
             }
         } else if remote.is_some() && (self.remote_monitor.is_none() || self.remote_monitor_stale) {
-            (rgb(0x94a3b8).into(), "The server does not answer, or is being read")
+            (rgb(0x94a3b8).into(), t!("The server does not answer, or is being read"), false)
         } else if serving == Some(false) {
-            (rgb(0xef4444).into(), "SENTIENT is stopped")
+            (rgb(0xef4444).into(), t!("SENTIENT is stopped"), true)
         } else if shown_m.is_some_and(|m| m.disk_low()) {
-            (rgb(0xf59e0b).into(), "Needs a look: the disk is almost full")
+            (rgb(0xf59e0b).into(), t!("Needs a look: the disk is almost full"), true)
         } else if serving.is_none() {
-            (rgb(0x94a3b8).into(), "Being checked")
+            (rgb(0x94a3b8).into(), t!("Being checked"), false)
         } else {
-            (status_green, "SENTIENT runs")
+            (status_green, t!("SENTIENT runs"), false)
         };
-        let pulse = state_why.starts_with("SENTIENT is stopped") || state_why.starts_with("Needs a look");
         // The dot changes colour smoothly.
         let state_dot = ui::tween_color("health-dot", state_dot, 300, window);
         self.strip.read(cx).light_bar.set(light_bar);
@@ -1178,10 +1179,11 @@ impl Manager {
         // On a disk of a terabyte or more, less than a terabyte free reads in GB.
         let disk_widest = shown
             .map(|m| {
-                let total = eights(format!("{} free", crate::dbstatus::bytes_label(m.disk_total)));
-                if m.disk_total >= 1 << 40 && total.len() < "8888.8 GB free".len() { "8888.8 GB free".to_string() } else { total }
+                let total = eights(t!("{size} free", size = crate::dbstatus::bytes_label(m.disk_total)));
+                let tb_widest = t!("{size} free", size = "8888.8 GB");
+                if m.disk_total >= 1 << 40 && total.len() < tb_widest.len() { tb_widest } else { total }
             })
-            .unwrap_or_else(|| "888.8 GB free".into());
+            .unwrap_or_else(|| t!("{size} free", size = "888.8 GB"));
         // The same room with and without a reading (placeholders before it).
         let (show_cpu, show_mem, show_disk) = {
             // Each: its 18 px icon, the bar (when wide) and the value's slot,
@@ -1254,11 +1256,11 @@ impl Manager {
                     "m-disk",
                     "Disk",
                     &disk_widest,
-                    format!("{} free", crate::dbstatus::bytes_label(m.disk_free)),
+                    t!("{size} free", size = crate::dbstatus::bytes_label(m.disk_free)),
                     g_disk,
                     m.disk_low(),
                 )))
-                .tooltip(crate::ui::tooltip("Statistics"))
+                .tooltip(crate::ui::tooltip(t!("Statistics")))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.page = Page::Statistics;
                     cx.notify();
@@ -1367,7 +1369,7 @@ impl Manager {
                             .when_some(address, |r, a| r.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(13.)).text_color(muted_fg).child(a)))
                             .child(Icon::new(IconName::ChevronDown).size_4().text_color(muted_fg))
                             .when(remote.is_some(), |r| {
-                                r.child(div().px(px(7.)).py(px(1.)).rounded(px(5.)).bg(ic).text_color(white()).text_size(px(11.)).font_weight(FontWeight::BOLD).child("REMOTE"))
+                                r.child(div().px(px(7.)).py(px(1.)).rounded(px(5.)).bg(ic).text_color(white()).text_size(px(11.)).font_weight(FontWeight::BOLD).child(t!("REMOTE")))
                             }),
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1390,7 +1392,7 @@ impl Manager {
                     let mut rows = vec![ui::MenuRow::Item {
                         id: "switch-local".into(),
                         icon: Some(Icon::new(Lucide::Monitor).size(px(18.)).into_any_element()),
-                        label: if self.open_remote.is_some() { "Back to this computer".into() } else { "This computer".into() },
+                        label: if self.open_remote.is_some() { t!("Back to this computer").into() } else { t!("This computer").into() },
                         secondary: None,
                         on: self.open_remote.is_none(),
                         click: go(this.clone(), None),
@@ -1432,7 +1434,7 @@ impl Manager {
                             id: SharedString::from(format!("switch-{}", r.id)),
                             icon: Some(div().relative().size(px(10.)).mx(px(3.)).rounded_full().bg(dot).child(ui::layout_probe(probe)).into_any_element()),
                             label: r.name.clone().into(),
-                            secondary: Some(format!("{} over SSH", r.host).into()),
+                            secondary: Some(t!("{host} over SSH", host = r.host).into()),
                             on: self.open_remote.as_deref() == Some(r.id.as_str()),
                             click: go(this.clone(), Some(r.id.clone())),
                         });
@@ -1442,7 +1444,7 @@ impl Manager {
                     rows.push(ui::MenuRow::Item {
                         id: "switch-manage".into(),
                         icon: Some(Icon::new(Lucide::Settings).size(px(18.)).into_any_element()),
-                        label: "Manage instances".into(),
+                        label: t!("Manage instances").into(),
                         secondary: None,
                         on: false,
                         click: std::rc::Rc::new(move |_, cx| {
@@ -1721,19 +1723,23 @@ impl Manager {
         if let Some(from) = self.updated_from.clone() {
             let this = crate::updates::manager_version();
             let text = if pending > 0 {
-                format!("Platform Manager updated to {this} (from {from}). {pending} change{} for this installation are waiting on the Update screen.", if pending == 1 { "" } else { "s" })
+                if pending == 1 {
+                    t!("Platform Manager updated to {version} (from {from}). 1 change for this installation are waiting on the Update screen.", version = this, from = from)
+                } else {
+                    t!("Platform Manager updated to {version} (from {from}). {n} changes for this installation are waiting on the Update screen.", version = this, from = from, n = pending)
+                }
             } else {
-                format!("Platform Manager updated to {this}.")
+                t!("Platform Manager updated to {version}.", version = this)
             };
             col = col.child(
                 bar("notice-updated", crate::ui::Tone::Good, text)
                     .when(pending > 0, |b| {
-                        b.child(crate::ui::probed(crate::ui::button("notice-updated-changes").primary().label("Show the changes").on_click(cx.listener(|this, _, _, cx| {
+                        b.child(crate::ui::probed(crate::ui::button("notice-updated-changes").primary().label(t!("Show the changes")).on_click(cx.listener(|this, _, _, cx| {
                             this.page = Page::Update;
                             cx.notify();
                         }))))
                     })
-                    .child(crate::ui::probed(crate::ui::button("notice-updated-close").ghost().label("Close").on_click(cx.listener(|this, _, _, cx| {
+                    .child(crate::ui::probed(crate::ui::button("notice-updated-close").ghost().label(t!("Close")).on_click(cx.listener(|this, _, _, cx| {
                         this.updated_from = None;
                         cx.notify();
                     })))),
@@ -1746,9 +1752,9 @@ impl Manager {
                     bar(
                         "notice-found",
                         crate::ui::Tone::Good,
-                        format!("Found SENTIENT {} on this computer with its database, settings and backups. Nothing was changed.", r.sentient_version),
+                        t!("Found SENTIENT {version} on this computer with its database, settings and backups. Nothing was changed.", version = r.sentient_version),
                     )
-                    .child(crate::ui::probed(crate::ui::button("notice-found-close").ghost().label("Close").on_click(cx.listener(|this, _, _, cx| {
+                    .child(crate::ui::probed(crate::ui::button("notice-found-close").ghost().label(t!("Close")).on_click(cx.listener(|this, _, _, cx| {
                         this.found_notice = false;
                         cx.notify();
                     })))),
@@ -1760,12 +1766,12 @@ impl Manager {
         if several >= 2 {
             let (mv, sv, gv) = (manager.as_ref().map(|m| m.version.clone()), sentient.as_ref().map(|s| s.version.clone()), gw.as_ref().map(|g| g.version.clone()));
             col = col.child(
-                bar("notice-several", crate::ui::Tone::Neutral, format!("{several} updates available"))
-                    .child(crate::ui::probed(crate::ui::button("notice-several-go").primary().label("View").on_click(cx.listener(|this, _, _, cx| {
+                bar("notice-several", crate::ui::Tone::Neutral, t!("{n} updates available", n = several))
+                    .child(crate::ui::probed(crate::ui::button("notice-several-go").primary().label(t!("View")).on_click(cx.listener(|this, _, _, cx| {
                         this.page = Page::Update;
                         cx.notify();
                     }))))
-                    .child(crate::ui::probed(crate::ui::button("notice-several-later").ghost().label("Not now").on_click(cx.listener(move |this, _, _, cx| {
+                    .child(crate::ui::probed(crate::ui::button("notice-several-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {
                         let (mv, sv, gv) = (mv.clone(), sv.clone(), gv.clone());
                         this.updates.update(cx, |s, cx| {
                             if let Some(v) = mv {
@@ -1787,17 +1793,17 @@ impl Manager {
             (Some(m), Some(s)) => {
                 let (mv, sv) = (m.version.clone(), s.version.clone());
                 col = col.child(
-                    bar("notice-both", crate::ui::Tone::Neutral, format!("Platform Manager {} and SENTIENT {} are available.", m.version, s.version))
+                    bar("notice-both", crate::ui::Tone::Neutral, t!("Platform Manager {manager} and SENTIENT {sentient} are available.", manager = m.version, sentient = s.version))
                         .when(m.installer.is_some(), |b| {
-                            b.child(crate::ui::probed(crate::ui::button("notice-both-go").primary().label("Update Platform Manager").on_click(cx.listener(|this, _, _, cx| {
+                            b.child(crate::ui::probed(crate::ui::button("notice-both-go").primary().label(t!("Update Platform Manager")).on_click(cx.listener(|this, _, _, cx| {
                                 let page = this.update_page(cx);
                                 page.update(cx, |p, cx| p.start_manager_update(cx));
                                 this.page = Page::Update;
                                 cx.notify();
                             }))))
                         })
-                        .child(crate::ui::probed(crate::ui::button("notice-both-notes").ghost().label("What's new").on_click(cx.listener(|this, _, _, cx| this.whats_new(update::Product::Manager, cx)))))
-                        .child(crate::ui::probed(crate::ui::button("notice-both-later").ghost().label("Not now").on_click(cx.listener(move |this, _, _, cx| {
+                        .child(crate::ui::probed(crate::ui::button("notice-both-notes").ghost().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.whats_new(update::Product::Manager, cx)))))
+                        .child(crate::ui::probed(crate::ui::button("notice-both-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {
                             let (mv, sv) = (mv.clone(), sv.clone());
                             this.updates.update(cx, |s, cx| {
                                 s.dismiss_manager(mv, cx);
@@ -1810,17 +1816,17 @@ impl Manager {
             (Some(m), None) => {
                 let v = m.version.clone();
                 col = col.child(
-                    bar("notice-manager", crate::ui::Tone::Neutral, format!("Platform Manager {} is available.", m.version))
+                    bar("notice-manager", crate::ui::Tone::Neutral, t!("Platform Manager {version} is available.", version = m.version))
                         .when(m.installer.is_some(), |b| {
-                            b.child(crate::ui::probed(crate::ui::button("notice-manager-go").primary().label("Update and restart").on_click(cx.listener(|this, _, _, cx| {
+                            b.child(crate::ui::probed(crate::ui::button("notice-manager-go").primary().label(t!("Update and restart")).on_click(cx.listener(|this, _, _, cx| {
                                 let page = this.update_page(cx);
                                 page.update(cx, |p, cx| p.start_manager_update(cx));
                                 this.page = Page::Update;
                                 cx.notify();
                             }))))
                         })
-                        .child(crate::ui::probed(crate::ui::button("notice-manager-notes").ghost().label("What's new").on_click(cx.listener(|this, _, _, cx| this.whats_new(update::Product::Manager, cx)))))
-                        .child(crate::ui::probed(crate::ui::button("notice-manager-later").ghost().label("Not now").on_click(cx.listener(move |this, _, _, cx| {
+                        .child(crate::ui::probed(crate::ui::button("notice-manager-notes").ghost().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.whats_new(update::Product::Manager, cx)))))
+                        .child(crate::ui::probed(crate::ui::button("notice-manager-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {
                             let v = v.clone();
                             this.updates.update(cx, |s, cx| s.dismiss_manager(v, cx));
                         })))),
@@ -1830,13 +1836,13 @@ impl Manager {
             (None, Some(s)) => {
                 let v = s.version.clone();
                 col = col.child(
-                    bar("notice-sentient", crate::ui::Tone::Neutral, format!("SENTIENT {} is available{}.", s.version, dated(&s.date)))
-                        .child(crate::ui::probed(crate::ui::button("notice-sentient-go").primary().label("Update").on_click(cx.listener(|this, _, _, cx| {
+                    bar("notice-sentient", crate::ui::Tone::Neutral, if s.date.is_empty() { t!("SENTIENT {version} is available.", version = s.version) } else { t!("SENTIENT {version} is available, released {date}.", version = s.version, date = s.date) })
+                        .child(crate::ui::probed(crate::ui::button("notice-sentient-go").primary().label(t!("Update")).on_click(cx.listener(|this, _, _, cx| {
                             this.page = Page::Update;
                             cx.notify();
                         }))))
-                        .child(crate::ui::probed(crate::ui::button("notice-sentient-notes").ghost().label("What's new").on_click(cx.listener(|this, _, _, cx| this.whats_new(update::Product::Sentient, cx)))))
-                        .child(crate::ui::probed(crate::ui::button("notice-sentient-later").ghost().label("Not now").on_click(cx.listener(move |this, _, _, cx| {
+                        .child(crate::ui::probed(crate::ui::button("notice-sentient-notes").ghost().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.whats_new(update::Product::Sentient, cx)))))
+                        .child(crate::ui::probed(crate::ui::button("notice-sentient-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {
                             let v = v.clone();
                             this.updates.update(cx, |s, cx| s.dismiss_sentient(v, cx));
                         })))),
@@ -1847,12 +1853,12 @@ impl Manager {
         if let Some(o) = gw {
             let v = o.version.clone();
             col = col.child(
-                bar("notice-gateway", crate::ui::Tone::Neutral, format!("Sentient Gateway {} is available{}.", o.version, dated(&o.date)))
-                    .child(crate::ui::probed(crate::ui::button("notice-gateway-go").primary().label("Update").on_click(cx.listener(|this, _, _, cx| {
+                bar("notice-gateway", crate::ui::Tone::Neutral, if o.date.is_empty() { t!("Sentient Gateway {version} is available.", version = o.version) } else { t!("Sentient Gateway {version} is available, released {date}.", version = o.version, date = o.date) })
+                    .child(crate::ui::probed(crate::ui::button("notice-gateway-go").primary().label(t!("Update")).on_click(cx.listener(|this, _, _, cx| {
                         this.page = Page::Gateway;
                         cx.notify();
                     }))))
-                    .child(crate::ui::probed(crate::ui::button("notice-gateway-later").ghost().label("Not now").on_click(cx.listener(move |this, _, _, cx| {
+                    .child(crate::ui::probed(crate::ui::button("notice-gateway-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {
                         let v = v.clone();
                         this.updates.update(cx, |s, cx| s.dismiss_gateway(v, cx));
                     })))),
@@ -1975,7 +1981,7 @@ impl Manager {
             .when(open, |b| b.bg(tint.opacity(theme::bar_ctrl_hover(dark))))
             .when(!open, |b| b.hover(move |b| b.bg(tint.opacity(theme::bar_ctrl_hover(dark)))))
             .child(icon_of(choice).size(px(19.)))
-            .when(!open, |b| b.tooltip(crate::ui::tooltip("Theme")))
+            .when(!open, |b| b.tooltip(crate::ui::tooltip(t!("Theme"))))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.theme_open = !this.theme_open;
                 cx.notify();
@@ -2108,7 +2114,7 @@ impl Manager {
                             let n = inst.name.clone();
                             (crate::licence::Target::Remote(inst), n)
                         }
-                        None => (crate::licence::Target::Local(record.clone()), "this computer".to_string()),
+                        None => (crate::licence::Target::Local(record.clone()), t!("this computer").to_string()),
                     };
                     let page = cx.new(|cx| licence::LicencePage::new(target, name, window, cx));
                     self._subscriptions.push(cx.subscribe(&page, |this, _, _: &licence::GoSettings, cx| {
@@ -2160,11 +2166,11 @@ impl Manager {
                 return ui::page(&theme, self.page.title(), "")
                     .child(
                         ui::panel(&theme)
-                            .child(div().child(format!("{} is open. This page works on this computer only for now; Status, Logs, Update and Backup and restore work on {}.", r.name, r.name)))
+                            .child(div().child(t!("{name} is open. This page works on this computer only for now; Status, Logs, Update and Backup and restore work on {name}.", name = r.name)))
                             .child(
                                 h_flex()
                                     .gap_2()
-                                    .child(crate::ui::button("to-instances").primary().label(format!("Go to {}", r.name)).on_click(cx.listener(|this, _, _, cx| {
+                                    .child(crate::ui::button("to-instances").primary().label(t!("Go to {name}", name = r.name)).on_click(cx.listener(|this, _, _, cx| {
                                         this.page = Page::Instances;
                                         cx.notify();
                                     })))
@@ -2608,10 +2614,7 @@ pub(crate) const RAIL_BELOW: f32 = 960.;
 /// The menu's width (the mockup's 188 px at its 12.5 px text, for 14 px).
 pub(crate) const NAV_W: f32 = 228.;
 
-/// ", released 2026-10-24", or nothing.
-fn dated(date: &str) -> String {
-    if date.is_empty() { String::new() } else { format!(", released {date}") }
-}
+
 
 /// A condition's key: its instance and title (a new version is news).
 fn cond_key(inst: &Option<String>, title: &str) -> String {
