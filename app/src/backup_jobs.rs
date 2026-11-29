@@ -42,7 +42,7 @@ fn block_on<F: std::future::Future>(future: F) -> Result<F::Output, String> {
         .enable_all()
         .build()
         .map(|rt| rt.block_on(future))
-        .map_err(|e| format!("start the runtime: {e}"))
+        .map_err(|e| t!("start the runtime: {error}", error = e))
 }
 
 fn ch_of(setup: &Setup) -> Option<ChConn> {
@@ -103,12 +103,12 @@ pub fn restore(record: &InstallationRecord, input: &Path, target: &str, key: Opt
 /// [`restore`] with the backup's passphrase given.
 pub fn restore_with(record: &InstallationRecord, input: &Path, target: &str, key: Option<&Path>, passphrase: Option<String>, sink: ProgressFn) -> Result<(), String> {
     if target.is_empty() || !target.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        return Err(format!("'{target}' is not a usable database name."));
+        return Err(t!("'{target}' is not a usable database name.", target = target));
     }
     let setup = Setup::current(record)?;
     let live = setup.pg();
     if target == live.dbname {
-        return Err("A restore goes into a new database, not the one SENTIENT uses.".into());
+        return Err(t!("A restore goes into a new database, not the one SENTIENT uses.").into());
     }
     let conn = db::ConnConfig { dbname: target.to_string(), ..live.clone() };
     let ch_target = ch_of(&setup).map(|c| c.with_database(target));
