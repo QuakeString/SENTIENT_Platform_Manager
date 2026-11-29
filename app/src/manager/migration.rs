@@ -43,10 +43,10 @@ impl EventEmitter<RecordChanged> for MigrationPage {}
 
 fn describe(flavor: Flavor, windows: bool) -> &'static str {
     match flavor {
-        Flavor::Stock => "Everything in PostgreSQL. Simplest; suits small sites.",
-        Flavor::Timescaledb => "History compressed and kept in time chunks inside PostgreSQL.",
-        Flavor::Clickhouse if windows => "History in ClickHouse (Docker in WSL2), everything else in PostgreSQL. For large sites.",
-        Flavor::Clickhouse => "History in ClickHouse, everything else in PostgreSQL. For large sites.",
+        Flavor::Stock => t!("Everything in PostgreSQL. Simplest; suits small sites."),
+        Flavor::Timescaledb => t!("History compressed and kept in time chunks inside PostgreSQL."),
+        Flavor::Clickhouse if windows => t!("History in ClickHouse (Docker in WSL2), everything else in PostgreSQL. For large sites."),
+        Flavor::Clickhouse => t!("History in ClickHouse, everything else in PostgreSQL. For large sites."),
     }
 }
 
@@ -73,7 +73,7 @@ pub(crate) fn type_cards(
             .gap_2()
             .items_center()
             .child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(flavor_label(f)))
-            .when(is_current, |t| t.child(ui::pill(theme, Tone::Neutral, "Current").text_size(px(12.))))
+            .when(is_current, |t| t.child(ui::pill(theme, Tone::Neutral, t!("Current")).text_size(px(12.))))
             .into_any_element();
         let pick = pick.clone();
         ui::radio_card_el(theme, SharedString::from(format!("{id}type-{}", f.as_str())), title, describe(f, windows), selected == Some(f), enabled)
@@ -90,7 +90,7 @@ pub(crate) fn move_data_card(theme: &gpui_kit::component::Theme, id: &str, open:
         .pt(px(10.))
         .border_t_1()
         .border_color(theme.border)
-        .child(div().text_sm().text_color(theme.muted_foreground).child("Data location"))
+        .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Data location")))
         .child(
             h_flex()
                 .gap(px(12.))
@@ -107,19 +107,19 @@ pub(crate) fn move_data_card(theme: &gpui_kit::component::Theme, id: &str, open:
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
-                        .child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child("Move data to another disk"))
-                        .child(div().text_size(px(13.)).text_color(theme.muted_foreground).child("PostgreSQL, ClickHouse, SENTIENT files or backups, each to its own disk or folder.")),
+                        .child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(t!("Move data to another disk")))
+                        .child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(t!("PostgreSQL, ClickHouse, SENTIENT files or backups, each to its own disk or folder."))),
                 )
-                .child(ui::button(SharedString::from(format!("{id}move-data"))).outline().label("Choose").on_click(move |_, window, cx| open(window, cx))),
+                .child(ui::button(SharedString::from(format!("{id}move-data"))).outline().label(t!("Choose")).on_click(move |_, window, cx| open(window, cx))),
         )
 }
 
 /// Under the button: why it is off, when it is.
 pub(crate) fn change_hint(theme: &gpui_kit::component::Theme, external: bool, picked: bool) -> Option<Div> {
     let text = if external {
-        "Take over the compose file first."
+        t!("Take over the compose file first.")
     } else if !picked {
-        "Pick another type to change to it."
+        t!("Pick another type to change to it.")
     } else {
         return None;
     };
@@ -132,12 +132,12 @@ pub(crate) fn steps_text(theme: &gpui_kit::component::Theme, clickhouse_on_windo
         .gap_1()
         .text_sm()
         .text_color(theme.muted_foreground)
-        .child("1. A full backup, history included, is written to the backups folder of the installation.")
-        .child("2. SENTIENT stops for about a minute and starts again on the new type.")
-        .child("3. The history from before the switch is then copied month by month while SENTIENT runs; charts fill in as it goes.")
-        .child("4. The old history is kept where it was until you remove it.")
+        .child(t!("1. A full backup, history included, is written to the backups folder of the installation."))
+        .child(t!("2. SENTIENT stops for about a minute and starts again on the new type."))
+        .child(t!("3. The history from before the switch is then copied month by month while SENTIENT runs; charts fill in as it goes."))
+        .child(t!("4. The old history is kept where it was until you remove it."))
         .when(clickhouse_on_windows, |c| {
-            c.child("ClickHouse is installed first (WSL2 and Docker under a hidden service account); if Windows must restart for WSL2, nothing is changed and you start again afterwards.")
+            c.child(t!("ClickHouse is installed first (WSL2 and Docker under a hidden service account); if Windows must restart for WSL2, nothing is changed and you start again afterwards."))
         })
 }
 
@@ -166,7 +166,7 @@ impl MigrationPage {
         #[cfg(debug_assertions)]
         if let Some(mode) = std::env::var("SPM_DEBUG_MIGRATION_JOB").ok().filter(|_| !DEBUG_JOB_RAN.swap(true, std::sync::atomic::Ordering::Relaxed)) {
             let again: std::rc::Rc<dyn Fn(&mut Self, &mut Context<Self>)> = std::rc::Rc::new(|_, _| {});
-            page.run_on_page("Changing the database to PostgreSQL + ClickHouse".into(), move |sink| debug_migration(&mode, &sink), Some(again), cx);
+            page.run_on_page(t!("Changing the database to {database}", database = "PostgreSQL + ClickHouse"), false, move |sink| debug_migration(&mode, &sink), Some(again), cx);
         }
         page
     }
@@ -205,29 +205,25 @@ impl MigrationPage {
 
     fn confirm_remove(&mut self, item: Kept, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
-        let text = format!(
-            "{} {} is deleted. This can't be undone.",
-            item.name,
-            match item.kind {
-                kept::KeptKind::History => "and the history in it",
-                kept::KeptKind::DatabaseCopy => "and everything in that database",
-                kept::KeptKind::ClickHouse => "with its WSL2 distro, its data and the hidden service account",
-                kept::KeptKind::ClickhouseDatabase => "and the ClickHouse history in it",
-            }
-        );
+        let text = match item.kind {
+            kept::KeptKind::History => t!("{name} and the history in it is deleted. This can't be undone.", name = item.name),
+            kept::KeptKind::DatabaseCopy => t!("{name} and everything in that database is deleted. This can't be undone.", name = item.name),
+            kept::KeptKind::ClickHouse => t!("{name} with its WSL2 distro, its data and the hidden service account is deleted. This can't be undone.", name = item.name),
+            kept::KeptKind::ClickhouseDatabase => t!("{name} and the ClickHouse history in it is deleted. This can't be undone.", name = item.name),
+        };
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let this = this.clone();
             let item = item.clone();
-            dialog.title("Remove for good?").description(text.clone()).confirm().ok_text("Remove").on_ok(move |_, _, cx| {
+            dialog.title(t!("Remove for good?")).description(text.clone()).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
                 let item = item.clone();
                 this.update(cx, |page, cx| {
                     let Some(record) = page.record.clone() else { return };
                     // jobview: short (removing a kept item, followed in the progress strip).
                     if crate::rootjob::needed(&record) {
                         let args = vec!["remove-kept".to_string(), item.name.clone()];
-                        page.job.update(cx, |job, cx| job.start("Removing what was kept", move |sink| crate::rootjob::run(&args, &sink).map(|_| ()), cx));
+                        page.job.update(cx, |job, cx| job.start(t!("Removing what was kept"), move |sink| crate::rootjob::run(&args, &sink).map(|_| ()), cx));
                     } else {
-                        page.job.update(cx, |job, cx| job.start("Removing what was kept", move |sink| kept::remove(&record, &item, sink), cx));
+                        page.job.update(cx, |job, cx| job.start(t!("Removing what was kept"), move |sink| kept::remove(&record, &item, sink), cx));
                     }
                 })
                 .ok();
@@ -241,6 +237,7 @@ impl MigrationPage {
     fn run_on_page(
         &mut self,
         title: String,
+        takeover: bool,
         work: impl FnOnce(sentient_installer_core::progress::ProgressFn) -> Result<(), String> + Send + 'static,
         again: Option<std::rc::Rc<dyn Fn(&mut Self, &mut Context<Self>)>>,
         cx: &mut Context<Self>,
@@ -248,7 +245,7 @@ impl MigrationPage {
         self.shown = Some(title.clone());
         let me = cx.entity().downgrade();
         // Its steps, shown from the start (crate::jobplan).
-        let plan = if title.starts_with("Taking over") { crate::jobplan::takeover() } else { crate::jobplan::migration() };
+        let plan = if takeover { crate::jobplan::takeover() } else { crate::jobplan::migration() };
         self.job.update(cx, |job, cx| {
             job.set_plan(plan);
             job.set_label(title);
@@ -291,13 +288,13 @@ impl MigrationPage {
 
     fn migrate_to(&mut self, target: Flavor, cx: &mut Context<Self>) {
         let Some(record) = self.record.clone() else { return };
-        let title = format!("Changing the database to {}", flavor_label(target));
+        let title = t!("Changing the database to {database}", database = flavor_label(target));
         let again: std::rc::Rc<dyn Fn(&mut Self, &mut Context<Self>)> = std::rc::Rc::new(move |p, cx| p.migrate_to(target, cx));
         if crate::rootjob::needed(&record) {
             let args = vec!["migrate".to_string(), target.as_str().to_string()];
-            self.run_on_page(title, move |sink| crate::rootjob::run(&args, &sink).map(|_| ()), Some(again), cx);
+            self.run_on_page(title, false, move |sink| crate::rootjob::run(&args, &sink).map(|_| ()), Some(again), cx);
         } else {
-            self.run_on_page(title, move |sink| migration::run(record, target, sink).map(|_| ()), Some(again), cx);
+            self.run_on_page(title, false, move |sink| migration::run(record, target, sink).map(|_| ()), Some(again), cx);
         }
     }
 
@@ -343,7 +340,7 @@ impl MigrationPage {
                 this.update(cx, |page, cx| {
                     let Some(record) = page.record.clone() else { return };
                     page.preflight = crate::manager::remote_pages::Preflight::Idle;
-                    page.run_on_page("Taking over the compose file".into(), move |sink| crate::adopt::take_over_compose(record, compose.as_deref(), creds.db.as_deref(), creds.ch.as_deref(), sink).map(|_| ()), None, cx);
+                    page.run_on_page(t!("Taking over the compose file").into(), true, move |sink| crate::adopt::take_over_compose(record, compose.as_deref(), creds.db.as_deref(), creds.ch.as_deref(), sink).map(|_| ()), None, cx);
                 })
                 .ok();
             }),
@@ -354,13 +351,13 @@ impl MigrationPage {
 
     fn resume(&mut self, cx: &mut Context<Self>) {
         let Some(record) = self.record.clone() else { return };
-        let title = "Copying the history from before the switch".to_string();
+        let title = t!("Copying the history from before the switch").to_string();
         let again: std::rc::Rc<dyn Fn(&mut Self, &mut Context<Self>)> = std::rc::Rc::new(|p, cx| p.resume(cx));
         if crate::rootjob::needed(&record) {
             let args = vec!["resume-migration".to_string()];
-            self.run_on_page(title, move |sink| crate::rootjob::run(&args, &sink).map(|_| ()), Some(again), cx);
+            self.run_on_page(title, false, move |sink| crate::rootjob::run(&args, &sink).map(|_| ()), Some(again), cx);
         } else {
-            self.run_on_page(title, move |sink| migration::resume(record, sink), Some(again), cx);
+            self.run_on_page(title, false, move |sink| migration::resume(record, sink), Some(again), cx);
         }
     }
 }
@@ -414,7 +411,7 @@ impl MigrationPage {
             return None;
         }
         let this = cx.entity().downgrade();
-        let back = crate::manager::jobview::back_button("mig-job-back", "Migration", move |_, cx| {
+        let back = crate::manager::jobview::back_button("mig-job-back", t!("Migration"), move |_, cx| {
             this.update(cx, |p, cx| {
                 p.shown = None;
                 p.job.update(cx, |j, cx| j.reset(cx));
@@ -423,7 +420,7 @@ impl MigrationPage {
             .ok();
         });
         let retry = match job.state() {
-            JobState::Failed(m) => job.retry().map(|r| crate::ui::button("mig-job-retry").primary().label(crate::ui::retry_label(m, "Try again")).on_click(move |_, _, cx| r(cx)).into_any_element()),
+            JobState::Failed(m) => job.retry().map(|r| crate::ui::button("mig-job-retry").primary().label(crate::ui::retry_label(m, t!("Try again"))).on_click(move |_, _, cx| r(cx)).into_any_element()),
             _ => None,
         };
         // Secondary first, the primary at the right end.
@@ -436,7 +433,7 @@ impl Render for MigrationPage {
         let theme = cx.theme().clone();
         let page = ui::page(
             &theme,
-            "Migration",
+            t!("Migration"),
             "",
         );
         if let Some(view) = self.job_view(cx) {
@@ -457,10 +454,10 @@ impl Render for MigrationPage {
 
         let main = match &targets {
             Err(why) => ui::panel(&theme)
-                .child(ui::fact(&theme, "Database", flavor_label(current)))
+                .child(ui::fact(&theme, t!("Database"), flavor_label(current)))
                 .child(div().text_sm().text_color(theme.muted_foreground).child(*why)),
             Ok(targets) => ui::panel(&theme)
-                .child(div().text_sm().font_weight(FontWeight::MEDIUM).child("Database type"))
+                .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(t!("Database type")))
                 .child({
                     let locked = busy || unfinished.is_some() || external;
                     let this = cx.entity().downgrade();
@@ -483,7 +480,7 @@ impl Render for MigrationPage {
                             r.child(crate::ui::probed(
                                 crate::ui::button("migrate")
                                     .primary()
-                                    .label(chosen.map(|f| format!("Change to {}", flavor_label(f))).unwrap_or_else(|| "Change database".into()))
+                                    .label(chosen.map(|f| t!("Change to {database}", database = flavor_label(f))).unwrap_or_else(|| t!("Change database").into()))
                                     // Off while the preflight says the change cannot be made.
                                     .disabled(busy || external || chosen.is_none() || unfinished.is_some() || self.preflight != crate::manager::remote_pages::Preflight::Idle)
                                     .loading(self.preflight == crate::manager::remote_pages::Preflight::Checking)
@@ -495,14 +492,14 @@ impl Render for MigrationPage {
                             r.child(crate::ui::probed(
                                 crate::ui::button("migrate-confirm")
                                     .danger()
-                                    .label("Stop SENTIENT and change now")
+                                    .label(t!("Stop SENTIENT and change now"))
                                     .disabled(busy)
                                     .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
                             ))
                             .child(crate::ui::probed(
                                 crate::ui::button("migrate-cancel")
                                     .ghost()
-                                    .label("Cancel")
+                                    .label(t!("Cancel"))
                                     .disabled(busy)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.confirm = false;
@@ -513,7 +510,7 @@ impl Render for MigrationPage {
                 )
                 .when(crate::movedata::unsupported(record).is_none(), |p| {
                     p.child(move_data_card(&theme, "", std::rc::Rc::new(|window, cx| {
-                        crate::manager::movedata::open(crate::movedata::Target::Local, "This computer", None, window, cx)
+                        crate::manager::movedata::open(crate::movedata::Target::Local, t!("This computer"), None, window, cx)
                     })))
                 }),
         };
@@ -526,22 +523,22 @@ impl Render for MigrationPage {
         let root_only = crate::rootjob::needed(record) && !self.kept_asked;
         let kept_panel = match &self.kept {
             None => ui::panel(&theme)
-                .child(div().font_weight(FontWeight::MEDIUM).child("Kept after earlier changes"))
-                .child(div().text_sm().text_color(theme.muted_foreground).child("Looking…")),
+                .child(div().font_weight(FontWeight::MEDIUM).child(t!("Kept after earlier changes")))
+                .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Looking…"))),
             Some(Err(e)) => ui::panel(&theme)
-                .child(div().font_weight(FontWeight::MEDIUM).child("Kept after earlier changes"))
-                .child(div().text_sm().text_color(theme.danger).child(format!("Could not look: {e}"))),
+                .child(div().font_weight(FontWeight::MEDIUM).child(t!("Kept after earlier changes")))
+                .child(div().text_sm().text_color(theme.danger).child(t!("Could not look: {error}", error = e))),
             Some(Ok(items)) => ui::panel(&theme)
-                .child(div().font_weight(FontWeight::MEDIUM).child("Kept after earlier changes"))
+                .child(div().font_weight(FontWeight::MEDIUM).child(t!("Kept after earlier changes")))
                 .when(items.is_empty() && !root_only, |p| {
-                    p.child(div().text_sm().text_color(theme.muted_foreground).child("Nothing: no old history and no database copies."))
+                    p.child(div().text_sm().text_color(theme.muted_foreground).child(t!("Nothing: no old history and no database copies.")))
                 })
                 .when(root_only, |p| {
                     p.child(
                         h_flex().child(
                             crate::ui::button("show-kept")
                                 .outline()
-                                .label("Show (asks for the administrator password)")
+                                .label(t!("Show (asks for the administrator password)"))
                                 .disabled(busy)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.kept_asked = true;
@@ -552,7 +549,7 @@ impl Render for MigrationPage {
                 })
                 .when(!items.is_empty(), |p| {
                     p.child(div().text_sm().text_color(theme.muted_foreground).child(
-                        "Migrations keep the old history and updates keep a copy of the database. Remove them once you are sure you no longer need them.",
+                        t!("Migrations keep the old history and updates keep a copy of the database. Remove them once you are sure you no longer need them."),
                     ))
                 })
                 .children(items.iter().enumerate().map(|(i, item)| {
@@ -572,7 +569,7 @@ impl Render for MigrationPage {
                         .child(
                             crate::ui::button(SharedString::from(format!("remove-{i}")))
                                 .outline()
-                                .label("Remove")
+                                .label(t!("Remove"))
                                 .disabled(busy)
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.confirm_remove(item_for_click.clone(), window, cx)
@@ -584,17 +581,17 @@ impl Render for MigrationPage {
         page.when_some(unfinished, |p, state| {
             p.child(
                 ui::panel(&theme)
-                    .child(ui::pill(&theme, Tone::Warn, "History copy not finished"))
-                    .child(div().text_sm().child(format!(
-                        "SENTIENT runs on {} since the switch from {}, but part of the history from before it is still being copied. Continue the copy; months already copied are skipped.",
-                        flavor_label(state.to),
-                        flavor_label(state.from)
+                    .child(ui::pill(&theme, Tone::Warn, t!("History copy not finished")))
+                    .child(div().text_sm().child(t!(
+                        "SENTIENT runs on {to} since the switch from {from}, but part of the history from before it is still being copied. Continue the copy; months already copied are skipped.",
+                        to = flavor_label(state.to),
+                        from = flavor_label(state.from)
                     )))
                     .child(
                         h_flex().child(
                             crate::ui::button("resume")
                                 .primary()
-                                .label("Continue copying")
+                                .label(t!("Continue copying"))
                                 .disabled(busy)
                                 .on_click(cx.listener(|this, _, _, cx| this.resume(cx))),
                         ),
@@ -605,8 +602,8 @@ impl Render for MigrationPage {
             page.child(if external {
                 crate::manager::remote_pages::foreign_compose_notice(
                     &theme,
-                    "The database type cannot be changed now.",
-                    crate::ui::button("mig-take-over").outline().label("Take over the compose file").disabled(busy).on_click(cx.listener(|this, _, _, cx| this.open_take_over(cx))).into_any_element(),
+                    t!("The database type cannot be changed now."),
+                    crate::ui::button("mig-take-over").outline().label(t!("Take over the compose file")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.open_take_over(cx))).into_any_element(),
                 )
             } else {
                 crate::manager::remote_pages::preflight_notice(&theme, &why, None)

@@ -144,13 +144,20 @@ fn dir_name(store: Store) -> &'static str {
     }
 }
 
+/// "A and B", "A and B and C".
+fn and_list(items: &[&str]) -> String {
+    let mut it = items.iter();
+    let first = it.next().map(|s| s.to_string()).unwrap_or_default();
+    it.fold(first, |a, b| t!("{a} and {b}", a = a, b = b))
+}
+
 /// "/mnt/disk-a · 1.4 TB free · 184 GB".
 fn place_detail(ov: &Overview, p: &Place) -> String {
     let disk = p.mount.as_ref().and_then(|m| ov.disks.iter().find(|d| &d.mount == m));
     let mut parts = Vec::new();
     if let Some(d) = disk {
         parts.push(d.mount.clone());
-        parts.push(format!("{} free", free_label(d.avail)));
+        parts.push(t!("{size} free", size = free_label(d.avail)));
     }
     if let Some(b) = p.bytes {
         parts.push(size_label(b));
@@ -265,10 +272,10 @@ impl LocationsCard {
 
     fn remove(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
-        let text = format!("{path} and everything in it are deleted. This cannot be undone. The data in use now is not touched.");
+        let text = t!("{path} and everything in it are deleted. This cannot be undone. The data in use now is not touched.", path = path);
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let (this, path) = (this.clone(), path.clone());
-            dialog.title("Remove the old copy?").description(text.clone()).confirm().ok_text("Remove").on_ok(move |_, _, cx| {
+            dialog.title(t!("Remove the old copy?")).description(text.clone()).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
                 let path = path.clone();
                 this.update(cx, |me, cx| me.run_remove(path, cx)).ok();
                 true
@@ -284,7 +291,7 @@ impl LocationsCard {
             this.update(cx, |me, cx| {
                 me.removing = None;
                 if let Err(e) = r {
-                    ui::show_error("The old copy was not removed", e, cx);
+                    ui::show_error(t!("The old copy was not removed"), e, cx);
                 }
                 me.reload(cx);
             })
@@ -310,7 +317,7 @@ impl Render for LocationsCard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let narrow = ui::narrow();
-        let mut card = ui::panel(&theme).gap_0().child(card_title("Data locations", None).pb(px(4.)));
+        let mut card = ui::panel(&theme).gap_0().child(card_title(t!("Data locations"), None).pb(px(4.)));
         let ov = match &self.ov {
             Read::Loading => {
                 for (i, l) in ["PostgreSQL", "ClickHouse", "SENTIENT files", "Backups"].into_iter().enumerate() {
@@ -324,7 +331,7 @@ impl Render for LocationsCard {
             Read::Got(o) => o.clone(),
         };
         if ov.external {
-            card = card.child(div().pt_2().pb_1().text_sm().text_color(theme.muted_foreground).child("SENTIENT runs from a compose file the Platform Manager did not write: take it over first (Repair and uninstall) to move its data."));
+            card = card.child(div().pt_2().pb_1().text_sm().text_color(theme.muted_foreground).child(t!("SENTIENT runs from a compose file the Platform Manager did not write: take it over first (Repair and uninstall) to move its data.")));
         }
         let n = ov.places.len() + ov.old_copies.len();
         let mut i = 0;
@@ -332,9 +339,9 @@ impl Render for LocationsCard {
             i += 1;
             let label = store_label(p.store, self.windows);
             let help: Option<&'static str> = match (p.store, self.windows) {
-                (Store::Pg, false) => Some("Where each store keeps its data. Each one moves on its own."),
-                (Store::Pg, true) => Some("The PostgreSQL service's data folder. Moving it on Windows is not available yet."),
-                (Store::Ch, true) => Some("ClickHouse runs in a WSL distribution of the hidden account sentient-clickhouse. Its disk file is moved whole with wsl --manage sentient --move (or export and import on older WSL)."),
+                (Store::Pg, false) => Some(t!("Where each store keeps its data. Each one moves on its own.")),
+                (Store::Pg, true) => Some(t!("The PostgreSQL service's data folder. Moving it on Windows is not available yet.")),
+                (Store::Ch, true) => Some(t!("ClickHouse runs in a WSL distribution of the hidden account sentient-clickhouse. Its disk file is moved whole with wsl --manage sentient --move (or export and import on older WSL).")),
                 _ => None,
             };
             let value = h_flex().min_w_0().gap_2().items_center().child(mono_value(&theme, p.path.clone())).child(muted(&theme, place_detail(&ov, p)));
@@ -343,19 +350,19 @@ impl Render for LocationsCard {
             let (target, on) = (self.target.clone(), self.on.clone());
             let id = SharedString::from(format!("dl-move-{}", store.as_str()));
             let btn = if store == Store::Backups {
-                ui::button(id).outline().icon(Icon::new(Lucide::Folder)).label("Change")
+                ui::button(id).outline().icon(Icon::new(Lucide::Folder)).label(t!("Change"))
             } else {
-                ui::button(id).outline().icon(Icon::empty().path("icons/move-data.svg")).label("Move")
+                ui::button(id).outline().icon(Icon::empty().path("icons/move-data.svg")).label(t!("Move"))
             }
             .disabled(!can)
-            .when(!can && self.windows, |b| b.tooltip("Not on Windows yet: only ClickHouse's WSL disk moves there."))
+            .when(!can && self.windows, |b| b.tooltip(t!("Not on Windows yet: only ClickHouse's WSL disk moves there.")))
             .on_click(move |_, window, cx| open(target.clone(), on.clone(), Some(store), window, cx));
             card = card.child(card_row(&theme, narrow, label, help, value, Some(btn.into_any_element()), i == n));
         }
         for o in &ov.old_copies {
             i += 1;
-            let label: &'static str = if o.partial { "Partial copy" } else { "Old copy" };
-            let what = format!("{} · {}{}", o.store.label(), free_label(o.bytes), o.at.get(..10).map(|d| format!(" · since {d}")).unwrap_or_default());
+            let label: &'static str = if o.partial { t!("Partial copy") } else { t!("Old copy") };
+            let what = format!("{} · {}{}", o.store.label(), free_label(o.bytes), o.at.get(..10).map(|d| format!(" · {}", t!("since {date}", date = d))).unwrap_or_default());
             let value = h_flex().min_w_0().gap_2().items_center().child(mono_value(&theme, o.path.clone())).child(muted(&theme, what));
             let path = o.path.clone();
             let busy = self.removing.as_deref() == Some(o.path.as_str());
@@ -363,7 +370,7 @@ impl Render for LocationsCard {
                 .outline()
                 
                 .icon(Icon::empty().path("icons/trash.svg"))
-                .label("Remove")
+                .label(t!("Remove"))
                 .loading(busy)
                 .disabled(self.removing.is_some())
                 .on_click(cx.listener(move |me, _, window, cx| me.remove(path.clone(), window, cx)));
@@ -523,22 +530,22 @@ impl MoveFlow {
     fn verdict(&self, d: &Disk, s: Store) -> (bool, &'static str, Option<String>, Tone) {
         let Some(ov) = self.overview() else { return (false, "", None, Tone::Neutral) };
         if self.place(s).and_then(|p| p.mount.as_ref()) == Some(&d.mount) {
-            return (false, "Yes", Some(format!("{} is here now", s.label())), Tone::Neutral);
+            return (false, t!("Yes"), Some(t!("{store} is here now", store = s.label())), Tone::Neutral);
         }
         let blocks = move_data::disk_blocks(d, s, self.needed(s), s.label());
         if let Some(b) = blocks.first() {
             let t = match b.kind {
-                BlockKind::Network => "Network disk: not for a database".to_string(),
-                BlockKind::Fat => "FAT: no owners or permissions, 4 GB file limit".to_string(),
-                BlockKind::ReadOnly => "Read-only".to_string(),
-                BlockKind::TooSmall => "Too small".to_string(),
+                BlockKind::Network => t!("Network disk: not for a database").to_string(),
+                BlockKind::Fat => t!("FAT: no owners or permissions, 4 GB file limit").to_string(),
+                BlockKind::ReadOnly => t!("Read-only").to_string(),
+                BlockKind::TooSmall => t!("Too small").to_string(),
                 _ => b.title.clone(),
             };
-            return (true, "No", Some(t), Tone::Bad);
+            return (true, t!("No"), Some(t), Tone::Bad);
         }
         let here: Vec<&str> = ov.places.iter().filter(|p| p.store != s && p.store != Store::Backups && p.mount.as_ref() == Some(&d.mount)).map(|p| p.store.label()).collect();
-        let reason = (!here.is_empty()).then(|| format!("{} {} here", here.join(" and "), if here.len() == 1 { "is" } else { "are" }));
-        (true, "Yes", reason, Tone::Good)
+        let reason = (!here.is_empty()).then(|| if here.len() == 1 { t!("{store} is here", store = here[0]) } else { t!("{stores} are here", stores = and_list(&here)) });
+        (true, t!("Yes"), reason, Tone::Good)
     }
 
     fn choose_disk(&mut self, s: Store, mount: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -703,7 +710,7 @@ impl MoveFlow {
 
     fn label(&self) -> String {
         let names: Vec<&str> = self.chosen.iter().map(|s| s.label()).collect();
-        format!("Moving {}", names.join(" and "))
+        t!("Moving {what}", what = and_list(&names))
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
@@ -714,7 +721,7 @@ impl MoveFlow {
         let t = self.target.clone();
         let label = match &t {
             Target::Local => self.label(),
-            Target::Remote(i) => format!("{} on {}", self.label(), i.name),
+            Target::Remote(i) => t!("{job} on {server}", job = self.label(), server = i.name),
         };
         // Its steps from the first frame (crate::jobplan).
         let plan = crate::jobplan::move_data(&moves, self.overview(), self.windows);
@@ -743,10 +750,15 @@ impl MoveFlow {
 
     fn remove_copy(&mut self, paths: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
-        let text = format!("{} and everything in {} deleted. This cannot be undone. The data in use now is not touched.", paths.join(" and "), if paths.len() > 1 { "them are" } else { "it are" });
+        let list: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let text = if paths.len() > 1 {
+            t!("{paths} and everything in them are deleted. This cannot be undone. The data in use now is not touched.", paths = and_list(&list))
+        } else {
+            t!("{path} and everything in it are deleted. This cannot be undone. The data in use now is not touched.", path = and_list(&list))
+        };
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let (this, paths) = (this.clone(), paths.clone());
-            dialog.title("Remove the copy?").description(text.clone()).confirm().ok_text("Remove").on_ok(move |_, _, cx| {
+            dialog.title(t!("Remove the copy?")).description(text.clone()).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
                 let paths = paths.clone();
                 this.update(cx, |me, cx| {
                     me.removing = true;
@@ -757,7 +769,7 @@ impl MoveFlow {
                             me.removing = false;
                             match r {
                                 Ok(()) => me.removed = true,
-                                Err(e) => ui::show_error("The copy was not removed", e, cx),
+                                Err(e) => ui::show_error(t!("The copy was not removed"), e, cx),
                             }
                             if let Some(l) = &me.locations {
                                 l.update(cx, |l, cx| l.reload(cx));
@@ -879,7 +891,7 @@ fn debug_run(moves: &[Move], sink: &sentient_installer_core::progress::ProgressF
 impl MoveFlow {
     fn title_row(&self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> Div {
         let busy = self.stage == Stage::Run && self.running(cx);
-        ui::back_title(theme, "md-back-title", "Move data to another disk", self.on.clone(), busy, cx.listener(|me, _, _, cx| me.back(cx)))
+        ui::back_title(theme, "md-back-title", t!("Move data to another disk"), self.on.clone(), busy, cx.listener(|me, _, _, cx| me.back(cx)))
     }
 
     fn stepper(&self, theme: &gpui_kit::component::Theme) -> Div {
@@ -890,7 +902,7 @@ impl MoveFlow {
             _ => 3,
         };
         let mut row = h_flex().gap(px(6.)).items_center().text_size(px(13.)).text_color(theme.muted_foreground).whitespace_nowrap();
-        for (i, s) in ["What", "Disk", "Folder", "Plan"].into_iter().enumerate() {
+        for (i, s) in [t!("What"), t!("Disk"), t!("Folder"), t!("Plan")].into_iter().enumerate() {
             if i > 0 {
                 row = row.child(div().w(px(18.)).h(px(1.)).bg(theme.border));
             }
@@ -921,13 +933,13 @@ impl MoveFlow {
             // Every action on the right: the secondary ones first, the
             // primary rightmost.
             .child(div().flex_1())
-            .child(crate::ui::probed(ui::button("md-cancel").ghost().label("Cancel").on_click(|_, _, cx| close(cx))))
-            .child(crate::ui::probed(ui::button("md-back").outline().label("Back").on_click(cx.listener(|me, _, _, cx| me.back(cx)))))
+            .child(crate::ui::probed(ui::button("md-cancel").ghost().label(t!("Cancel")).on_click(|_, _, cx| close(cx))))
+            .child(crate::ui::probed(ui::button("md-back").outline().label(t!("Back")).on_click(cx.listener(|me, _, _, cx| me.back(cx)))))
             .children(primary.map(ui::probed))
     }
 
     fn what(&self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> Div {
-        let mut card = ui::panel(theme).child(card_title("What to move", None));
+        let mut card = ui::panel(theme).child(card_title(t!("What to move"), None));
         let Some(ov) = self.overview() else { return card };
         let movable = self.movable();
         for p in &ov.places {
@@ -935,9 +947,9 @@ impl MoveFlow {
             let on = self.chosen.contains(&s);
             let can = movable.contains(&s);
             let where_ = match (s, p.bind) {
-                (Store::Backups, _) => format!("{} in {} (moves without stopping SENTIENT)", p.bytes.map(free_label).unwrap_or_default(), p.path),
-                (_, false) => format!("{} in Docker's folder on {}", p.bytes.map(free_label).unwrap_or_default(), p.mount.clone().unwrap_or_else(|| "/".into())),
-                _ => format!("{} on {}", p.bytes.map(free_label).unwrap_or_default(), p.mount.clone().unwrap_or_else(|| p.path.clone())),
+                (Store::Backups, _) => t!("{size} in {folder} (moves without stopping SENTIENT)", size = p.bytes.map(free_label).unwrap_or_default(), folder = p.path),
+                (_, false) => t!("{size} in Docker's folder on {disk}", size = p.bytes.map(free_label).unwrap_or_default(), disk = p.mount.clone().unwrap_or_else(|| "/".into())),
+                _ => t!("{size} on {disk}", size = p.bytes.map(free_label).unwrap_or_default(), disk = p.mount.clone().unwrap_or_else(|| p.path.clone())),
             };
             card = card.child(
                 h_flex()
@@ -997,20 +1009,20 @@ impl MoveFlow {
                 .child(text)
                 .tooltip(crate::ui::tooltip(tip.clone()))
         };
-        let fits_help = format!(
-            "Whether the disk can hold {} ({}): enough free space for it, and a local disk that is not FAT or read-only. The line under the answer says why.",
-            store_label(s, self.windows),
-            size_label(self.needed(s))
+        let fits_help = t!(
+            "Whether the disk can hold {store} ({size}): enough free space for it, and a local disk that is not FAT or read-only. The line under the answer says why.",
+            store = store_label(s, self.windows),
+            size = size_label(self.needed(s))
         );
         let mut table = v_flex().rounded(px(8.)).border_1().border_color(theme.border).overflow_hidden().child(cols(
             h_flex().id("md-disk-head").h(px(32.)).px(px(10.)).items_center().bg(theme.muted.opacity(0.5)),
             div().into_any_element(),
-            head("Disk").into_any_element(),
-            head("Mounted at").into_any_element(),
-            head("Type").into_any_element(),
-            head("Size").into_any_element(),
-            head("Free").into_any_element(),
-            h_flex().gap(px(4.)).items_center().child(head("Fits?")).child(ui::info("md-fits-help".into(), fits_help.into())).into_any_element(),
+            head(t!("Disk")).into_any_element(),
+            head(t!("Mounted at")).into_any_element(),
+            head(t!("Type")).into_any_element(),
+            head(t!("Size")).into_any_element(),
+            head(t!("Free")).into_any_element(),
+            h_flex().gap(px(4.)).items_center().child(head(t!("Fits?"))).child(ui::info("md-fits-help".into(), fits_help.into())).into_any_element(),
         ));
         for (n, d) in ov.disks.iter().enumerate() {
             let (selectable, answer, reason, tone) = self.verdict(d, s);
@@ -1065,11 +1077,11 @@ impl MoveFlow {
                 verdict.into_any_element(),
             ));
         }
-        let title = if self.windows { format!("Disk for {}", store_label(s, true)) } else { format!("Disk for {}", s.label()) };
+        let title = if self.windows { t!("Disk for {store}", store = store_label(s, true)) } else { t!("Disk for {store}", store = s.label()) };
         let mut card = ui::panel(theme).child(card_title(title, None)).child(table);
         match self.disk_block(s) {
             Some(b) => card = card.child(self.block(theme, &b, cx)),
-            None => card = card.child(div().text_size(px(13.)).text_color(theme.muted_foreground).child("Read from the server (lsblk, df). A network disk or FAT cannot hold a database; each row says why.")),
+            None => card = card.child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(t!("Read from the server (lsblk, df). A network disk or FAT cannot hold a database; each row says why."))),
         }
         card
     }
@@ -1089,7 +1101,7 @@ impl MoveFlow {
             .child(h_flex().gap(px(10.)).items_center().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(Icon::new(Lucide::CircleX).size(px(18.)).text_color(theme.danger)).child(b.title.clone()))
             .when(!b.why.is_empty(), |c| c.child(div().text_sm().child(b.why.clone())))
             .when(!b.fixes.is_empty(), |c| {
-                c.child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child("To fix it"))
+                c.child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(t!("To fix it")))
                     .child(v_flex().gap(px(6.)).pl(px(4.)).text_sm().children(b.fixes.iter().enumerate().map(|(i, f)| h_flex().gap_2().items_start().child(div().flex_shrink_0().text_color(theme.muted_foreground).child(format!("{}.", i + 1))).child(div().flex_1().min_w_0().child(f.clone())))))
             })
             .child(
@@ -1097,8 +1109,8 @@ impl MoveFlow {
                     .gap(crate::ui::button_gap())
                     .flex_wrap()
                     .justify_end()
-                    .when(too_small, |r| r.child(crate::ui::probed(ui::button("md-free-space").outline().icon(Icon::new(Lucide::Folder)).label("Free space in Files").on_click(|_, _, cx| go("files", cx)))))
-                    .child(crate::ui::probed(ui::button("md-pick-another").primary().label(if matches!(stage, Stage::Folder(_)) { "Pick another folder" } else { "Pick another disk" }).on_click(cx.listener(move |me, _, _, cx| {
+                    .when(too_small, |r| r.child(crate::ui::probed(ui::button("md-free-space").outline().icon(Icon::new(Lucide::Folder)).label(t!("Free space in Files")).on_click(|_, _, cx| go("files", cx)))))
+                    .child(crate::ui::probed(ui::button("md-pick-another").primary().label(if matches!(stage, Stage::Folder(_)) { t!("Pick another folder") } else { t!("Pick another disk") }).on_click(cx.listener(move |me, _, _, cx| {
                         if let Stage::Disk(i) = me.stage {
                             let s = me.chosen[i];
                             if let Some(p) = me.picks.get_mut(&s) {
@@ -1121,15 +1133,15 @@ impl MoveFlow {
             .items_center()
             // Probed: the layout test takes their edges for buttons, not a
             // row divider broken by the gaps beside the path.
-            .child(crate::ui::probed(ui::button("md-up").outline().icon(Icon::new(Lucide::ChevronLeft)).tooltip("Up one folder").disabled(up.is_none()).on_click(cx.listener(move |me, _, window, cx| {
+            .child(crate::ui::probed(ui::button("md-up").outline().icon(Icon::new(Lucide::ChevronLeft)).tooltip(t!("Up one folder")).disabled(up.is_none()).on_click(cx.listener(move |me, _, window, cx| {
                 if let Some(u) = up.clone() {
                     me.set_path(s, u.clone(), window, cx);
                     me.list(s, u, cx);
                 }
             }))))
             .child(div().flex_1().min_w_0().font_family(theme.mono_font_family.clone()).child(Input::new(&p.input)))
-            .child(crate::ui::probed(ui::button("md-new").outline().icon(Icon::empty().path("icons/folder-plus.svg")).label("New folder").on_click(cx.listener(move |me, _, window, cx| {
-                let input = cx.new(|cx| InputState::new(window, cx).placeholder("Folder name"));
+            .child(crate::ui::probed(ui::button("md-new").outline().icon(Icon::empty().path("icons/folder-plus.svg")).label(t!("New folder")).on_click(cx.listener(move |me, _, window, cx| {
+                let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Folder name")));
                 let sub = cx.subscribe(&input, move |me: &mut Self, input, e: &InputEvent, cx| {
                     if let InputEvent::PressEnter { .. } = e {
                         let name = input.read(cx).value().trim().to_string();
@@ -1150,8 +1162,8 @@ impl MoveFlow {
             .bg(theme.muted.opacity(0.5))
             .text_size(px(12.5))
             .text_color(theme.muted_foreground)
-            .child(div().flex_1().child("Name"))
-            .child(h_flex().w(px(120.)).justify_end().child("Free space"));
+            .child(div().flex_1().child(t!("Name")))
+            .child(h_flex().w(px(120.)).justify_end().child(t!("Free space")));
         let mut rows = v_flex().id("md-rows").max_h(px(5. * 34.));
         if let Some(input) = &p.new_name {
             rows = rows.child(
@@ -1164,7 +1176,7 @@ impl MoveFlow {
                     .border_color(theme.border)
                     .child(Icon::empty().path("icons/folder-fill.svg").size_4().text_color(folder_color()))
                     .child(div().flex_1().child(Input::new(input)))
-                    .child(ui::button("md-make").primary().label("Use").on_click(cx.listener(move |me, _, _, cx| {
+                    .child(ui::button("md-make").primary().label(t!("Use")).on_click(cx.listener(move |me, _, _, cx| {
                         let name = me.picks.get(&s).and_then(|p| p.new_name.as_ref()).map(|i| i.read(cx).value().trim().to_string()).unwrap_or_default();
                         me.new_folder(s, name, cx);
                     }))),
@@ -1179,7 +1191,7 @@ impl MoveFlow {
             Some(Read::Failed(e)) => rows = rows.child(div().px(px(10.)).py_2().border_t_1().border_color(theme.border).text_sm().text_color(theme.danger).child(e.clone())),
             Some(Read::Got(l)) => {
                 if l.dirs.is_empty() {
-                    rows = rows.child(div().px(px(10.)).py_2().border_t_1().border_color(theme.border).text_sm().text_color(theme.muted_foreground).child("No folders here."));
+                    rows = rows.child(div().px(px(10.)).py_2().border_t_1().border_color(theme.border).text_sm().text_color(theme.muted_foreground).child(t!("No folders here.")));
                 }
                 for (k, (name, free)) in l.dirs.iter().enumerate() {
                     let full = l.path.join(name).display().to_string();
@@ -1218,19 +1230,19 @@ impl MoveFlow {
         }
         let table = v_flex().rounded(px(8.)).border_1().border_color(theme.border).overflow_hidden().child(header).child(ui::scroll_y(rows));
         let status: AnyElement = match &p.check {
-            None | Some(Read::Loading) => h_flex().gap_2().items_center().text_sm().text_color(theme.muted_foreground).child("Checking the folder…").into_any_element(),
+            None | Some(Read::Loading) => h_flex().gap_2().items_center().text_sm().text_color(theme.muted_foreground).child(t!("Checking the folder…")).into_any_element(),
             Some(Read::Failed(e)) => out_line(theme, Tone::Bad, e.clone()).into_any_element(),
             Some(Read::Got(c)) if c.ok() => {
-                let mut parts = vec![if c.exists { "Empty".to_string() } else { "A new folder, made by the move".to_string() }, format!("writable by {}", s.label())];
+                let mut parts = vec![if c.exists { t!("Empty").to_string() } else { t!("A new folder, made by the move").to_string() }, t!("writable by {store}", store = s.label())];
                 if let Some(d) = &c.disk {
                     parts.push(d.fstype.clone());
-                    parts.push(format!("{} free, {} needed", free_label(d.avail), free_label(c.needed)));
+                    parts.push(t!("{free} free, {needed} needed", free = free_label(d.avail), needed = free_label(c.needed)));
                 }
                 out_line(theme, Tone::Good, parts.join(" · ")).into_any_element()
             }
             Some(Read::Got(c)) => self.block(theme, &c.blocks[0], cx).into_any_element(),
         };
-        ui::panel(theme).child(card_title(format!("Folder on {mount}"), None)).child(top).child(table).child(status)
+        ui::panel(theme).child(card_title(t!("Folder on {disk}", disk = mount), None)).child(top).child(table).child(status)
     }
 
     fn new_folder(&mut self, s: Store, name: String, cx: &mut Context<Self>) {
@@ -1261,14 +1273,14 @@ impl MoveFlow {
         let down_el = |theme: &gpui_kit::component::Theme| -> AnyElement {
             match (&est, down) {
                 (Some(Read::Failed(e)), _) => div().text_color(theme.danger).child(e.clone()).into_any_element(),
-                (_, Some(_)) if !stops => div().child("SENTIENT keeps running").into_any_element(),
+                (_, Some(_)) if !stops => div().child(t!("SENTIENT keeps running")).into_any_element(),
                 (_, Some(secs)) => h_flex()
                     .gap_x_2()
                     .flex_wrap()
                     .items_center()
                     .child(div().flex_shrink_0().font_weight(FontWeight::SEMIBOLD).child(move_data::about(secs)))
                     .when(moves.len() == 1, |r| {
-                        r.child(div().min_w_0().text_size(px(13.)).text_color(theme.muted_foreground).child(format!("{} at about {:.0} MB/s, measured on these disks", size_label(self.needed(moves[0].store)), rate.unwrap_or(0.))))
+                        r.child(div().min_w_0().text_size(px(13.)).text_color(theme.muted_foreground).child(t!("{size} at about {rate} MB/s, measured on these disks", size = size_label(self.needed(moves[0].store)), rate = format!("{:.0}", rate.unwrap_or(0.)))))
                     })
                     .into_any_element(),
                 _ => ui::skeleton_line(theme, "md-est", 180.).into_any_element(),
@@ -1283,37 +1295,37 @@ impl MoveFlow {
                 .iter()
                 .filter(|p| p.store != m.store)
                 .map(|p| match (p.store, p.bind) {
-                    (Store::Pg, true) if self.windows => format!("PostgreSQL in {}", p.path),
-                    (Store::Pg, true) | (Store::Ch, true) => format!("{} on {}", p.store.label(), p.mount.clone().unwrap_or_default()),
+                    (Store::Pg, true) if self.windows => t!("PostgreSQL in {folder}", folder = p.path),
+                    (Store::Pg, true) | (Store::Ch, true) => t!("{store} on {disk}", store = p.store.label(), disk = p.mount.clone().unwrap_or_default()),
                     (s, _) => s.label().to_string().replace("Backups", "backups"),
                 })
                 .collect();
             let named = place.is_some_and(|p| !p.bind);
             let old = if self.windows {
-                format!("None: WSL moves the disk file itself, so it leaves {from}")
+                t!("None: WSL moves the disk file itself, so it leaves {from}", from = from)
             } else if named {
-                format!("Kept in Docker's folder on {from} until you remove it")
+                t!("Kept in Docker's folder on {from} until you remove it", from = from)
             } else {
-                format!("Kept on {from} until you remove it")
+                t!("Kept on {from} until you remove it", from = from)
             };
             let moves_text = if self.windows && m.store == Store::Ch {
-                format!("The WSL disk ext4.vhdx of the account sentient-clickhouse, {} (the whole file, not only the data)", size_label(self.needed(m.store)))
+                t!("The WSL disk ext4.vhdx of the account sentient-clickhouse, {size} (the whole file, not only the data)", size = size_label(self.needed(m.store)))
             } else {
-                format!("{}, {}, from {from}", store_label(m.store, self.windows), size_label(self.needed(m.store)))
+                t!("{store}, {size}, from {from}", store = store_label(m.store, self.windows), size = size_label(self.needed(m.store)), from = from)
             };
             let vol = place.map(|p| p.volume.clone()).unwrap_or_default();
             let steps = plan_steps(&moves, ov, self.windows);
             let other_db = [Store::Pg, Store::Ch].into_iter().find(|s| *s != m.store && m.store.is_database() && self.movable().contains(s));
             let mut card = ui::panel(theme)
-                .child(card_title(format!("Move {} to {}", store_label(m.store, self.windows), m.to), None))
+                .child(card_title(t!("Move {store} to {folder}", store = store_label(m.store, self.windows), folder = m.to), None))
                 .child(
                     v_flex()
-                        .child(kv(theme, true, "Moves", div().child(moves_text)))
-                        .child(kv(theme, false, "Stays", div().child(stays.join(", "))))
-                        .child(kv(theme, false, "SENTIENT is down", down_el(theme)))
-                        .child(kv(theme, false, "The old copy", div().child(old))),
+                        .child(kv(theme, true, t!("Moves"), div().child(moves_text)))
+                        .child(kv(theme, false, t!("Stays"), div().child(stays.join(", "))))
+                        .child(kv(theme, false, t!("SENTIENT is down"), down_el(theme)))
+                        .child(kv(theme, false, t!("The old copy"), div().child(old))),
                 )
-                .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child("Steps"))
+                .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(t!("Steps")))
                 .child(v_flex().gap(px(10.)).children(steps.iter().map(|(t, _)| chk(theme, ui::StepMark::Todo, t.clone(), None))));
             let _ = vol;
             if let Some(o) = other_db {
@@ -1321,14 +1333,14 @@ impl MoveFlow {
                     h_flex()
                         .gap(px(10.))
                         .items_center()
-                        .child(Checkbox::new("md-also").label(format!("Also move {} in the same stop", o.label())).checked(false).on_change(cx.listener(move |me, v: &bool, _, cx| {
+                        .child(Checkbox::new("md-also").label(t!("Also move {store} in the same stop", store = o.label())).checked(false).on_change(cx.listener(move |me, v: &bool, _, cx| {
                             if *v && !me.chosen.contains(&o) {
                                 me.chosen.push(o);
                                 me.stage = Stage::Disk(me.chosen.len() - 1);
                                 cx.notify();
                             }
                         })))
-                        .child(ui::info("md-also-help".into(), "Both moves share one stop of SENTIENT; the downtime adds up.".into())),
+                        .child(ui::info("md-also-help".into(), t!("Both moves share one stop of SENTIENT; the downtime adds up.").into())),
                 );
             }
             return card;
@@ -1336,7 +1348,7 @@ impl MoveFlow {
         // Several: a table and the total.
         let est_of = |s: Store| -> String {
             match &est {
-                Some(Read::Got(e)) => e.moves.iter().find(|x| x.0 == s).map(|x| format!("{} min", x.2.div_ceil(60).max(1))).unwrap_or_default(),
+                Some(Read::Got(e)) => e.moves.iter().find(|x| x.0 == s).map(|x| t!("{n} min", n = x.2.div_ceil(60).max(1))).unwrap_or_default(),
                 _ => "…".into(),
             }
         };
@@ -1351,10 +1363,10 @@ impl MoveFlow {
         let mut table = v_flex().rounded(px(8.)).border_1().border_color(theme.border).overflow_hidden().text_size(px(13.5)).child(row(
             h_flex().h(px(32.)).px(px(10.)).items_center().bg(theme.muted.opacity(0.5)),
             head("#").into_any_element(),
-            head("Store").into_any_element(),
-            head("To").into_any_element(),
-            head("Size").into_any_element(),
-            head("Copy takes").into_any_element(),
+            head(t!("Store")).into_any_element(),
+            head(t!("To")).into_any_element(),
+            head(t!("Size")).into_any_element(),
+            head(t!("Copy takes")).into_any_element(),
         ));
         for (k, m) in moves.iter().enumerate() {
             table = table.child(row(
@@ -1368,12 +1380,12 @@ impl MoveFlow {
         }
         let n = moves.len();
         ui::panel(theme)
-            .child(card_title(format!("{} moves in one stop", if n == 2 { "Two".to_string() } else { n.to_string() }), None))
+            .child(card_title(if n == 2 { t!("Two moves in one stop").to_string() } else { t!("{n} moves in one stop", n = n) }, None))
             .child(table)
             .child(
                 v_flex()
-                    .child(kv(theme, true, "SENTIENT is down", down_el(theme)))
-                    .child(kv(theme, false, "If one fails", div().child(if n == 2 { "Both go back to where they were" } else { "All go back to where they were" }))),
+                    .child(kv(theme, true, t!("SENTIENT is down"), down_el(theme)))
+                    .child(kv(theme, false, t!("If one fails"), div().child(if n == 2 { t!("Both go back to where they were") } else { t!("All go back to where they were") }))),
             )
     }
 
@@ -1386,18 +1398,19 @@ impl MoveFlow {
         let outcome = crate::movedata::outcome_in(&log);
         let Some(ov) = self.overview().cloned() else { return div() };
         let names: Vec<&str> = self.moves.iter().map(|m| store_label(m.store, self.windows)).collect();
-        let what = names.join(" and ");
+        let what = and_list(&names);
         let first = self.moves.first().cloned();
         // Where it went: the disk, or the folder when the disk is / (it says
         // nothing then).
         let to_mount = |m: &Move| ov.disks.iter().filter(|d| m.to.starts_with(&d.mount)).max_by_key(|d| d.mount.len()).map(|d| d.mount.clone()).filter(|d| d != "/").unwrap_or_else(|| m.to.clone());
         let title = match (&state, &first, self.moves.len()) {
-            (JobState::Done(_), Some(m), 1) if m.store == Store::Backups => format!("Backups are in {}", m.to),
-            (JobState::Done(_), Some(m), 1) => format!("{} runs from {}", what, to_mount(m)),
-            (JobState::Done(_), _, _) => format!("{what} moved"),
-            (JobState::Failed(_), _, n) => format!("{what} {} not moved", if n == 1 { "was" } else { "were" }),
-            (_, Some(m), 1) => format!("Moving {} to {}", what, to_mount(m)),
-            _ => format!("Moving {what}"),
+            (JobState::Done(_), Some(m), 1) if m.store == Store::Backups => t!("Backups are in {folder}", folder = m.to),
+            (JobState::Done(_), Some(m), 1) => t!("{what} runs from {place}", what = what, place = to_mount(m)),
+            (JobState::Done(_), _, _) => t!("{what} moved", what = what),
+            (JobState::Failed(_), _, 1) => t!("{what} was not moved", what = what),
+            (JobState::Failed(_), _, _) => t!("{what} were not moved", what = what),
+            (_, Some(m), 1) => t!("Moving {what} to {place}", what = what, place = to_mount(m)),
+            _ => t!("Moving {what}", what = what),
         };
         let me = cx.entity().downgrade();
         let mut view = crate::manager::jobview::JobView::new("md-run", title, &self.job)
@@ -1407,15 +1420,15 @@ impl MoveFlow {
             })));
         match &state {
             JobState::Done(_) => {
-                let mut text = String::from("SENTIENT answers");
+                let mut text = String::from(t!("SENTIENT answers"));
                 if let Some(o) = &outcome {
                     if !o.rows.is_empty() {
-                        text = format!("SENTIENT answers, and {}", o.rows.iter().map(|r| lower_first(r)).collect::<Vec<_>>().join(" "));
+                        text = t!("SENTIENT answers, and {rows}", rows = o.rows.iter().map(|r| lower_first(r)).collect::<Vec<_>>().join(" "));
                     } else {
-                        text.push('.');
+                        text = t!("SENTIENT answers.").to_string();
                     }
                     if o.down_secs > 0 {
-                        text = format!("{} Down for {} min.", text.trim_end(), o.down_secs.div_ceil(60));
+                        text = format!("{} {}", text.trim_end(), t!("Down for {n} min.", n = o.down_secs.div_ceil(60)));
                     }
                 }
                 view = view.result(out_line(theme, Tone::Good, text));
@@ -1428,29 +1441,31 @@ impl MoveFlow {
                 if let Some(c) = old.first().filter(|_| !self.removed) {
                     let paths: Vec<String> = old.iter().map(|c| c.path.clone()).collect();
                     let at = ov.disks.iter().filter(|d| c.path.starts_with(&d.mount)).max_by_key(|d| d.mount.len()).map(|d| d.mount.clone()).unwrap_or_else(|| c.path.clone());
-                    view = view.extra(div().text_size(px(13.)).text_color(theme.muted_foreground).child(format!(
-                        "{} {} {at}. Remove {} once SENTIENT has run well for a while.",
-                        size_label(old.iter().map(|c| c.bytes).sum()),
-                        if c.path.contains("/spm-moved/") { "in Docker's folder on" } else { "on" },
-                        if old.len() > 1 { "them" } else { "it" }
-                    )));
-                    acts.push(ui::button("md-rm-old").outline().icon(Icon::empty().path("icons/trash.svg")).label(if old.len() > 1 { "Remove old copies" } else { "Remove old copy" }).loading(self.removing).on_click(cx.listener(move |me, _, window, cx| me.remove_copy(paths.clone(), window, cx))).into_any_element());
+                    let size = size_label(old.iter().map(|c| c.bytes).sum());
+                    let note = match (c.path.contains("/spm-moved/"), old.len() > 1) {
+                        (true, true) => t!("{size} in Docker's folder on {disk}. Remove them once SENTIENT has run well for a while.", size = size, disk = at),
+                        (true, false) => t!("{size} in Docker's folder on {disk}. Remove it once SENTIENT has run well for a while.", size = size, disk = at),
+                        (false, true) => t!("{size} on {disk}. Remove them once SENTIENT has run well for a while.", size = size, disk = at),
+                        (false, false) => t!("{size} on {disk}. Remove it once SENTIENT has run well for a while.", size = size, disk = at),
+                    };
+                    view = view.extra(div().text_size(px(13.)).text_color(theme.muted_foreground).child(note));
+                    acts.push(ui::button("md-rm-old").outline().icon(Icon::empty().path("icons/trash.svg")).label(if old.len() > 1 { t!("Remove old copies") } else { t!("Remove old copy") }).loading(self.removing).on_click(cx.listener(move |me, _, window, cx| me.remove_copy(paths.clone(), window, cx))).into_any_element());
                 }
-                acts.push(ui::button("md-done").primary().label("Done").on_click(|_, _, cx| close(cx)).into_any_element());
+                acts.push(ui::button("md-done").primary().label(t!("Done")).on_click(|_, _, cx| close(cx)).into_any_element());
                 view = view.actions(acts);
             }
             JobState::Failed(msg) => {
                 let broken = outcome.as_ref().is_some_and(|o| o.ended == Ended::Broken);
-                view = if broken { view.pill("Needs a look", Tone::Bad) } else { view.pill("Switched back", Tone::Warn) };
+                view = if broken { view.pill(t!("Needs a look"), Tone::Bad) } else { view.pill(t!("Switched back"), Tone::Warn) };
                 let mut text = outcome.as_ref().and_then(|o| o.reason.clone()).unwrap_or_else(|| msg.to_string());
                 if !broken {
-                    let olds: Vec<String> = self.moves.iter().filter_map(|m| ov.places.iter().find(|p| p.store == m.store)).map(|p| format!("{} runs from {} as before", p.store.label(), p.mount.clone().unwrap_or_else(|| p.path.clone()))).collect();
+                    let olds: Vec<String> = self.moves.iter().filter_map(|m| ov.places.iter().find(|p| p.store == m.store)).map(|p| t!("{store} runs from {place} as before", store = p.store.label(), place = p.mount.clone().unwrap_or_else(|| p.path.clone()))).collect();
                     if !olds.is_empty() {
                         text = format!("{} {}", text.trim_end(), olds.join("; ") + ";");
                     }
                     let partial = outcome.as_ref().is_some_and(|o| o.old_copies.iter().any(|c| c.partial));
                     if partial {
-                        text.push_str(" the partial copy is left for a look.");
+                        text.push_str(&format!(" {}", t!("the partial copy is left for a look.")));
                     } else {
                         text = text.trim_end_matches(';').to_string() + ".";
                     }
@@ -1459,9 +1474,9 @@ impl MoveFlow {
                 let partial: Option<String> = outcome.as_ref().and_then(|o| o.old_copies.iter().find(|c| c.partial && self.moves.iter().any(|m| m.to.trim_end_matches('/') == c.path.trim_end_matches('/')))).map(|c| c.path.clone());
                 let mut acts: Vec<AnyElement> = Vec::new();
                 if let Some(p) = partial.filter(|_| !self.removed) {
-                    acts.push(ui::button("md-rm-partial").outline().icon(Icon::empty().path("icons/trash.svg")).label("Remove the partial copy").loading(self.removing).on_click(cx.listener(move |me, _, window, cx| me.remove_copy(vec![p.clone()], window, cx))).into_any_element());
+                    acts.push(ui::button("md-rm-partial").outline().icon(Icon::empty().path("icons/trash.svg")).label(t!("Remove the partial copy")).loading(self.removing).on_click(cx.listener(move |me, _, window, cx| me.remove_copy(vec![p.clone()], window, cx))).into_any_element());
                 }
-                acts.push(ui::button("md-try-other").primary().label("Try another disk").on_click(cx.listener(|me, _, _, cx| me.try_again(cx))).into_any_element());
+                acts.push(ui::button("md-try-other").primary().label(t!("Try another disk")).on_click(cx.listener(|me, _, _, cx| me.try_again(cx))).into_any_element());
                 view = view.actions(acts);
             }
             _ => {}
@@ -1515,7 +1530,7 @@ impl Render for MoveFlow {
         }
         let page = page.child(self.title_row(&theme, cx)).child(self.stepper(&theme));
         let body: Div = match &self.ov {
-            Read::Loading => ui::panel(&theme).child(card_title("What to move", None)).children((0..3).map(|i| ui::skeleton_line(&theme, format!("md-sk-{i}"), 320.))),
+            Read::Loading => ui::panel(&theme).child(card_title(t!("What to move"), None)).children((0..3).map(|i| ui::skeleton_line(&theme, format!("md-sk-{i}"), 320.))),
             Read::Failed(e) => ui::panel(&theme).child(out_line(&theme, Tone::Bad, e.clone())),
             Read::Got(_) => match self.stage {
                 Stage::What => self.what(&theme, cx),
@@ -1536,13 +1551,13 @@ impl Render for MoveFlow {
             Stage::Plan => {
                 let stops = self.chosen.iter().any(|s| s.stops());
                 match (stops, self.chosen.len()) {
-                    (false, _) => "Move".into(),
-                    (true, 1) => "Stop SENTIENT and move".into(),
-                    (true, 2) => "Stop SENTIENT and move both".into(),
-                    _ => "Stop SENTIENT and move them".into(),
+                    (false, _) => t!("Move").into(),
+                    (true, 1) => t!("Stop SENTIENT and move").into(),
+                    (true, 2) => t!("Stop SENTIENT and move both").into(),
+                    _ => t!("Stop SENTIENT and move them").into(),
                 }
             }
-            _ => "Next".into(),
+            _ => t!("Next").into(),
         };
         let primary = ui::button("md-next").primary().label(primary_label).disabled(!can_next).on_click(cx.listener(|me, _, window, cx| me.next(window, cx)));
         page.child(body).child(div().flex_1()).child(self.footer(Some(primary.into_any_element()), cx))

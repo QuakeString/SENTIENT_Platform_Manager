@@ -668,7 +668,7 @@ pub fn debug_live(dir: &Path) -> Result<Sample, String> {
         return Err(crate::remote::AGENT_OLD.into());
     }
     if dir.join("fail").exists() {
-        return Err("The server did not answer (address, port or firewall).".into());
+        return Err(t!("The server did not answer (address, port or firewall).").into());
     }
     if dir.join("slow").exists() {
         std::thread::sleep(std::time::Duration::from_secs(600));
