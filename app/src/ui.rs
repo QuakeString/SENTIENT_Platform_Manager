@@ -666,7 +666,8 @@ pub fn not_installed(theme: &Theme) -> Div {
             gpui_kit::component::h_flex()
                 .gap_1()
                 .items_center()
-                .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Install it from the internet or from a SENTIENT package folder.")))
+                // Wraps in a narrow window (a longer language), the (i) after it.
+                .child(div().min_w_0().flex_shrink(1.).text_sm().text_color(theme.muted_foreground).child(t!("Install it from the internet or from a SENTIENT package folder.")))
                 .child(info(
                     "install-help".into(),
                     t!("Download and install: Setup downloads the version you choose from GitHub.\n\nInstall from local files: without internet, choose the unpacked SENTIENT package folder (the one with SENTIENT-Setup and payload).").into(),

@@ -632,7 +632,7 @@ impl Render for FolderChooser {
                                     .disabled(busy.is_some())
                                     .on_click(cx.listener(|this, _, _, cx| this.make_writable(cx))),
                             )
-                            .child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(t!("Asks for the administrator password once."))),
+                            .child(div().min_w_0().flex_shrink(1.).text_size(px(13.)).text_color(theme.muted_foreground).child(t!("Asks for the administrator password once."))),
                     ))
                     .into_any_element(),
             },

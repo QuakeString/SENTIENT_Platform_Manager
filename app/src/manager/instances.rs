@@ -908,7 +908,10 @@ impl InstancesPage {
                 t!("System"),
                 "help-os",
                 Some(os_help),
+                // The guide button goes under the choice when a longer
+                // language does not fit both on one line.
                 h_flex()
+                    .flex_wrap()
                     .gap_3()
                     .items_center()
                     .child(
