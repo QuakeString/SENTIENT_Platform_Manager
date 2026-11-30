@@ -452,6 +452,13 @@ pub struct RemotePages {
     /// page's other jobs): what the page shows while it runs is decided by
     /// them, not by the label (which is in the window's language).
     job_args: Vec<String>,
+    /// The running job's Cancel (crate::manager::jobview): asked for, and
+    /// whether the job has started on the server yet. Until it has (while
+    /// the server is reached and its agent brought up to date) nothing on
+    /// the server has changed, so Cancel stops the job at once; after, the
+    /// agent's job runs to its end (it puts things back itself on a failure).
+    job_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    job_started: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Migration's chosen target (an index into the types other than the one now).
     /// Migration: the type picked to change to (None: the current one).
     target: Option<sentient_installer_core::stack::Flavor>,
@@ -643,6 +650,8 @@ impl RemotePages {
             gw_problem: None,
             last_args: Vec::new(),
             job_args: Vec::new(),
+            job_cancel: Default::default(),
+            job_started: Default::default(),
             target: None,
             migrate_confirm: false,
             // Screens: a canned preflight failure.
@@ -1338,6 +1347,10 @@ impl RemotePages {
         // Its steps from the first frame (crate::jobplan): reaching the
         // server, then what the agent will do (its own list replaces these
         // when it answers; an older agent's steps still fill them in).
+        // A new Cancel for this run (an abandoned earlier run keeps its own).
+        self.job_cancel = Default::default();
+        self.job_started = Default::default();
+        let (cancel, started) = (self.job_cancel.clone(), self.job_started.clone());
         let docker = inst.detected.as_ref().is_none_or(|d| d.install.eq_ignore_ascii_case("docker"));
         let mut plan = crate::jobplan::guess(&args, docker, remote::is_windows(&inst));
         let generic = plan.len() == 1;
@@ -1358,16 +1371,43 @@ impl RemotePages {
                     // The agent is brought up to date first; when that fails
                     // the job still runs on the agent there, and only a job it
                     // does not know says the agent could not be updated.
+                    use std::sync::atomic::Ordering::SeqCst;
                     sink(sentient_installer_core::progress::Progress::Step { name: crate::jobplan::CONNECT.into() });
-                    let updated = remote::deploy(&inst, &sink);
+                    // Reaching the server and updating its agent, on a thread
+                    // of its own so Cancel ends the wait at once (a slow or
+                    // stuck SSH connection, another window's update of the
+                    // same agent): nothing on the server has changed yet.
+                    let updated = {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let (inst2, sink2) = (inst.clone(), sink.clone());
+                        std::thread::spawn(move || {
+                            let _ = tx.send(remote::deploy(&inst2, &sink2));
+                        });
+                        loop {
+                            if cancel.load(SeqCst) {
+                                return Err(t!("Cancelled. Nothing on the server was changed.").to_string());
+                            }
+                            match rx.recv_timeout(std::time::Duration::from_millis(200)) {
+                                Ok(r) => break r,
+                                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                                Err(_) => break Err(t!("The connection to the server ended unexpectedly.").to_string()),
+                            }
+                        }
+                    };
                     if let Err(e) = &updated {
                         sink(sentient_installer_core::progress::Progress::Log { line: format!("The agent could not be updated: {}", remote::split_failure(e).0) });
+                    }
+                    if cancel.load(SeqCst) {
+                        return Err(t!("Cancelled. Nothing on the server was changed.").to_string());
                     }
                     if generic {
                         sink(sentient_installer_core::progress::Progress::Step { name: label.to_string() });
                     }
                     let a: Vec<&str> = args.iter().map(String::as_str).collect();
-                    let run = remote::start_job(&inst, &a).and_then(|id| remote::follow(&inst, &id, &sink));
+                    let run = remote::start_job(&inst, &a).and_then(|id| {
+                        started.store(true, SeqCst);
+                        remote::follow(&inst, &id, &sink)
+                    });
                     match (run, updated) {
                         (Err(e), Err(u)) if e == remote::AGENT_OLD || e.contains("usage: --job") => Err(remote::failed(t!("The agent on this server could not be updated, and the one there is too old for this."), &remote::split_failure(&u).1.unwrap_or(u.clone()))),
                         (r, _) => r,
@@ -1426,7 +1466,19 @@ impl RemotePages {
                 let inst = self.inst.clone();
                 crate::manager::sentient_connection::button("rgw-sc-update", crate::licence::Target::Remote(inst.clone()), inst.name.clone(), crate::manager::sentient_connection::GatewayAt::Remote(inst), offer)
             });
-        Some(crate::manager::jobview::JobView::new("rjob", title, &self.job).actions(std::iter::once(back).chain(retry).chain(update)).render(cx))
+        let mut view = crate::manager::jobview::JobView::new("rjob", title, &self.job).actions(std::iter::once(back).chain(retry).chain(update));
+        // Cancel while the server is being reached (nothing changed there
+        // yet); once the job runs on the server it finishes by itself.
+        if matches!(job.state(), JobState::Failed(_)) && self.job_cancel.load(std::sync::atomic::Ordering::SeqCst) {
+            view = view.pill(t!("Cancelled"), Tone::Neutral);
+        }
+        if matches!(job.state(), JobState::Running) && !self.job_started.load(std::sync::atomic::Ordering::SeqCst) {
+            let flag = self.job_cancel.clone();
+            view = view.cancel(crate::manager::jobview::Cancel::Can(std::rc::Rc::new(move |_, _| {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            })));
+        }
+        Some(view.render(cx))
     }
 
     fn failed(theme: &gpui_kit::component::Theme, e: &str) -> Div {
