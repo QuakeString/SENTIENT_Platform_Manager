@@ -839,7 +839,17 @@ static DEPLOYING: std::sync::Mutex<Option<HashMap<String, std::sync::Arc<std::sy
 
 pub fn deploy(inst: &Instance, sink: &ProgressFn) -> Result<(), String> {
     let lock = DEPLOYING.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).entry(inst.id.clone()).or_default().clone();
-    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+    // Another window or a status check may be updating the same agent: say
+    // so in the job's log rather than wait in silence.
+    let _one_at_a_time = match lock.try_lock() {
+        Ok(g) => g,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            sink(Progress::Log { line: format!("Waiting for another update of the agent on {} to finish…", inst.name) });
+            lock.lock().unwrap_or_else(|e| e.into_inner())
+        }
+    };
+    sink(Progress::Log { line: format!("Checking the Platform Manager agent on {}…", inst.name) });
     deploy_locked(inst, sink)
 }
 

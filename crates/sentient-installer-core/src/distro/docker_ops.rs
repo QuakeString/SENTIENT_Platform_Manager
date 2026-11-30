@@ -620,6 +620,24 @@ pub fn safe_update(sink: ProgressFn, cfg: &DeployConfig, accept_breaking: bool) 
     safe_update_to(sink, cfg, None, accept_breaking)
 }
 
+/// What a failed `docker pull` says about the machine's network, in plain
+/// words with the way out: no IPv6 route (Docker Hub answered over IPv6
+/// only), no name resolution, or no internet at all. None: another failure.
+pub fn pull_failure_hint(error: &str) -> Option<&'static str> {
+    let e = error.to_ascii_lowercase();
+    let ipv6 = e.contains("dial tcp [");
+    if e.contains("network is unreachable") && ipv6 {
+        return Some("This machine cannot reach Docker Hub: Docker tried its IPv6 address and the machine has no IPv6 route. Turn IPv6 off on it (net.ipv6.conf.all.disable_ipv6=1, then restart Docker) or fix its IPv6 route, and update again.");
+    }
+    if e.contains("no such host") || e.contains("temporary failure in name resolution") || e.contains("server misbehaving") {
+        return Some("This machine cannot look up Docker Hub's address (DNS). Check its DNS settings, or load the image without internet (docker load), and update again.");
+    }
+    if e.contains("network is unreachable") || e.contains("i/o timeout") || e.contains("connection refused") || e.contains("tls handshake timeout") || e.contains("context deadline exceeded") {
+        return Some("This machine cannot reach Docker Hub (no internet, or a firewall or proxy in the way). Load the image without internet (docker save on another machine, docker load here), or fix the connection, and update again.");
+    }
+    None
+}
+
 /// [`safe_update`] to `target` (an image such as `…:4.4.0.2`): pulled, then
 /// tagged as the image the compose file names, so the stack runs it
 /// whatever tag its file holds (`:latest`, the release it was installed
@@ -641,11 +659,13 @@ pub fn safe_update_to(sink: ProgressFn, cfg: &DeployConfig, target: Option<&str>
     step(&sink, "Getting the new SENTIENT image");
     match target.filter(|t| *t != cfg.image) {
         Some(t) => {
-            if let Err(e) = run(&sink, &format!("docker pull {}", shell_quote(t))) {
+            let pulled = run(&sink, &format!("docker pull {}", shell_quote(t)));
+            if let Err(e) = &pulled {
                 log(&sink, format!("note: {e}; using the images already on this machine"));
             }
             if image_id(t).is_none() {
-                return Err(format!("The image {t} is not on this machine and could not be pulled. Nothing has been changed."));
+                let why = pulled.err().and_then(|e| pull_failure_hint(&e)).map(|h| format!(" {h}")).unwrap_or_default();
+                return Err(format!("The image {t} is not on this machine and could not be pulled. Nothing has been changed.{why}"));
             }
             run(&sink, &format!("docker tag {} {}", shell_quote(t), shell_quote(&cfg.image)))?;
             log(&sink, format!("{t} runs as {}, the image the compose file names.", cfg.image));
@@ -653,6 +673,10 @@ pub fn safe_update_to(sink: ProgressFn, cfg: &DeployConfig, target: Option<&str>
         None => {
             if let Err(e) = pull_images(&sink, cfg) {
                 log(&sink, format!("note: {e}; using the images already on this machine"));
+                if image_id(&cfg.image).is_none() {
+                    let why = pull_failure_hint(&e).map(|h| format!(" {h}")).unwrap_or_default();
+                    return Err(format!("The image {} is not on this machine and could not be pulled. Nothing has been changed.{why}", cfg.image));
+                }
             }
         }
     }
@@ -1047,5 +1071,19 @@ mod password_tests {
     fn trust_needs_none_and_otherwise_it_is_asked_for() {
         assert_eq!(find_db_password(&[], &env(&[("POSTGRES_HOST_AUTH_METHOD", "trust")]), &none, &[]), DbPassword::Trust);
         assert_eq!(find_db_password(&env(&[("DATABASE_URL", "postgresql://sentient@postgres/sentient")]), &[], &none, &[]), DbPassword::Unknown);
+    }
+}
+
+#[cfg(test)]
+mod pull_hint_tests {
+    use super::pull_failure_hint;
+
+    #[test]
+    fn names_the_network_problem() {
+        let v6 = "Error response from daemon: failed to resolve reference \"docker.io/quakestring/sentient:4.4.3.8\": failed to do request: Head \"https://registry-1.docker.io/v2/quakestring/sentient/manifests/4.4.3.8\": dial tcp [2600:1f18:2148:bc00:7024:e5d0:d28f:b2c0]:443: connect: network is unreachable";
+        assert!(pull_failure_hint(v6).unwrap().contains("IPv6"));
+        assert!(pull_failure_hint("dial tcp: lookup registry-1.docker.io: no such host").unwrap().contains("DNS"));
+        assert!(pull_failure_hint("dial tcp 3.94.224.37:443: i/o timeout").unwrap().contains("cannot reach Docker Hub"));
+        assert_eq!(pull_failure_hint("manifest unknown"), None);
     }
 }
