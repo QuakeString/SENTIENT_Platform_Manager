@@ -15,6 +15,24 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.15] - 2026-11-30
+
+A server job can be cancelled while the server is being reached, and a failed image download says why.
+
+### Added
+- Cancel while a server job (an update, a backup, any other) is still
+  reaching the server and bringing its agent up to date: nothing on the
+  server has changed then, so it stops at once and says so. Once the job
+  runs on the server it finishes, or puts things back, by itself.
+
+### Fixed
+- Reaching the server no longer waits in silence: the log says it is
+  checking the agent, and when it waits for another update of the same
+  agent to finish.
+- A SENTIENT image that could not be downloaded names the reason in plain
+  words — no IPv6 route on the machine, no DNS, or no internet — with the
+  way out.
+
 ## [0.9.14] - 2026-11-30
 
 The Platform Manager speaks SENTIENT's 63 languages: choose one in About, or let it follow the system.
