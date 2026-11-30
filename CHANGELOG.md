@@ -15,6 +15,26 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.14] - 2026-11-30
+
+The Platform Manager speaks SENTIENT's 63 languages: choose one in About, or let it follow the system.
+
+### Added
+- Languages: About → Language offers every language of SENTIENT's web UI
+  (63 and English), each by its own name, and "Follow system" (the default
+  for a new install: the desktop's language on Windows and Linux). The whole
+  window is translated — Setup, every page and dialog, Platform settings'
+  labels and help, errors and job steps; logs, commands and the server agent
+  stay English. A change applies at once.
+
+### Changed
+- A long menu name ends in "…" instead of running past the menu, and a text
+  beside a button wraps in a narrow window.
+
+### Known limits
+- Right-to-left languages (Arabic, Hebrew, Persian, Urdu, Sindhi, Kashmiri)
+  show their text correctly; the layout is not mirrored yet.
+
 ## [0.9.13] - 2026-11-28
 
 Scrolling a job's log no longer moves the page, the Status card stays still, Files sits above Platform settings, and the loading line follows the open instance.
