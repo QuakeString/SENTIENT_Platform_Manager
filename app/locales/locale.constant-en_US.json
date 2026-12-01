@@ -3032,7 +3032,6 @@
   "28cd1d23e3c668e0": "Close the guide",
   "67a975af2d6b916a": "The menu cannot be translucent without Vulkan graphics: install your graphics card's Vulkan driver (on Arch vulkan-intel, vulkan-radeon or nvidia-utils; on Debian and Ubuntu mesa-vulkan-drivers), then start the Platform Manager again.",
   "e428efa12047eb9c": "Needs a desktop that blurs what is behind a window: KDE Plasma, Hyprland, picom, or Windows. Here the menu is solid.",
-  "3741f519c32ac391": "New",
   "2bbc13c36710ed7c": "Unfold menu",
   "15b353f6b16680d1": "Fold menu",
   "b9f559e0401c6483": "Changing how SENTIENT starts",
