@@ -49,6 +49,7 @@ pub struct AboutPage {
     copied: bool,
     _observe: Subscription,
     _tasks: Vec<Task<()>>,
+    _self_update: Option<Subscription>,
 }
 
 impl EventEmitter<ShowWhatsNew> for AboutPage {}
@@ -100,7 +101,9 @@ impl AboutPage {
 impl AboutPage {
     pub fn new(updates: Entity<UpdateState>, cx: &mut Context<Self>) -> Self {
         let _observe = cx.observe(&updates, |_, _, cx| cx.notify());
-        Self { updates, support: None, making: false, bg_error: None, copied: false, _observe, _tasks: Vec::new() }
+        // The pill follows the Platform Manager's own update (crate::manager::update).
+        let _self_update = cx.try_global::<crate::manager::update::SelfUpdateJob>().map(|j| j.0.clone()).map(|job| cx.observe(&job, |_, _, cx| cx.notify()));
+        Self { updates, support: None, making: false, bg_error: None, copied: false, _observe, _tasks: Vec::new(), _self_update }
     }
 
     fn copy_version_info(&mut self, cx: &mut Context<Self>) {
@@ -283,8 +286,10 @@ impl Render for AboutPage {
         // channel or schedule for it here (SENTIENT's own updates keep
         // theirs on the Update page).
         let store = crate::store::is_store();
+        let updating = crate::manager::update::self_updating(cx);
         let state: Option<(Tone, &str)> = match (&u.found, u.manager()) {
             _ if store => None,
+            (_, Some(_)) if updating => Some((Tone::Neutral, t!("Updating"))),
             (_, Some(_)) => Some((Tone::Warn, t!("Update available"))),
             (Some(f), None) if f.manager.is_ok() => Some((Tone::Good, t!("Up to date"))),
             _ => None,
@@ -293,6 +298,7 @@ impl Render for AboutPage {
         let version_line = match (&u.found, u.manager()) {
             _ if store => t!("Version {version}. {store_updates}", version = version, store_updates = crate::updates::store_updates()),
             _ if checking => t!("Version {version} · checking for updates…", version = version),
+            (_, Some(o)) if updating => t!("Version {version} · updating to {new}", version = version, new = o.version),
             (_, Some(o)) => t!("Version {version} · {new} available", version = version, new = o.version),
             (Some(f), None) if f.manager.is_ok() => t!("Version {version} · up to date", version = version),
             _ => t!("Version {version}", version = version),

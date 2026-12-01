@@ -95,7 +95,9 @@ pub enum Product {
 }
 
 impl UpdatePage {
-    pub fn new(record: Option<InstallationRecord>, updates: Entity<UpdateState>, cx: &mut Context<Self>) -> Self {
+    /// `manager_job`: the Platform Manager's own update, kept by the window so
+    /// it outlives this screen (the notice above every screen shows it too).
+    pub fn new(record: Option<InstallationRecord>, updates: Entity<UpdateState>, manager_job: Entity<Job>, cx: &mut Context<Self>) -> Self {
         let job = cx.new(|_| Job::new());
         let _observe = cx.observe(&job, |page: &mut Self, job, cx| {
             match job.read(cx).state() {
@@ -109,14 +111,7 @@ impl UpdatePage {
             cx.notify();
         });
         let _observe_updates = cx.observe(&updates, |_, _, cx| cx.notify());
-        let manager_job = cx.new(|_| Job::new());
-        let _observe_manager = cx.observe(&manager_job, |_, job, cx| {
-            // The new program is running and replaces this one.
-            if matches!(job.read(cx).state(), JobState::Done(_)) {
-                cx.quit();
-            }
-            cx.notify();
-        });
+        let _observe_manager = cx.observe(&manager_job, |_, _, cx| cx.notify());
         // Opening the screen looks, unless a check answered in the last 30 minutes.
         updates.update(cx, |u, cx| {
             if u.stale() {
@@ -729,10 +724,8 @@ impl UpdatePage {
 
     /// Download and install the offered Platform Manager (B1).
     pub fn start_manager_update(&mut self, cx: &mut Context<Self>) {
-        let Some(offer) = self.updates.read(cx).manager().cloned() else { return };
-        let plan = crate::updates::SELF_UPDATE_STEPS.iter().map(|s| sentient_installer_core::progress::PlanStep::new(*s).weight(if *s == "Downloading" { 4. } else { 1. })).collect();
-        self.manager_job.update(cx, |job, _| job.set_plan(plan));
-        self.manager_job.update(cx, |job, cx| job.start("Updating the Platform Manager", move |sink| crate::updates::install_manager(&offer, &sink).map(|_| ()), cx));
+        let offer = self.updates.read(cx).manager().cloned();
+        start_manager_update(&self.manager_job, offer, cx);
         cx.notify();
     }
 
@@ -1443,4 +1436,50 @@ fn downloaded(date: &str) -> String {
     } else {
         t!("downloaded from the SENTIENT releases site and checked before use; released {date}", date = date)
     }
+}
+
+/// The window's Platform Manager update job, for screens that show its
+/// state (About's pill) without owning it.
+pub struct SelfUpdateJob(pub Entity<Job>);
+
+impl Global for SelfUpdateJob {}
+
+/// Whether the Platform Manager is updating itself now.
+pub fn self_updating(cx: &App) -> bool {
+    cx.try_global::<SelfUpdateJob>().is_some_and(|j| j.0.read(cx).is_running())
+}
+
+/// The self-update's progress and log in a dialog (the notice's Details).
+pub struct SelfUpdateDetails {
+    job: Entity<Job>,
+    _observe: Subscription,
+}
+
+impl SelfUpdateDetails {
+    pub fn open(job: Entity<Job>, cx: &mut App) {
+        let view = cx.new(|cx| {
+            let _observe = cx.observe(&job, |_, _, cx| cx.notify());
+            SelfUpdateDetails { job, _observe }
+        });
+        crate::modal::open(crate::modal::Modal { title: t!("Updating the Platform Manager").into(), body: view.into(), width: 760., icon: None, on_close: None }, cx);
+    }
+}
+
+impl Render for SelfUpdateDetails {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::manager::jobview::JobView::new("self-update-details", t!("Updating the Platform Manager"), &self.job).render(cx)
+    }
+}
+
+/// Start the Platform Manager's own update on `job` (the window's): its
+/// steps, then the download and the switch to the new program, which quits
+/// this one once it runs. Nothing when no update is offered or one runs.
+pub fn start_manager_update(job: &Entity<Job>, offer: Option<crate::updates::Offer>, cx: &mut App) {
+    let Some(offer) = offer else { return };
+    if job.read(cx).is_running() {
+        return;
+    }
+    let plan = crate::updates::SELF_UPDATE_STEPS.iter().map(|s| sentient_installer_core::progress::PlanStep::new(*s).weight(if *s == "Downloading" { 4. } else { 1. })).collect();
+    job.update(cx, |job, _| job.set_plan(plan));
+    job.update(cx, |job, cx| job.start("Updating the Platform Manager", move |sink| crate::updates::install_manager(&offer, &sink).map(|_| ()), cx));
 }
