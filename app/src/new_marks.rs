@@ -2,7 +2,7 @@
 
 //! "New" marks on menu items: a mark shows for one day from the first time
 //! this computer showed it, then never again. The first time each mark was
-//! shown is kept in `new-marks.json` beside the installation record.
+//! shown is kept in `new-marks.json` in the preferences folder.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -11,7 +11,10 @@ use std::path::PathBuf;
 pub const SHOW_FOR_SECS: i64 = 24 * 60 * 60;
 
 fn path() -> PathBuf {
-    crate::installation::record_path().with_file_name("new-marks.json")
+    // The person's own preferences folder: beside the installation record
+    // (root-owned on Linux) the first showing was never kept, so a mark
+    // showed for ever.
+    crate::updates::prefs_dir().join("new-marks.json")
 }
 
 fn now() -> i64 {

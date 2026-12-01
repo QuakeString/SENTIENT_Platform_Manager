@@ -198,9 +198,6 @@ pub struct Manager {
     page: Page,
     /// The sub-flow open over a page, if any (see [`SubFlow`]).
     sub: Option<SubFlow>,
-    /// Files' "New" mark shows (one day from its first showing,
-    /// crate::new_marks), read once when the window opens.
-    files_new_mark: bool,
     record: Option<InstallationRecord>,
     /// Docker: the version this computer's container runs (the record may
     /// hold its image tag, "latest"), for the top bar.
@@ -435,7 +432,6 @@ impl Manager {
         let mut manager = Self {
             page,
             sub: None,
-            files_new_mark: crate::new_marks::show("files"),
             record,
             running_version: None,
             status: None,

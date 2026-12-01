@@ -79,6 +79,8 @@ mod movedata;
 #[cfg(windows)]
 mod movedata_win;
 mod mode;
+// Kept for the next "New" mark (none shows now).
+#[allow(dead_code)]
 mod new_marks;
 mod notes;
 mod online;
