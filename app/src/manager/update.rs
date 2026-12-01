@@ -1438,6 +1438,39 @@ fn downloaded(date: &str) -> String {
     }
 }
 
+/// The window's Platform Manager update job, for screens that show its
+/// state (About's pill) without owning it.
+pub struct SelfUpdateJob(pub Entity<Job>);
+
+impl Global for SelfUpdateJob {}
+
+/// Whether the Platform Manager is updating itself now.
+pub fn self_updating(cx: &App) -> bool {
+    cx.try_global::<SelfUpdateJob>().is_some_and(|j| j.0.read(cx).is_running())
+}
+
+/// The self-update's progress and log in a dialog (the notice's Details).
+pub struct SelfUpdateDetails {
+    job: Entity<Job>,
+    _observe: Subscription,
+}
+
+impl SelfUpdateDetails {
+    pub fn open(job: Entity<Job>, cx: &mut App) {
+        let view = cx.new(|cx| {
+            let _observe = cx.observe(&job, |_, _, cx| cx.notify());
+            SelfUpdateDetails { job, _observe }
+        });
+        crate::modal::open(crate::modal::Modal { title: t!("Updating the Platform Manager").into(), body: view.into(), width: 760., icon: None, on_close: None }, cx);
+    }
+}
+
+impl Render for SelfUpdateDetails {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::manager::jobview::JobView::new("self-update-details", t!("Updating the Platform Manager"), &self.job).render(cx)
+    }
+}
+
 /// Start the Platform Manager's own update on `job` (the window's): its
 /// steps, then the download and the switch to the new program, which quits
 /// this one once it runs. Nothing when no update is offered or one runs.

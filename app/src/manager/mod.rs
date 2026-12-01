@@ -402,6 +402,7 @@ impl Manager {
         let native = record.as_ref().is_some_and(|r| r.platform().needs_package());
         let updates = cx.new(|cx| UpdateState::new(installed, native, cx));
         let manager_job = cx.new(|_| crate::jobs::Job::new());
+        cx.set_global(update::SelfUpdateJob(manager_job.clone()));
         cx.observe(&manager_job, |_, job, cx| {
             // The new program is running and replaces this one.
             if matches!(job.read(cx).state(), crate::jobs::JobState::Done(_)) {
@@ -1747,17 +1748,62 @@ impl Manager {
         // as a line in the opening (Status, under the top bar).
         let mut col = v_flex().gap_2().px(px(crate::theme::PAGE_GAP)).pt(px(crate::theme::PAGE_GAP));
         match &self_update {
+            // The mockup's step 2/3: spinner, what it does and how far, a
+            // thin progress line, and that it reopens by itself.
             Some(Ok((step, percent))) => {
-                let what = match (step, percent) {
-                    (Some(s), Some(p)) => t!("Updating the Platform Manager to {version}: {step}, {percent}%. It reopens by itself when done.", version = self_update_to, step = s, percent = format!("{p:.0}")),
-                    (Some(s), None) => t!("Updating the Platform Manager to {version}: {step}. It reopens by itself when done.", version = self_update_to, step = s),
-                    _ => t!("Updating the Platform Manager to {version}. It reopens by itself when done.", version = self_update_to),
-                };
-                col = col.child(bar("notice-manager-updating", crate::ui::Tone::Neutral, what).child({ use gpui_kit::component::Sizable as _; gpui_kit::component::spinner::Spinner::new().small() }));
+                let head = t!("Updating the Platform Manager to {version}", version = self_update_to);
+                let pct = percent.unwrap_or(if step.is_some() { 0. } else { 0. }).clamp(0., 100.);
+                let job = self.manager_job.clone();
+                col = col.child(
+                    v_flex()
+                        .id("notice-manager-updating")
+                        .gap_2()
+                        .px_4()
+                        .pt_2()
+                        .pb(px(10.))
+                        .bg(theme.accent)
+                        .text_color(theme.accent_foreground)
+                        .rounded(px(crate::ui::PANEL_RADIUS))
+                        .border_1()
+                        .border_color(theme.border)
+                        .child(
+                            h_flex()
+                                .gap(crate::ui::button_gap())
+                                .items_center()
+                                .child({ use gpui_kit::component::Sizable as _; gpui_kit::component::spinner::Spinner::new().small().color(theme.primary) })
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .text_sm()
+                                        .child(match step { Some(s) => format!("{head} · {s}"), None => head.clone() }),
+                                )
+                                .when_some(*percent, |r, p| r.child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!("{p:.0}%"))))
+                                .child(crate::ui::probed(crate::ui::button("notice-manager-details").outline().label(t!("Details")).on_click(move |_, _, cx| update::SelfUpdateDetails::open(job.clone(), cx)))),
+                        )
+                        .child(div().h(px(4.)).rounded(px(2.)).bg(theme.border).child(div().h(px(4.)).rounded(px(2.)).bg(theme.primary).w(relative(pct / 100.))))
+                        .child(div().text_size(px(12.)).text_color(theme.muted_foreground).child(t!("SENTIENT keeps running. The Platform Manager closes and reopens by itself when this is done."))),
+                );
             }
             Some(Err(e)) => {
+                let this_version = crate::updates::manager_version();
                 col = col.child(
-                    bar("notice-manager-failed", crate::ui::Tone::Neutral, t!("The Platform Manager could not be updated: {error}", error = e))
+                    h_flex()
+                        .id("notice-manager-failed")
+                        .gap(crate::ui::button_gap())
+                        .px_4()
+                        .py_2()
+                        .items_center()
+                        .bg(theme.danger.opacity(0.1))
+                        .text_color(theme.danger)
+                        .rounded(px(crate::ui::PANEL_RADIUS))
+                        .border_1()
+                        .border_color(theme.danger.opacity(0.35))
+                        .child(Icon::new(IconName::TriangleAlert).small())
+                        .child(div().flex_1().min_w_0().text_sm().child(t!("The Platform Manager could not be updated: {error} Nothing was changed; {version} keeps running.", error = e, version = this_version)))
                         .child(crate::ui::probed(crate::ui::button("notice-manager-retry").primary().label(t!("Try again")).on_click(cx.listener(|this, _, _, cx| {
                             let offer = this.updates.read(cx).manager().cloned();
                             this.manager_job.update(cx, |j, cx| j.reset(cx));

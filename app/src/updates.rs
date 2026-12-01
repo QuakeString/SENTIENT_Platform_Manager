@@ -602,7 +602,12 @@ pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
         copied += n as u64;
         if asset.size > 0 {
             sink(Progress::Percent { value: copied as f32 / asset.size as f32 });
-            sink(Progress::Log { line: format!("Downloading {} of {}", mb(copied), mb(asset.size)) });
+            // A log line every 10 MB (and at the end), not one per read:
+            // a 170 MB download wrote some 18,000 lines.
+            let step = 10_000_000;
+            if copied / step != (copied - n as u64) / step || copied == asset.size {
+                sink(Progress::Log { line: format!("Downloading {} of {}", mb(copied), mb(asset.size)) });
+            }
         }
     }
     drop(out);
