@@ -15,6 +15,23 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.16] - 2026-12-01
+
+Update and restart shows its progress where you clicked it, and Files loses its stuck "New" mark.
+
+### Changed
+- Update and restart no longer jumps to the Update page: the notice above
+  the page shows the update as it runs (step, percent, a progress line, that
+  the Platform Manager reopens by itself) with Details for its steps and
+  log; About reads "Updating". It runs and shows from any page or server.
+  A failure says nothing changed, with Try again.
+
+### Fixed
+- The update of the Platform Manager could run out of sight when a server
+  was open, so clicking Update and restart seemed to do nothing.
+- The "New" mark on Files stayed for ever on Linux; it is gone.
+- Downloading an update no longer writes thousands of log lines.
+
 ## [0.9.15] - 2026-11-30
 
 A server job can be cancelled while the server is being reached, and a failed image download says why.
