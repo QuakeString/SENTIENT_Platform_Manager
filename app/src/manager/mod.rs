@@ -208,6 +208,10 @@ pub struct Manager {
     status: Option<Entity<status::StatusPage>>,
     logs: Option<Entity<logs::LogsPage>>,
     update: Option<Entity<update::UpdatePage>>,
+    /// The Platform Manager's own update ("Update and restart"): kept here,
+    /// not by the Update screen, so it runs and shows (the notice above
+    /// every screen) whatever is open — another page, a server.
+    manager_job: Entity<crate::jobs::Job>,
     gateway: Option<Entity<gateway::GatewayPage>>,
     backup: Option<Entity<backup::BackupPage>>,
     migration: Option<Entity<migration::MigrationPage>>,
@@ -397,6 +401,15 @@ impl Manager {
         let installed = record.as_ref().map(|r| r.sentient_version.clone());
         let native = record.as_ref().is_some_and(|r| r.platform().needs_package());
         let updates = cx.new(|cx| UpdateState::new(installed, native, cx));
+        let manager_job = cx.new(|_| crate::jobs::Job::new());
+        cx.observe(&manager_job, |_, job, cx| {
+            // The new program is running and replaces this one.
+            if matches!(job.read(cx).state(), crate::jobs::JobState::Done(_)) {
+                cx.quit();
+            }
+            cx.notify();
+        })
+        .detach();
         // This computer's statistics sampler: a user timer, no password
         // (an installed build only; a development build would point it at
         // itself).
@@ -441,6 +454,7 @@ impl Manager {
             status: None,
             logs: None,
             update: None,
+            manager_job,
             gateway: None,
             backup: None,
             migration: None,
@@ -1672,7 +1686,8 @@ impl Manager {
     fn update_page(&mut self, cx: &mut Context<Self>) -> Entity<update::UpdatePage> {
         let record = self.record.clone();
         let updates = self.updates.clone();
-        self.update.get_or_insert_with(|| cx.new(|cx| update::UpdatePage::new(record, updates, cx))).clone()
+        let manager_job = self.manager_job.clone();
+        self.update.get_or_insert_with(|| cx.new(|cx| update::UpdatePage::new(record, updates, manager_job, cx))).clone()
     }
 
     /// Open the Update screen on a product's release notes.
@@ -1688,10 +1703,22 @@ impl Manager {
     /// or gateway on the update channel (crate::updates).
     fn notices(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme().clone();
-        let (sentient, manager) = self.updates.read(cx).notices();
+        let (sentient, mut manager) = self.updates.read(cx).notices();
         let gw = self.updates.read(cx).gateway_notice();
+        // The Platform Manager's own update, running or failed: it shows in
+        // its notice, in place of the offer (crate::manager::update).
+        let mjob = self.manager_job.read(cx);
+        let self_update = match mjob.state() {
+            crate::jobs::JobState::Running => Some(Ok((mjob.steps().last().map(|s| crate::i18n::tr_dyn(s).to_string()), mjob.percent()))),
+            crate::jobs::JobState::Failed(e) => Some(Err(e.to_string())),
+            _ => None,
+        };
+        let self_update_to = manager.as_ref().map(|m| m.version.clone()).unwrap_or_default();
+        if self_update.is_some() {
+            manager = None;
+        }
         let pending = self.record.as_ref().map(|r| crate::changes::pending(r).len()).unwrap_or(0);
-        if sentient.is_none() && manager.is_none() && gw.is_none() && self.updated_from.is_none() && !self.found_notice {
+        if sentient.is_none() && manager.is_none() && self_update.is_none() && gw.is_none() && self.updated_from.is_none() && !self.found_notice {
             return None;
         }
         let bar = |id: &'static str, tone: crate::ui::Tone, text: String| {
@@ -1719,6 +1746,32 @@ impl Manager {
         // row opens into the page, and its colour and bottom border stood
         // as a line in the opening (Status, under the top bar).
         let mut col = v_flex().gap_2().px(px(crate::theme::PAGE_GAP)).pt(px(crate::theme::PAGE_GAP));
+        match &self_update {
+            Some(Ok((step, percent))) => {
+                let what = match (step, percent) {
+                    (Some(s), Some(p)) => t!("Updating the Platform Manager to {version}: {step}, {percent}%. It reopens by itself when done.", version = self_update_to, step = s, percent = format!("{p:.0}")),
+                    (Some(s), None) => t!("Updating the Platform Manager to {version}: {step}. It reopens by itself when done.", version = self_update_to, step = s),
+                    _ => t!("Updating the Platform Manager to {version}. It reopens by itself when done.", version = self_update_to),
+                };
+                col = col.child(bar("notice-manager-updating", crate::ui::Tone::Neutral, what).child({ use gpui_kit::component::Sizable as _; gpui_kit::component::spinner::Spinner::new().small() }));
+            }
+            Some(Err(e)) => {
+                col = col.child(
+                    bar("notice-manager-failed", crate::ui::Tone::Neutral, t!("The Platform Manager could not be updated: {error}", error = e))
+                        .child(crate::ui::probed(crate::ui::button("notice-manager-retry").primary().label(t!("Try again")).on_click(cx.listener(|this, _, _, cx| {
+                            let offer = this.updates.read(cx).manager().cloned();
+                            this.manager_job.update(cx, |j, cx| j.reset(cx));
+                            update::start_manager_update(&this.manager_job, offer, cx);
+                            cx.notify();
+                        }))))
+                        .child(crate::ui::probed(crate::ui::button("notice-manager-close").ghost().label(t!("Close")).on_click(cx.listener(|this, _, _, cx| {
+                            this.manager_job.update(cx, |j, cx| j.reset(cx));
+                            cx.notify();
+                        })))),
+                );
+            }
+            None => {}
+        }
         // B3/B4: this run follows a self-update.
         if let Some(from) = self.updated_from.clone() {
             let this = crate::updates::manager_version();
@@ -1796,9 +1849,10 @@ impl Manager {
                     bar("notice-both", crate::ui::Tone::Neutral, t!("Platform Manager {manager} and SENTIENT {sentient} are available.", manager = m.version, sentient = s.version))
                         .when(m.installer.is_some(), |b| {
                             b.child(crate::ui::probed(crate::ui::button("notice-both-go").primary().label(t!("Update Platform Manager")).on_click(cx.listener(|this, _, _, cx| {
-                                let page = this.update_page(cx);
-                                page.update(cx, |p, cx| p.start_manager_update(cx));
-                                this.page = Page::Update;
+                                // Starts here and shows in this notice:
+                                // the screen stays as it is.
+                                let offer = this.updates.read(cx).manager().cloned();
+                                update::start_manager_update(&this.manager_job, offer, cx);
                                 cx.notify();
                             }))))
                         })
@@ -1819,9 +1873,10 @@ impl Manager {
                     bar("notice-manager", crate::ui::Tone::Neutral, t!("Platform Manager {version} is available.", version = m.version))
                         .when(m.installer.is_some(), |b| {
                             b.child(crate::ui::probed(crate::ui::button("notice-manager-go").primary().label(t!("Update and restart")).on_click(cx.listener(|this, _, _, cx| {
-                                let page = this.update_page(cx);
-                                page.update(cx, |p, cx| p.start_manager_update(cx));
-                                this.page = Page::Update;
+                                // Starts here and shows in this notice:
+                                // the screen stays as it is.
+                                let offer = this.updates.read(cx).manager().cloned();
+                                update::start_manager_update(&this.manager_job, offer, cx);
                                 cx.notify();
                             }))))
                         })

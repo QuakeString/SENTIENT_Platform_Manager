@@ -527,7 +527,7 @@ fn installer_for_this_system(name: &str) -> bool {
 
 /// The steps "Update and restart" shows.
 pub const SELF_UPDATE_STEPS: [&str; 4] =
-    ["Checking the download address", "Downloading", "Checking the file", "Replacing the program and reopening"];
+    [en!("Checking the download address"), en!("Downloading"), en!("Checking the file"), en!("Replacing the program and reopening")];
 
 fn mb(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / 1_000_000.0)
