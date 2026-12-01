@@ -718,6 +718,39 @@ jobs:
               --title "$TAG (debug build)" "${notes[@]}" --prerelease
           fi
 
+  # A final version tag: sign the installers with the release key and publish
+  # spm-v<version> on github.com/QuakeString/sentient-release (never Latest),
+  # with its Downloads table, by scripts/publish-spm-to-sentient-release.sh.
+  # Needs the secrets SENTIENT_RELEASE_KEY (the minisign secret key file's
+  # text) and SENTIENT_RELEASE_TOKEN (a token that can write releases on
+  # sentient-release); without them it says so and does nothing, and the
+  # release machine publishes by hand as before.
+  public-release:
+    name: publish on sentient-release
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-rc')
+    needs: [release]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: public-${{ github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish
+        env:
+          KEY: ${{ secrets.SENTIENT_RELEASE_KEY }}
+          GITHUB_TOKEN: ${{ secrets.SENTIENT_RELEASE_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$GITHUB_TOKEN" ]; then
+            echo "::warning::SENTIENT_RELEASE_KEY or SENTIENT_RELEASE_TOKEN is not set: publish spm-${TAG} on sentient-release from the release machine."
+            exit 0
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq minisign
+          dir=$(umask 077; mktemp -d)
+          printf '%s\n' "$KEY" > "$dir/release.key"; chmod 600 "$dir/release.key"
+          trap 'rm -rf "$dir"' EXIT
+          SENTIENT_RELEASE_KEY="$dir/release.key" scripts/publish-spm-to-sentient-release.sh "${TAG#v}"
+
   # Nightly: replace the release tagged `nightly` with this build.
   nightly:
     name: publish nightly
