@@ -650,6 +650,38 @@ jobs:
   # On a v* tag, attach the installers and the Linux packages to a GitHub Release
   # for that tag so they stay downloadable (Actions artifacts expire after 90
   # days).
+  # A pull request proves the signing works before a release needs it: the
+  # Windows agent signed with the repository's certificate and verified
+  # (the signed copy is thrown away). Skipped where there is no secret.
+  signing-check:
+    name: signing check
+    if: github.event_name == 'pull_request' && needs.gate.outputs.build == 'true'
+    needs: [gate, agents]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/sign-windows.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: agent-x86_64-pc-windows-msvc
+          path: dist
+          merge-multiple: true
+      - name: Sign and verify the Windows agent
+        env:
+          PFX_B64: ${{ secrets.SPM_SIGN_PFX_BASE64 }}
+          PFX_PASS: ${{ secrets.SPM_SIGN_PFX_PASSWORD }}
+        run: |
+          if [ -z "$PFX_B64" ]; then echo "::warning::no SPM_SIGN_PFX_BASE64 secret: signing not checked"; exit 0; fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq osslsigncode >/dev/null
+          k="$RUNNER_TEMP/codesign"
+          mkdir -m 700 "$k"
+          trap 'rm -rf "$k"' EXIT
+          (umask 077; printf '%s' "$PFX_B64" | base64 -d > "$k/codesign.pfx"; printf '%s' "$PFX_PASS" > "$k/pfx-password.txt")
+          SENTIENT_CODESIGN_PFX="$k/codesign.pfx" scripts/sign-windows.sh --desc "SENTIENT Platform Manager agent" dist/*.exe
+
   release:
     name: publish release
     if: startsWith(github.ref, 'refs/tags/v')
@@ -667,12 +699,48 @@ jobs:
           sparse-checkout: |
             CHANGELOG.md
             scripts/release-notes.py
+            scripts/sign-windows.sh
           sparse-checkout-cone-mode: false
 
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      # The Windows programs signed with the INVENIA SYSTEMS certificate
+      # (the repository secrets SPM_SIGN_PFX_BASE64 and SPM_SIGN_PFX_PASSWORD),
+      # as scripts/sign-windows.sh signs them by hand: SHA-256, an RFC 3161
+      # timestamp, then a verify. The key is written to the runner's temp
+      # folder (mode 0600) and removed after. No secret (a fork): unsigned.
+      - name: Sign the Windows programs
+        env:
+          PFX_B64: ${{ secrets.SPM_SIGN_PFX_BASE64 }}
+          PFX_PASS: ${{ secrets.SPM_SIGN_PFX_PASSWORD }}
+        run: |
+          shopt -s nullglob
+          exes=(dist/*.exe)
+          if [ -z "$PFX_B64" ] || [ ${#exes[@]} -eq 0 ]; then
+            echo "::warning::Windows programs not signed (no SPM_SIGN_PFX_BASE64 secret, or no .exe)"
+            exit 0
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq osslsigncode >/dev/null
+          k="$RUNNER_TEMP/codesign"
+          mkdir -m 700 "$k"
+          trap 'rm -rf "$k"' EXIT
+          (umask 077; printf '%s' "$PFX_B64" | base64 -d > "$k/codesign.pfx"; printf '%s' "$PFX_PASS" > "$k/pfx-password.txt")
+          for f in "${exes[@]}"; do
+            # The Windows build signs the Setup itself (scripts/sign-windows.ps1);
+            # what is already signed by this certificate is left as it is.
+            if SENTIENT_CODESIGN_PFX="$k/codesign.pfx" scripts/sign-windows.sh --check "$f" >/dev/null 2>&1; then
+              echo "already signed: $f"
+              continue
+            fi
+            case "$(basename "$f")" in
+              *agent*) desc="SENTIENT Platform Manager agent" ;;
+              *) desc="SENTIENT Setup and Platform Manager" ;;
+            esac
+            SENTIENT_CODESIGN_PFX="$k/codesign.pfx" scripts/sign-windows.sh --desc "$desc" "$f"
+          done
 
       # A version tag push builds release and publishes the full release,
       # marked Latest. Running this workflow by hand on a tag with
@@ -763,10 +831,50 @@ jobs:
       group: release-nightly
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/sign-windows.sh
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      # The Windows programs signed with the INVENIA SYSTEMS certificate
+      # (the repository secrets SPM_SIGN_PFX_BASE64 and SPM_SIGN_PFX_PASSWORD),
+      # as scripts/sign-windows.sh signs them by hand: SHA-256, an RFC 3161
+      # timestamp, then a verify. The key is written to the runner's temp
+      # folder (mode 0600) and removed after. No secret (a fork): unsigned.
+      - name: Sign the Windows programs
+        env:
+          PFX_B64: ${{ secrets.SPM_SIGN_PFX_BASE64 }}
+          PFX_PASS: ${{ secrets.SPM_SIGN_PFX_PASSWORD }}
+        run: |
+          shopt -s nullglob
+          exes=(dist/*.exe)
+          if [ -z "$PFX_B64" ] || [ ${#exes[@]} -eq 0 ]; then
+            echo "::warning::Windows programs not signed (no SPM_SIGN_PFX_BASE64 secret, or no .exe)"
+            exit 0
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq osslsigncode >/dev/null
+          k="$RUNNER_TEMP/codesign"
+          mkdir -m 700 "$k"
+          trap 'rm -rf "$k"' EXIT
+          (umask 077; printf '%s' "$PFX_B64" | base64 -d > "$k/codesign.pfx"; printf '%s' "$PFX_PASS" > "$k/pfx-password.txt")
+          for f in "${exes[@]}"; do
+            # The Windows build signs the Setup itself (scripts/sign-windows.ps1);
+            # what is already signed by this certificate is left as it is.
+            if SENTIENT_CODESIGN_PFX="$k/codesign.pfx" scripts/sign-windows.sh --check "$f" >/dev/null 2>&1; then
+              echo "already signed: $f"
+              continue
+            fi
+            case "$(basename "$f")" in
+              *agent*) desc="SENTIENT Platform Manager agent" ;;
+              *) desc="SENTIENT Setup and Platform Manager" ;;
+            esac
+            SENTIENT_CODESIGN_PFX="$k/codesign.pfx" scripts/sign-windows.sh --desc "$desc" "$f"
+          done
+
       - name: Replace the nightly release
         env:
           GH_TOKEN: ${{ github.token }}
