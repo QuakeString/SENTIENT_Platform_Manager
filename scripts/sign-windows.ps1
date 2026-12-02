@@ -94,3 +94,7 @@ try {
 } finally {
     if ($tempPfx) { Remove-Item -Force $tempPfx -ErrorAction SilentlyContinue }
 }
+# Signed and verified: success, whatever exit code signtool's own verify left
+# (it fails for the pinned self-signed certificate, accepted above, and the
+# step would otherwise end with that code).
+exit 0

@@ -729,6 +729,12 @@ jobs:
           trap 'rm -rf "$k"' EXIT
           (umask 077; printf '%s' "$PFX_B64" | base64 -d > "$k/codesign.pfx"; printf '%s' "$PFX_PASS" > "$k/pfx-password.txt")
           for f in "${exes[@]}"; do
+            # The Windows build signs the Setup itself (scripts/sign-windows.ps1);
+            # what is already signed by this certificate is left as it is.
+            if SENTIENT_CODESIGN_PFX="$k/codesign.pfx" scripts/sign-windows.sh --check "$f" >/dev/null 2>&1; then
+              echo "already signed: $f"
+              continue
+            fi
             case "$(basename "$f")" in
               *agent*) desc="SENTIENT Platform Manager agent" ;;
               *) desc="SENTIENT Setup and Platform Manager" ;;
@@ -856,6 +862,12 @@ jobs:
           trap 'rm -rf "$k"' EXIT
           (umask 077; printf '%s' "$PFX_B64" | base64 -d > "$k/codesign.pfx"; printf '%s' "$PFX_PASS" > "$k/pfx-password.txt")
           for f in "${exes[@]}"; do
+            # The Windows build signs the Setup itself (scripts/sign-windows.ps1);
+            # what is already signed by this certificate is left as it is.
+            if SENTIENT_CODESIGN_PFX="$k/codesign.pfx" scripts/sign-windows.sh --check "$f" >/dev/null 2>&1; then
+              echo "already signed: $f"
+              continue
+            fi
             case "$(basename "$f")" in
               *agent*) desc="SENTIENT Platform Manager agent" ;;
               *) desc="SENTIENT Setup and Platform Manager" ;;
