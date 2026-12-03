@@ -449,6 +449,11 @@ fn agent_progress_sink(at: std::sync::Arc<std::sync::atomic::AtomicU32>) -> sent
     })
 }
 
+/// The version in what a server agent reports ("0.9.19 (build 1a2b3c4)").
+fn agent_version_of(reported: &str) -> &str {
+    reported.split_whitespace().next().unwrap_or(reported)
+}
+
 fn agent_fraction(at: &std::sync::Arc<std::sync::atomic::AtomicU32>) -> f32 {
     f32::from_bits(at.load(std::sync::atomic::Ordering::Relaxed))
 }
@@ -1961,7 +1966,10 @@ impl RemotePages {
                                         }))
                                     }
                                     AgentRefresh::Idle if s.manager_version.is_empty() => r,
-                                    AgentRefresh::Idle if sentient_installer_core::releases::is_newer(crate::updates::manager_version(), &s.manager_version, false) => {
+                                    // The agent reports "0.9.19 (build 1a2b3c4)": the version
+                                    // is its first word (compared whole, "0.9.19 (build …)"
+                                    // never matched and read as older: Update available).
+                                    AgentRefresh::Idle if sentient_installer_core::releases::is_newer(crate::updates::manager_version(), agent_version_of(&s.manager_version), false) => {
                                         let this = cx.entity().downgrade();
                                         r.child(div().id("agent-update-available").cursor_pointer().child(ui::pill(&theme, Tone::Warn, t!("Update available ›"))).on_click(move |_, _, cx| {
                                             this.update(cx, |p, cx| p.update_agent(cx)).ok();
@@ -4049,5 +4057,16 @@ mod windows_gateway_tests {
         let l = gateway_install_steps(false, "4.16.3");
         assert_eq!(l[0].name, format!("Pulling {}:4.16.3", sentient_installer_core::gateway::IMAGE));
         assert_eq!(l[1].name, "Starting Sentient Gateway 4.16.3");
+    }
+}
+
+#[cfg(test)]
+mod agent_version_tests {
+    #[test]
+    fn the_reported_version_is_its_first_word() {
+        assert_eq!(super::agent_version_of("0.9.19 (build 1a2b3c4)"), "0.9.19");
+        assert_eq!(super::agent_version_of("0.9.18"), "0.9.18");
+        assert!(!sentient_installer_core::releases::is_newer("0.9.19", super::agent_version_of("0.9.19 (build 1a2b3c4)"), false));
+        assert!(sentient_installer_core::releases::is_newer("0.9.19", super::agent_version_of("0.9.18 (build 9f8e7d6)"), false));
     }
 }
