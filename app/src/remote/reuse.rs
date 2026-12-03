@@ -41,6 +41,9 @@ pub struct AgentInfo {
     /// A full Platform Manager (with its window), not a bare agent.
     #[serde(default)]
     pub window: bool,
+    /// It applies a delta update of itself (`--job apply-delta`, crate::remote::delta).
+    #[serde(default)]
+    pub delta: bool,
 }
 
 impl AgentInfo {
@@ -51,6 +54,7 @@ impl AgentInfo {
             commit: crate::updates::build_commit().to_string(),
             protocol: PROTOCOL,
             window: cfg!(feature = "gui"),
+            delta: true,
         }
     }
 }
@@ -292,7 +296,7 @@ mod tests {
     }
 
     fn info(v: &str, p: u32) -> AgentInfo {
-        AgentInfo { version: v.into(), commit: "abc1234".into(), protocol: p, window: true }
+        AgentInfo { version: v.into(), commit: "abc1234".into(), protocol: p, window: true, delta: false }
     }
 
     #[test]
