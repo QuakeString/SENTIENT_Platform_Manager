@@ -15,6 +15,17 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.19] - 2026-12-03
+
+A server's agent update shows how far it is, then that it is up to date.
+
+### Changed
+- Status, Server agent: while its agent is updated the pill fills with the
+  progress (an upload icon, Updating and the percent); when it is done a
+  green "Updated" shows for a few seconds, then "Up to date", like the
+  SENTIENT version beside it. An older agent there shows "Update
+  available", which updates it.
+
 ## [0.9.18] - 2026-12-03
 
 Updating the agent on a server sends only what changed.
