@@ -15,6 +15,18 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.18] - 2026-12-03
+
+Updating the agent on a server sends only what changed.
+
+### Added
+- Delta updates of the Platform Manager agent on Linux servers: only a
+  patch against the agent already there is sent (a few MB instead of the
+  whole program), applied by that agent and checked by its checksum before
+  it replaces anything. The agents on servers learn this with this update,
+  so the next update is the first that sends a patch; anything that does
+  not fit is the full compressed copy as before.
+
 ## [0.9.17] - 2026-12-03
 
 Setting up or updating the agent on a server sends about a third as much, and shows its progress.
