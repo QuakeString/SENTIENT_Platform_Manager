@@ -15,6 +15,18 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.17] - 2026-12-03
+
+Setting up or updating the agent on a server sends about a third as much, and shows its progress.
+
+### Changed
+- The Platform Manager agent goes to a Linux server compressed and through
+  the same fast copy as Files, with its percent shown while it copies;
+  checked and started on the server before it replaces anything, as before.
+- The agent no longer carries the window's translations: 22.4 MB became
+  about 17 MB (about 6.6 MB compressed on the way).
+- The Windows programs come signed straight from the build.
+
 ## [0.9.16] - 2026-12-01
 
 Update and restart shows its progress where you clicked it, and Files loses its stuck "New" mark.
