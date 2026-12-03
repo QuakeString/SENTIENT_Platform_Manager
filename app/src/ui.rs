@@ -424,25 +424,6 @@ pub fn pill(theme: &Theme, tone: Tone, text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// A pill that fills from the left as work goes on (`fraction`, 0–1): the
-/// same pill, its fill a stronger shade of its colour behind the text.
-pub fn pill_progress(theme: &Theme, tone: Tone, icon: Option<gpui_kit::component::Icon>, text: impl Into<SharedString>, fraction: f32) -> Div {
-    let fill = match tone {
-        Tone::Good => theme.success_foreground.opacity(0.18),
-        Tone::Warn => theme.warning_foreground.opacity(0.2),
-        Tone::Bad => theme.danger.opacity(0.22),
-        Tone::Neutral => theme.secondary_foreground.opacity(0.14),
-    };
-    let f = fraction.clamp(0., 1.);
-    pill(theme, tone, "")
-        .relative()
-        .overflow_hidden()
-        // Its own round left end (clipping does not follow the pill's
-        // round corners); the right end rounds too once it is full.
-        .child(div().absolute().top_0().bottom_0().left_0().w(relative(f)).rounded_l_full().when(f >= 0.99, |d| d.rounded_full()).bg(fill))
-        .child(h_flex().relative().gap_1().items_center().children(icon.map(|i| i.size(px(13.)))).child(text.into()))
-}
-
 /// A two-column label / value row.
 pub fn fact(theme: &Theme, label: &'static str, value: impl Into<SharedString>) -> Div {
     h_flex()
@@ -463,6 +444,15 @@ pub fn card_fact(theme: &Theme, label: &'static str, value: impl Into<SharedStri
         .text_sm()
         .child(div().w(px(CARD_LABEL_W)).flex_shrink_0().text_color(theme.muted_foreground).child(label))
         .child(div().flex_1().min_w_0().child(value.into()))
+}
+
+/// [`card_fact`] with any element as its value.
+pub fn card_fact_with(theme: &Theme, label: &'static str, value: AnyElement) -> Div {
+    h_flex()
+        .gap_4()
+        .text_sm()
+        .child(div().w(px(CARD_LABEL_W)).flex_shrink_0().text_color(theme.muted_foreground).child(label))
+        .child(div().flex_1().min_w_0().child(value))
 }
 
 /// [`card_fact`] while its value loads.

@@ -2400,6 +2400,8 @@
   "c223663614ed7ae3": "sends to {address}",
   "464e78901c3ab9d3": "{version}, sends to {address}",
   "e8925c204f5de08c": "Not installed",
+  "85fc2d2c1391df8e": "{from} → {to}",
+  "d7298e8a82f7e1c3": "{version} · Updated",
   "34793c44d3fd2609": "Update failed ›",
   "cca0cff24caae9a8": "The server agent could not be updated",
   "9e4710a42580994d": "The database's size and state could not be read.\n{error}",

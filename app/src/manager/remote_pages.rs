@@ -420,8 +420,13 @@ enum AgentRefresh {
     Idle,
     /// Its progress, 0–1 as f32 bits (updated by the update's sink).
     Running(std::sync::Arc<std::sync::atomic::AtomicU32>),
+    /// Just updated: "✓ <version> · Updated" for a few seconds.
+    Done,
     Failed(String),
 }
+
+/// How long "Updated" stays on the Server agent row.
+const AGENT_DONE_FOR: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// How far an agent update is, from its progress: a little for checking,
 /// most of it for copying (its percent), the rest for putting it in place.
@@ -612,8 +617,11 @@ impl RemotePages {
                     if matches!(this.agent_refresh, AgentRefresh::Running(_)) {
                         this.agent_refresh = match job.read(cx).state() {
                             JobState::Failed(m) => AgentRefresh::Failed(m.to_string()),
-                            _ => AgentRefresh::Idle,
+                            _ => AgentRefresh::Done,
                         };
+                        if matches!(this.agent_refresh, AgentRefresh::Done) {
+                            this.agent_done_later(cx);
+                        }
                     }
                     // sudo wants a password: ask for it and run the job again.
                     if let JobState::Failed(m) = job.read(cx).state() {
@@ -944,6 +952,7 @@ impl RemotePages {
             // Development aid: show a refresh state (screens).
             self.agent_refresh = match std::env::var("SPM_DEBUG_AGENT_REFRESH").as_deref() {
                 Ok("updating") => AgentRefresh::Running(std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0.45f32.to_bits()))),
+                Ok("done") => AgentRefresh::Done,
                 Ok("failed") => AgentRefresh::Failed("The server did not answer (address, port or firewall).".into()),
                 _ => AgentRefresh::Idle,
             };
@@ -976,12 +985,33 @@ impl RemotePages {
             this.update(cx, |p, cx| {
                 match done {
                     Ok(_) => {
-                        p.agent_refresh = AgentRefresh::Idle;
+                        // "Updated" only when a new agent went up (not when
+                        // the one there was already this version).
+                        let copied = matches!(&p.agent_refresh, AgentRefresh::Running(at) if agent_fraction(at) >= 0.1);
+                        p.agent_refresh = if copied { AgentRefresh::Done } else { AgentRefresh::Idle };
+                        if copied {
+                            p.agent_done_later(cx);
+                        }
                         p.reload(cx);
                     }
                     Err(e) => p.agent_refresh = AgentRefresh::Failed(e.to_string()),
                 }
                 cx.notify();
+            })
+            .ok();
+        });
+        self._tasks.push(task);
+    }
+
+    /// "Updated" on the Server agent row goes after a few seconds.
+    fn agent_done_later(&mut self, cx: &mut Context<Self>) {
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(AGENT_DONE_FOR).await;
+            this.update(cx, |p, cx| {
+                if matches!(p.agent_refresh, AgentRefresh::Done) {
+                    p.agent_refresh = AgentRefresh::Idle;
+                    cx.notify();
+                }
             })
             .ok();
         });
@@ -1889,19 +1919,45 @@ impl RemotePages {
                         .when(!det.install.is_empty(), |p| p.child(ui::card_fact(&theme, t!("Runs as"), det.install.clone())))
                         .child(ui::card_fact(&theme, t!("Server"), format!("{} · {} {}", self.inst.address(), det.os_name, det.arch)))
                         .child(
-                            // A pill only while the update runs or when it failed;
-                            // the normal state has none.
+                            // A pill only when the update failed; while it runs and
+                            // just after, the row itself says so.
                             // On a narrow card the pill goes under the row.
                             h_flex()
                                 .flex_wrap()
                                 .gap_x_3()
                                 .gap_y_1()
                                 .items_center()
-                                .child(ui::card_fact(&theme, t!("Server agent"), s.manager_version.clone()).flex_1().min_w(px(200.)))
+                                .child(match &self.agent_refresh {
+                                    // The update in the row itself (not a state pill: those
+                                    // are SENTIENT's): upload icon, "old → new", its percent,
+                                    // a thin line filling under it; then "✓ new · Updated".
+                                    AgentRefresh::Running(at) => {
+                                        let f = agent_fraction(at);
+                                        let value = h_flex()
+                                            .relative()
+                                            .gap_1p5()
+                                            .items_center()
+                                            .child(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Upload).size(px(13.)).text_color(theme.primary))
+                                            .child(t!("{from} → {to}", from = s.manager_version, to = crate::updates::manager_version()))
+                                            .child(div().ml_auto().text_color(theme.muted_foreground).child(format!("{:.0}%", f * 100.)))
+                                            .child(div().absolute().left_0().right_0().bottom(px(-4.)).h(px(3.)).rounded(px(2.)).bg(theme.border).child(div().h(px(3.)).rounded(px(2.)).bg(theme.primary).w(relative(f))));
+                                        ui::card_fact_with(&theme, t!("Server agent"), value.into_any_element()).flex_1().min_w(px(200.))
+                                    }
+                                    AgentRefresh::Done => {
+                                        let value = h_flex()
+                                            .gap_1p5()
+                                            .items_center()
+                                            .text_color(theme.success_foreground)
+                                            .child(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::CircleCheck).size(px(14.)))
+                                            .child(t!("{version} · Updated", version = crate::updates::manager_version()));
+                                        ui::card_fact_with(&theme, t!("Server agent"), value.into_any_element()).flex_1().min_w(px(200.))
+                                    }
+                                    _ => ui::card_fact(&theme, t!("Server agent"), s.manager_version.clone()).flex_1().min_w(px(200.)),
+                                })
                                 // As high with the pill as without: no jump when "Updating" shows.
                                 .child(ui::pill_room(&theme))
                                 .map(|r| match &self.agent_refresh {
-                                    AgentRefresh::Running(at) => r.child(ui::pill_progress(&theme, Tone::Warn, Some(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Upload)), t!("Updating"), agent_fraction(at))),
+                                    AgentRefresh::Running(_) | AgentRefresh::Done => r,
                                     AgentRefresh::Failed(why) => {
                                         // A button: the real error, Copy and Retry.
                                         let why = why.clone();
