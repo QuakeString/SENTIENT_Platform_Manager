@@ -121,7 +121,11 @@ fn pack_locales() {
         .collect();
     found.sort();
     let mut code = String::from("/// The translations in this build: locale code and zstd-compressed JSON.\npub static PACKED: &[(&str, &[u8])] = &[\n");
-    for (lang, path) in found {
+    // The server agent (built without the window, `--no-default-features`)
+    // shows no text of its own: it carries no translations (5.5 MB less to
+    // copy to every server).
+    let gui = std::env::var_os("CARGO_FEATURE_GUI").is_some();
+    for (lang, path) in found.into_iter().filter(|_| gui) {
         println!("cargo:rerun-if-changed={}", path.display());
         let json = std::fs::read(&path).unwrap();
         // Only the texts: the file's layout is for people.

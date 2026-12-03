@@ -918,7 +918,7 @@ fn deploy_locked(inst: &Instance, sink: &ProgressFn) -> Result<(), String> {
     let staged = run(inst, &format!("sha256sum {staging} 2>/dev/null | cut -d' ' -f1"), None).unwrap_or_default();
     if staged.trim() != want {
         clean(inst);
-        sftp_copy(inst, &me, &staging).map_err(|e| failed(t!("The agent could not be copied to the server. Nothing on the server was changed."), &e))?;
+        upload_agent(inst, &me, &staging, sink).map_err(|e| failed(t!("The agent could not be copied to the server. Nothing on the server was changed."), &e))?;
         let got = run(inst, &format!("sha256sum {staging} | cut -d' ' -f1"), None)?;
         if got.trim() != want {
             clean(inst);
@@ -975,6 +975,60 @@ fn deploy_locked(inst: &Instance, sink: &ProgressFn) -> Result<(), String> {
 }
 
 /// Copy a file fresh; only a connection dropped during this copy resumes it.
+/// Copy the agent to a Linux server: gzip-compressed (about 45 % less to
+/// send) through the Files page's pipelined SFTP client (crate::sftp, 16
+/// requests in flight), its progress shown, then unpacked there. Anything
+/// that does not work that way (no gzip on the server, the client refused,
+/// a dropped connection) falls back to the sftp program's copy.
+fn upload_agent(inst: &Instance, local: &Path, remote: &str, sink: &ProgressFn) -> Result<(), String> {
+    #[cfg(feature = "gui")]
+    match upload_compressed(inst, local, remote, sink) {
+        Ok(()) => return Ok(()),
+        Err(e) => {
+            sink(Progress::Log { line: format!("The compressed copy did not work ({e}); copying it as it is.") });
+            let _ = run(inst, &format!("rm -f '{remote}.gz'"), None);
+        }
+    }
+    let _ = sink;
+    sftp_copy(inst, local, remote)
+}
+
+#[cfg(feature = "gui")]
+fn upload_compressed(inst: &Instance, local: &Path, remote: &str, sink: &ProgressFn) -> Result<(), String> {
+    use std::io::Write as _;
+    if !run(inst, "command -v gzip >/dev/null 2>&1 && echo yes || echo no", None).is_ok_and(|o| o.trim() == "yes") {
+        return Err("no gzip on the server".into());
+    }
+    let raw = std::fs::read(local).map_err(|e| format!("read {}: {e}", local.display()))?;
+    let mut gz = flate2::write::GzEncoder::new(Vec::with_capacity(raw.len() / 2), flate2::Compression::new(6));
+    gz.write_all(&raw).map_err(|e| e.to_string())?;
+    let packed = gz.finish().map_err(|e| e.to_string())?;
+    let mb = |n: usize| format!("{:.1} MB", n as f64 / 1_000_000.0);
+    sink(Progress::Log { line: format!("Copying the agent: {} compressed to {}.", mb(raw.len()), mb(packed.len())) });
+    let target = format!("{remote}.gz");
+    let (mut cmd, pw) = sftp_command(inst, false);
+    let child = cmd.spawn().map_err(|e| format!("start ssh: {e}"))?;
+    let mut s = crate::sftp::Sftp::start(child, pw.as_deref())?;
+    let h = s.open(&target, crate::sftp::O_WRITE | crate::sftp::O_CREAT | crate::sftp::O_TRUNC).map_err(String::from)?;
+    let total = packed.len();
+    let mut pos = 0usize;
+    let mut next = || -> Result<Option<Vec<u8>>, String> {
+        if pos >= total {
+            return Ok(None);
+        }
+        let end = (pos + crate::sftp::CHUNK).min(total);
+        let piece = packed[pos..end].to_vec();
+        pos = end;
+        sink(Progress::Percent { value: pos as f32 / total as f32 });
+        Ok(Some(piece))
+    };
+    s.write_from(&h, 0, &mut next, &target).map_err(String::from)?;
+    s.close_handle(&h).map_err(String::from)?;
+    drop(s);
+    run(inst, &format!("gzip -dc '{target}' > '{remote}' && rm -f '{target}'"), None)?;
+    Ok(())
+}
+
 fn sftp_copy(inst: &Instance, local: &Path, remote: &str) -> Result<(), String> {
     match sftp_batch(inst, &format!("put \"{}\" \"{remote}\"", local.display())) {
         Ok(()) => Ok(()),
