@@ -15,6 +15,18 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.20] - 2026-12-03
+
+The server agent's pill reads Up to date after an update, and its fill no longer clips.
+
+### Fixed
+- Status, Server agent: right after an update the pill showed "Update
+  available" instead of "Up to date" (the agent's "(build …)" was read as
+  part of its version). After an agent update the server is read again, so
+  the new version shows at once.
+- The Updating pill's fill no longer pokes out of its round left end at low
+  progress.
+
 ## [0.9.19] - 2026-12-03
 
 A server's agent update shows how far it is, then that it is up to date.
