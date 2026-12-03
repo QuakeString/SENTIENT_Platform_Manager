@@ -278,6 +278,23 @@ fn run_job(args: &[String]) -> i32 {
         println!("{}", serde_json::to_string(&crate::remote::reuse::AgentInfo::this()).unwrap_or_default());
         return 0;
     }
+    // A delta update of the agent (crate::remote::delta): the new program
+    // made from this one's file and a patch; any account, its own files.
+    if args.first().map(String::as_str) == Some("apply-delta") {
+        return match (args.get(1), args.get(2), args.get(3)) {
+            (Some(old), Some(patch), Some(out)) => match crate::remote::delta::apply(old.as_ref(), patch.as_ref(), out.as_ref()) {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("{e}");
+                    1
+                }
+            },
+            _ => {
+                eprintln!("usage: --job apply-delta <old program> <patch> <new program>");
+                2
+            }
+        };
+    }
     // The server agents this package carries, written out where Set up
     // copies them from (a package check: version and size of each).
     if args.first().map(String::as_str) == Some("agents") {

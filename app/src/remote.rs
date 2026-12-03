@@ -28,6 +28,7 @@ use sentient_installer_core::progress::{Progress, ProgressFn};
 
 pub mod conn;
 pub mod install;
+pub mod delta;
 pub mod reuse;
 pub mod serve;
 #[cfg(feature = "gui")]
@@ -717,9 +718,9 @@ fn resolve(inst: &Instance) -> Result<Agent, String> {
         let ours = reuse::AgentInfo::this();
         let theirs = match kind.as_str() {
             "same" => ours.clone(),
-            "newer" => reuse::AgentInfo { version: "0.9.0".into(), commit: "1234567".into(), protocol: PROTOCOL + 1, window: true },
+            "newer" => reuse::AgentInfo { version: "0.9.0".into(), commit: "1234567".into(), protocol: PROTOCOL + 1, window: true, delta: false },
             "old" => reuse::AgentInfo::default(),
-            _ => reuse::AgentInfo { version: "0.8.0-rc11".into(), commit: "1234567".into(), protocol: PROTOCOL, window: true },
+            _ => reuse::AgentInfo { version: "0.8.0-rc11".into(), commit: "1234567".into(), protocol: PROTOCOL, window: true, delta: false },
         };
         let path = if is_windows(inst) { r"C:\Program Files\SENTIENT Platform Manager\SENTIENT Platform Manager.exe".to_string() } else { REMOTE_SPM.to_string() };
         reuse::remember(&inst.id, Some(reuse::Installed { path: path.clone(), info: theirs.clone() }));
@@ -918,12 +919,18 @@ fn deploy_locked(inst: &Instance, sink: &ProgressFn) -> Result<(), String> {
     let staged = run(inst, &format!("sha256sum {staging} 2>/dev/null | cut -d' ' -f1"), None).unwrap_or_default();
     if staged.trim() != want {
         clean(inst);
-        upload_agent(inst, &me, &staging, sink).map_err(|e| failed(t!("The agent could not be copied to the server. Nothing on the server was changed."), &e))?;
+        // The agent there now, to patch from (a delta update): the system
+        // one, else the account's own.
+        let old = run(inst, &format!("if [ -x {target} ]; then echo {target}; elif [ -x \"{USER_SPM}\" ]; then echo \"{USER_SPM}\"; fi"), None).ok().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).map(|p| (p, have.trim().to_string()));
+        upload_agent(inst, &me, &staging, old.as_ref().map(|(p, h)| (p.as_str(), h.as_str())), &arch, sink).map_err(|e| failed(t!("The agent could not be copied to the server. Nothing on the server was changed."), &e))?;
         let got = run(inst, &format!("sha256sum {staging} | cut -d' ' -f1"), None)?;
         if got.trim() != want {
             clean(inst);
             return Err(t!("The copy on the server does not match (checksum); nothing was replaced. Try again.").into());
         }
+        // Kept here, to patch from at the next update (a delta update).
+        #[cfg(feature = "gui")]
+        keep_agent_copy(&me, &want);
     }
     // It must start on the server before it replaces anything.
     if let Err(e) = run(inst, &format!("chmod +x {staging} && {staging} --job monitor-json"), None) {
@@ -980,7 +987,19 @@ fn deploy_locked(inst: &Instance, sink: &ProgressFn) -> Result<(), String> {
 /// requests in flight), its progress shown, then unpacked there. Anything
 /// that does not work that way (no gzip on the server, the client refused,
 /// a dropped connection) falls back to the sftp program's copy.
-fn upload_agent(inst: &Instance, local: &Path, remote: &str, sink: &ProgressFn) -> Result<(), String> {
+fn upload_agent(inst: &Instance, local: &Path, remote: &str, old: Option<(&str, &str)>, arch: &Arch, sink: &ProgressFn) -> Result<(), String> {
+    // A delta update first: only the changes against the agent there.
+    #[cfg(feature = "gui")]
+    if let Some((old_path, old_sha)) = old {
+        match upload_delta(inst, local, remote, old_path, old_sha, *arch, sink) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                sink(Progress::Log { line: format!("No delta update ({e}); copying the whole agent.") });
+                let _ = run(inst, &format!("rm -f '{remote}.patch' '{remote}'"), None);
+            }
+        }
+    }
+    let _ = (old, arch);
     #[cfg(feature = "gui")]
     match upload_compressed(inst, local, remote, sink) {
         Ok(()) => return Ok(()),
@@ -991,6 +1010,107 @@ fn upload_agent(inst: &Instance, local: &Path, remote: &str, sink: &ProgressFn) 
     }
     let _ = sink;
     sftp_copy(inst, local, remote)
+}
+
+/// The delta update (crate::remote::delta): the agent there says it can
+/// apply one, its exact file is had here (kept from an earlier copy, or that
+/// release's agent from GitHub, checked against the server's checksum), and
+/// the patch is smaller than the compressed program. The patch goes up, the
+/// agent there writes the new program, and its checksum must be the new one.
+#[cfg(feature = "gui")]
+fn upload_delta(inst: &Instance, local: &Path, remote: &str, old_path: &str, old_sha: &str, arch: Arch, sink: &ProgressFn) -> Result<(), String> {
+    if old_sha.len() != 64 {
+        return Err("the agent there has no checksum".into());
+    }
+    let info = reuse::parse_info(&run(inst, &format!("'{old_path}' --job agent-info"), None).unwrap_or_default());
+    if !info.delta {
+        return Err(format!("the agent there ({}) is too old to apply one", if info.version.is_empty() { "an older version".to_string() } else { info.version.clone() }));
+    }
+    let base = old_agent_here(System::Linux(arch), &info.version, old_sha)?;
+    let new = std::fs::read(local).map_err(|e| format!("read {}: {e}", local.display()))?;
+    let patch = delta::make(&base, &new)?;
+    // Not worth it when it saves little over the compressed program (about
+    // 40 % of the program).
+    if patch.len() * 10 > new.len() * 3 {
+        return Err(format!("the patch ({:.1} MB) would save little", patch.len() as f64 / 1e6));
+    }
+    sink(Progress::Log { line: format!("Delta update of the agent: {:.1} MB of changes instead of {:.1} MB.", patch.len() as f64 / 1e6, new.len() as f64 / 1e6) });
+    let p = format!("{remote}.patch");
+    sftp_put_bytes(inst, &patch, &p, sink)?;
+    run(inst, &format!("'{old_path}' --job apply-delta '{old_path}' '{p}' '{remote}'; rc=$?; rm -f '{p}'; exit $rc"), None)?;
+    let want = sentient_installer_core::manifest::sha256_file(local)?;
+    let got = run(inst, &format!("sha256sum '{remote}' | cut -d' ' -f1"), None)?;
+    if got.trim() != want {
+        return Err("the patched agent's checksum does not match".into());
+    }
+    // Kept, to patch from at the next update.
+    keep_agent_copy(local, &want);
+    Ok(())
+}
+
+/// The agent file whose checksum is `sha`, here: kept from an earlier copy
+/// (remote-builds/<sha>), else Platform Manager `version`'s published agent.
+#[cfg(feature = "gui")]
+fn old_agent_here(system: System, version: &str, sha: &str) -> Result<Vec<u8>, String> {
+    let dir = crate::updates::prefs_dir().join("remote-builds");
+    let kept = dir.join(format!("{sha}.agent"));
+    if let Ok(b) = std::fs::read(&kept) {
+        return Ok(b);
+    }
+    if version.is_empty() {
+        return Err("the version of the agent there is unknown".into());
+    }
+    let url = format!("https://github.com/QuakeString/SENTIENT_Platform_Manager/releases/download/v{version}/{}", agent_name(system));
+    let resp = sentient_installer_core::net::agent().get(&url).set("User-Agent", "SENTIENT-Platform-Manager").call().map_err(|e| format!("its file was not found here or in release {version} ({e})"))?;
+    let mut b = Vec::new();
+    std::io::Read::read_to_end(&mut resp.into_reader(), &mut b).map_err(|e| e.to_string())?;
+    use sha2::Digest as _;
+    let got = sha2::Sha256::digest(&b).iter().map(|x| format!("{x:02x}")).collect::<String>();
+    if !got.eq_ignore_ascii_case(sha) {
+        return Err(format!("release {version}'s agent is not the one on the server (another build)"));
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(&kept, &b);
+    Ok(b)
+}
+
+/// Keep the agent just put on a server (by its checksum), to patch from
+/// next time; only the three newest are kept.
+#[cfg(feature = "gui")]
+fn keep_agent_copy(local: &Path, sha: &str) {
+    let dir = crate::updates::prefs_dir().join("remote-builds");
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::copy(local, dir.join(format!("{sha}.agent")));
+    let mut kept: Vec<_> = std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "agent")).collect();
+    kept.sort_by_key(|e| std::cmp::Reverse(e.metadata().and_then(|m| m.modified()).ok()));
+    for e in kept.into_iter().skip(3) {
+        let _ = std::fs::remove_file(e.path());
+    }
+}
+
+/// Write `bytes` to `remote` through the pipelined SFTP client (crate::sftp),
+/// the step's percent following.
+#[cfg(feature = "gui")]
+fn sftp_put_bytes(inst: &Instance, bytes: &[u8], remote: &str, sink: &ProgressFn) -> Result<(), String> {
+    let (mut cmd, pw) = sftp_command(inst, false);
+    let child = cmd.spawn().map_err(|e| format!("start ssh: {e}"))?;
+    let mut s = crate::sftp::Sftp::start(child, pw.as_deref())?;
+    let h = s.open(remote, crate::sftp::O_WRITE | crate::sftp::O_CREAT | crate::sftp::O_TRUNC).map_err(String::from)?;
+    let total = bytes.len().max(1);
+    let mut pos = 0usize;
+    let mut next = || -> Result<Option<Vec<u8>>, String> {
+        if pos >= bytes.len() {
+            return Ok(None);
+        }
+        let end = (pos + crate::sftp::CHUNK).min(bytes.len());
+        let piece = bytes[pos..end].to_vec();
+        pos = end;
+        sink(Progress::Percent { value: pos as f32 / total as f32 });
+        Ok(Some(piece))
+    };
+    s.write_from(&h, 0, &mut next, remote).map_err(String::from)?;
+    s.close_handle(&h).map_err(String::from)?;
+    Ok(())
 }
 
 #[cfg(feature = "gui")]
@@ -3222,6 +3342,55 @@ mod tests {
         std::fs::write(known_hosts(), keys.replace("AAAA", "AAAB")).unwrap();
         assert!(run(&inst, "true", Some(v[4])).unwrap_err().contains("not the one accepted"));
         untrust(v[0], port);
+    }
+
+    /// A delta update end to end: SPM_E2E (port), SPM_E2E_KEY, SPM_E2E_SUDO,
+    /// SPM_E2E_A and SPM_E2E_B (folders with two different agents);
+    /// XDG_CONFIG_HOME scratch. A goes up whole, B as a patch against A.
+    #[test]
+    #[ignore]
+    fn updates_the_agent_with_a_delta() {
+        let port: u16 = std::env::var("SPM_E2E").expect("SPM_E2E").parse().unwrap();
+        let _ = std::fs::remove_file(known_hosts());
+        let mut inst = Instance {
+            id: format!("delta{port}"),
+            name: format!("delta {port}"),
+            color: PALETTE[0].into(),
+            os: Os::Linux,
+            host: "127.0.0.1".into(),
+            port,
+            user: "ops".into(),
+            auth: Auth::Key,
+            key_file: Some(std::env::var("SPM_E2E_KEY").unwrap().into()),
+            key_has_passphrase: false,
+            host_key: None,
+            detected: None,
+        };
+        let (keys, fp) = scan("127.0.0.1", port).unwrap();
+        trust(&keys).unwrap();
+        inst.host_key = Some(fp);
+        inst.detected = Some(detect(&inst, None).unwrap());
+        set_secret(&sudo_key(&inst.id), &std::env::var("SPM_E2E_SUDO").unwrap());
+        let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let l2 = lines.clone();
+        let sink: ProgressFn = std::sync::Arc::new(move |p| {
+            if let Progress::Log { line } = &p {
+                eprintln!("  {line}");
+                l2.lock().unwrap().push(line.clone());
+            }
+        });
+        for (dir, delta) in [("SPM_E2E_A", false), ("SPM_E2E_B", true)] {
+            std::env::set_var("SPM_AGENT_DIR", std::env::var(dir).unwrap());
+            lines.lock().unwrap().clear();
+            deploy(&inst, &sink).unwrap_or_else(|e| panic!("{dir}: {e}"));
+            let me = agent_file(System::Linux(Arch::X86_64), &sink).unwrap();
+            let want = sentient_installer_core::manifest::sha256_file(&me).unwrap();
+            let there = run(&inst, &format!("sha256sum {REMOTE_SPM} | cut -d' ' -f1"), None).unwrap();
+            assert_eq!(there.trim(), want, "{dir} is in place");
+            let used = lines.lock().unwrap().iter().any(|l| l.starts_with("Delta update of the agent"));
+            assert_eq!(used, delta, "{dir}: delta update used");
+        }
+        untrust("127.0.0.1", port);
     }
 
     /// End to end against a bare server: SPM_E2E="port", SPM_E2E_KEY,
