@@ -951,7 +951,7 @@ impl RemotePages {
         if std::env::var_os("SPM_DEBUG_REMOTE_STATUS").is_some() {
             // Development aid: show a refresh state (screens).
             self.agent_refresh = match std::env::var("SPM_DEBUG_AGENT_REFRESH").as_deref() {
-                Ok("updating") => AgentRefresh::Running(std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0.45f32.to_bits()))),
+                Ok("updating") => AgentRefresh::Running(std::sync::Arc::new(std::sync::atomic::AtomicU32::new(std::env::var("SPM_DEBUG_AGENT_FRACTION").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.45).to_bits()))),
                 Ok("done") => AgentRefresh::Done,
                 Ok("failed") => AgentRefresh::Failed("The server did not answer (address, port or firewall).".into()),
                 _ => AgentRefresh::Idle,

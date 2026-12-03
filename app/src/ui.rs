@@ -435,12 +435,19 @@ pub fn pill_progress(theme: &Theme, tone: Tone, icon: gpui_kit::component::Icon,
         Tone::Bad => theme.danger.opacity(0.24),
         Tone::Neutral => theme.secondary_foreground.opacity(0.16),
     };
+    // The fill is the pill's own background (a hard-edged gradient), so it
+    // follows the pill's round ends at any width: a separate fill element
+    // stuck out of the round left end while it was narrower than the pill
+    // is high (10 %, 0.9.19).
+    let base = match tone {
+        Tone::Good => theme.success,
+        Tone::Warn => theme.warning,
+        Tone::Bad => theme.danger.opacity(0.14),
+        Tone::Neutral => theme.secondary,
+    };
+    let filled = base.blend(fill);
     pill(theme, tone, "")
-        .relative()
-        .overflow_hidden()
-        // Its own round left end (clipping does not follow the pill's round
-        // corners); the right end rounds too once it is full.
-        .child(div().absolute().top_0().bottom_0().left_0().w(relative(f)).rounded_l_full().when(f >= 0.99, |d| d.rounded_full()).bg(fill))
+        .bg(linear_gradient(90., linear_color_stop(filled, f), linear_color_stop(base, f)))
         .child(
             h_flex()
                 .relative()
