@@ -420,13 +420,13 @@ enum AgentRefresh {
     Idle,
     /// Its progress, 0–1 as f32 bits (updated by the update's sink).
     Running(std::sync::Arc<std::sync::atomic::AtomicU32>),
-    /// Just updated: "✓ <version> · Updated" for a few seconds.
+    /// Just updated: a green "✓ Updated" pill for a few seconds.
     Done,
     Failed(String),
 }
 
 /// How long "Updated" stays on the Server agent row.
-const AGENT_DONE_FOR: std::time::Duration = std::time::Duration::from_secs(5);
+const AGENT_DONE_FOR: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// How far an agent update is, from its progress: a little for checking,
 /// most of it for copying (its percent), the rest for putting it in place.
@@ -1919,45 +1919,23 @@ impl RemotePages {
                         .when(!det.install.is_empty(), |p| p.child(ui::card_fact(&theme, t!("Runs as"), det.install.clone())))
                         .child(ui::card_fact(&theme, t!("Server"), format!("{} · {} {}", self.inst.address(), det.os_name, det.arch)))
                         .child(
-                            // A pill only when the update failed; while it runs and
-                            // just after, the row itself says so.
+                            // Its pill: updating (filling), updated, up to date or an
+                            // update available, or the failure.
                             // On a narrow card the pill goes under the row.
                             h_flex()
                                 .flex_wrap()
                                 .gap_x_3()
                                 .gap_y_1()
                                 .items_center()
-                                .child(match &self.agent_refresh {
-                                    // The update in the row itself (not a state pill: those
-                                    // are SENTIENT's): upload icon, "old → new", its percent,
-                                    // a thin line filling under it; then "✓ new · Updated".
-                                    AgentRefresh::Running(at) => {
-                                        let f = agent_fraction(at);
-                                        let value = h_flex()
-                                            .relative()
-                                            .gap_1p5()
-                                            .items_center()
-                                            .child(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Upload).size(px(13.)).text_color(theme.primary))
-                                            .child(t!("{from} → {to}", from = s.manager_version, to = crate::updates::manager_version()))
-                                            .child(div().ml_auto().text_color(theme.muted_foreground).child(format!("{:.0}%", f * 100.)))
-                                            .child(div().absolute().left_0().right_0().bottom(px(-4.)).h(px(3.)).rounded(px(2.)).bg(theme.border).child(div().h(px(3.)).rounded(px(2.)).bg(theme.primary).w(relative(f))));
-                                        ui::card_fact_with(&theme, t!("Server agent"), value.into_any_element()).flex_1().min_w(px(200.))
-                                    }
-                                    AgentRefresh::Done => {
-                                        let value = h_flex()
-                                            .gap_1p5()
-                                            .items_center()
-                                            .text_color(theme.success_foreground)
-                                            .child(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::CircleCheck).size(px(14.)))
-                                            .child(t!("{version} · Updated", version = crate::updates::manager_version()));
-                                        ui::card_fact_with(&theme, t!("Server agent"), value.into_any_element()).flex_1().min_w(px(200.))
-                                    }
-                                    _ => ui::card_fact(&theme, t!("Server agent"), s.manager_version.clone()).flex_1().min_w(px(200.)),
-                                })
+                                .child(ui::card_fact(&theme, t!("Server agent"), if matches!(self.agent_refresh, AgentRefresh::Done) { crate::updates::manager_version().to_string() } else { s.manager_version.clone() }).flex_1().min_w(px(200.)))
                                 // As high with the pill as without: no jump when "Updating" shows.
                                 .child(ui::pill_room(&theme))
                                 .map(|r| match &self.agent_refresh {
-                                    AgentRefresh::Running(_) | AgentRefresh::Done => r,
+                                    // Filling amber pill while it updates; a green "✓ Updated"
+                                    // for a few seconds; then, like the SENTIENT version row,
+                                    // "Up to date" or "Update available".
+                                    AgentRefresh::Running(at) => r.child(ui::pill_progress(&theme, Tone::Warn, gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Upload), t!("Updating"), agent_fraction(at))),
+                                    AgentRefresh::Done => r.child(ui::pill_icon(&theme, Tone::Good, gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Check), t!("Updated"))),
                                     AgentRefresh::Failed(why) => {
                                         // A button: the real error, Copy and Retry.
                                         let why = why.clone();
@@ -1982,7 +1960,14 @@ impl RemotePages {
                                             );
                                         }))
                                     }
-                                    AgentRefresh::Idle => r,
+                                    AgentRefresh::Idle if s.manager_version.is_empty() => r,
+                                    AgentRefresh::Idle if sentient_installer_core::releases::is_newer(crate::updates::manager_version(), &s.manager_version, false) => {
+                                        let this = cx.entity().downgrade();
+                                        r.child(div().id("agent-update-available").cursor_pointer().child(ui::pill(&theme, Tone::Warn, t!("Update available ›"))).on_click(move |_, _, cx| {
+                                            this.update(cx, |p, cx| p.update_agent(cx)).ok();
+                                        }))
+                                    }
+                                    AgentRefresh::Idle => r.child(ui::pill(&theme, Tone::Good, t!("Up to date"))),
                                 }),
                         )
                         .children(ui::card_actions(&theme, controls));
