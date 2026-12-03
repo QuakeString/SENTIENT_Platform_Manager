@@ -418,8 +418,39 @@ const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 /// The server agent update started when a server is opened.
 enum AgentRefresh {
     Idle,
-    Running,
+    /// Its progress, 0–1 as f32 bits (updated by the update's sink).
+    Running(std::sync::Arc<std::sync::atomic::AtomicU32>),
+    /// Just updated: a green "✓ Updated" pill for a few seconds.
+    Done,
     Failed(String),
+}
+
+/// How long "Updated" stays on the Server agent row.
+const AGENT_DONE_FOR: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// How far an agent update is, from its progress: a little for checking,
+/// most of it for copying (its percent), the rest for putting it in place.
+fn agent_progress_sink(at: std::sync::Arc<std::sync::atomic::AtomicU32>) -> sentient_installer_core::progress::ProgressFn {
+    use sentient_installer_core::progress::Progress;
+    let copying = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    std::sync::Arc::new(move |p| {
+        let set = |v: f32| at.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        let now = f32::from_bits(at.load(std::sync::atomic::Ordering::Relaxed));
+        match p {
+            Progress::Step { name } if name.starts_with("Copying the Platform Manager") => {
+                copying.store(true, std::sync::atomic::Ordering::Relaxed);
+                set(now.max(0.1));
+            }
+            Progress::Step { .. } if copying.load(std::sync::atomic::Ordering::Relaxed) => set(now.max(0.92)),
+            Progress::Step { .. } => set(now.max(0.05)),
+            Progress::Percent { value } if copying.load(std::sync::atomic::Ordering::Relaxed) => set((0.1 + value * 0.8).max(now)),
+            _ => {}
+        }
+    })
+}
+
+fn agent_fraction(at: &std::sync::Arc<std::sync::atomic::AtomicU32>) -> f32 {
+    f32::from_bits(at.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 impl EventEmitter<crate::manager::status::OpenUpdate> for RemotePages {}
@@ -583,11 +614,14 @@ impl RemotePages {
                 if !job.read(cx).is_running() {
                     this.svc_busy = None;
                     // An agent update run as a job: its pill follows it.
-                    if matches!(this.agent_refresh, AgentRefresh::Running) {
+                    if matches!(this.agent_refresh, AgentRefresh::Running(_)) {
                         this.agent_refresh = match job.read(cx).state() {
                             JobState::Failed(m) => AgentRefresh::Failed(m.to_string()),
-                            _ => AgentRefresh::Idle,
+                            _ => AgentRefresh::Done,
                         };
+                        if matches!(this.agent_refresh, AgentRefresh::Done) {
+                            this.agent_done_later(cx);
+                        }
                     }
                     // sudo wants a password: ask for it and run the job again.
                     if let JobState::Failed(m) = job.read(cx).state() {
@@ -917,31 +951,67 @@ impl RemotePages {
         if std::env::var_os("SPM_DEBUG_REMOTE_STATUS").is_some() {
             // Development aid: show a refresh state (screens).
             self.agent_refresh = match std::env::var("SPM_DEBUG_AGENT_REFRESH").as_deref() {
-                Ok("updating") => AgentRefresh::Running,
+                Ok("updating") => AgentRefresh::Running(std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0.45f32.to_bits()))),
+                Ok("done") => AgentRefresh::Done,
                 Ok("failed") => AgentRefresh::Failed("The server did not answer (address, port or firewall).".into()),
                 _ => AgentRefresh::Idle,
             };
             return;
         }
         let inst = self.inst.clone();
-        self.agent_refresh = AgentRefresh::Running;
+        let at = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0f32.to_bits()));
+        self.agent_refresh = AgentRefresh::Running(at.clone());
+        let sink = agent_progress_sink(at);
+        // The pill's fill follows the update: drawn again a few times a second.
+        let tick = cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
+            let running = this.update(cx, |p, cx| {
+                cx.notify();
+                matches!(p.agent_refresh, AgentRefresh::Running(_))
+            });
+            if !matches!(running, Ok(true)) {
+                break;
+            }
+        });
+        self._tasks.push(tick);
         let task = cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
                 .spawn(async move {
                     remote::ready(&inst)?;
-                    remote::deploy(&inst, &sentient_installer_core::progress::noop())
+                    remote::deploy(&inst, &sink)
                 })
                 .await;
             this.update(cx, |p, cx| {
                 match done {
                     Ok(_) => {
-                        p.agent_refresh = AgentRefresh::Idle;
+                        // "Updated" only when a new agent went up (not when
+                        // the one there was already this version).
+                        let copied = matches!(&p.agent_refresh, AgentRefresh::Running(at) if agent_fraction(at) >= 0.1);
+                        p.agent_refresh = if copied { AgentRefresh::Done } else { AgentRefresh::Idle };
+                        if copied {
+                            p.agent_done_later(cx);
+                        }
                         p.reload(cx);
                     }
                     Err(e) => p.agent_refresh = AgentRefresh::Failed(e.to_string()),
                 }
                 cx.notify();
+            })
+            .ok();
+        });
+        self._tasks.push(task);
+    }
+
+    /// "Updated" on the Server agent row goes after a few seconds.
+    fn agent_done_later(&mut self, cx: &mut Context<Self>) {
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(AGENT_DONE_FOR).await;
+            this.update(cx, |p, cx| {
+                if matches!(p.agent_refresh, AgentRefresh::Done) {
+                    p.agent_refresh = AgentRefresh::Idle;
+                    cx.notify();
+                }
             })
             .ok();
         });
@@ -968,7 +1038,9 @@ impl RemotePages {
         }
         let inst = self.inst.clone();
         let me = cx.entity().downgrade();
-        self.agent_refresh = AgentRefresh::Running;
+        let at = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0f32.to_bits()));
+        self.agent_refresh = AgentRefresh::Running(at.clone());
+        let track = agent_progress_sink(at);
         self.job.update(cx, |job, cx| {
             job.set_label(t!("Updating the server agent on {server}", server = inst.name));
             job.set_instance(inst.id.clone(), inst.name.clone(), inst.color.clone());
@@ -978,7 +1050,13 @@ impl RemotePages {
             // jobview: short (one step, followed in the progress strip).
             job.start_labelled(
                 move |sink| {
-                    remote::deploy(&inst, &sink)?;
+                    // The job's own progress, and the pill's.
+                    let job_sink = sink.clone();
+                    let both: sentient_installer_core::progress::ProgressFn = std::sync::Arc::new(move |p: sentient_installer_core::progress::Progress| {
+                        track(p.clone());
+                        job_sink(p);
+                    });
+                    remote::deploy(&inst, &both)?;
                     sink(sentient_installer_core::progress::Progress::Done { message: t!("The server agent on {server} is up to date.", server = inst.name) });
                     Ok(())
                 },
@@ -1841,19 +1919,23 @@ impl RemotePages {
                         .when(!det.install.is_empty(), |p| p.child(ui::card_fact(&theme, t!("Runs as"), det.install.clone())))
                         .child(ui::card_fact(&theme, t!("Server"), format!("{} · {} {}", self.inst.address(), det.os_name, det.arch)))
                         .child(
-                            // A pill only while the update runs or when it failed;
-                            // the normal state has none.
+                            // Its pill: updating (filling), updated, up to date or an
+                            // update available, or the failure.
                             // On a narrow card the pill goes under the row.
                             h_flex()
                                 .flex_wrap()
                                 .gap_x_3()
                                 .gap_y_1()
                                 .items_center()
-                                .child(ui::card_fact(&theme, t!("Server agent"), s.manager_version.clone()).flex_1().min_w(px(200.)))
+                                .child(ui::card_fact(&theme, t!("Server agent"), if matches!(self.agent_refresh, AgentRefresh::Done) { crate::updates::manager_version().to_string() } else { s.manager_version.clone() }).flex_1().min_w(px(200.)))
                                 // As high with the pill as without: no jump when "Updating" shows.
                                 .child(ui::pill_room(&theme))
                                 .map(|r| match &self.agent_refresh {
-                                    AgentRefresh::Running => r.child(ui::pill(&theme, Tone::Warn, t!("Updating"))),
+                                    // Filling amber pill while it updates; a green "✓ Updated"
+                                    // for a few seconds; then, like the SENTIENT version row,
+                                    // "Up to date" or "Update available".
+                                    AgentRefresh::Running(at) => r.child(ui::pill_progress(&theme, Tone::Warn, gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Upload), t!("Updating"), agent_fraction(at))),
+                                    AgentRefresh::Done => r.child(ui::pill_icon(&theme, Tone::Good, gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Check), t!("Updated"))),
                                     AgentRefresh::Failed(why) => {
                                         // A button: the real error, Copy and Retry.
                                         let why = why.clone();
@@ -1878,7 +1960,14 @@ impl RemotePages {
                                             );
                                         }))
                                     }
-                                    AgentRefresh::Idle => r,
+                                    AgentRefresh::Idle if s.manager_version.is_empty() => r,
+                                    AgentRefresh::Idle if sentient_installer_core::releases::is_newer(crate::updates::manager_version(), &s.manager_version, false) => {
+                                        let this = cx.entity().downgrade();
+                                        r.child(div().id("agent-update-available").cursor_pointer().child(ui::pill(&theme, Tone::Warn, t!("Update available ›"))).on_click(move |_, _, cx| {
+                                            this.update(cx, |p, cx| p.update_agent(cx)).ok();
+                                        }))
+                                    }
+                                    AgentRefresh::Idle => r.child(ui::pill(&theme, Tone::Good, t!("Up to date"))),
                                 }),
                         )
                         .children(ui::card_actions(&theme, controls));
