@@ -1901,7 +1901,7 @@ impl RemotePages {
                                 // As high with the pill as without: no jump when "Updating" shows.
                                 .child(ui::pill_room(&theme))
                                 .map(|r| match &self.agent_refresh {
-                                    AgentRefresh::Running(at) => r.child(ui::pill_progress(&theme, Tone::Warn, t!("Updating"), agent_fraction(at))),
+                                    AgentRefresh::Running(at) => r.child(ui::pill_progress(&theme, Tone::Warn, Some(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Upload)), t!("Updating"), agent_fraction(at))),
                                     AgentRefresh::Failed(why) => {
                                         // A button: the real error, Copy and Retry.
                                         let why = why.clone();
