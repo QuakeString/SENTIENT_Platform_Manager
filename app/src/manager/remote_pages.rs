@@ -626,6 +626,9 @@ impl RemotePages {
                         };
                         if matches!(this.agent_refresh, AgentRefresh::Done) {
                             this.agent_done_later(cx);
+                            // Read the server again, as the update on opening
+                            // does: its agent's new version, and its jobs.
+                            this.reload(cx);
                         }
                     }
                     // sudo wants a password: ask for it and run the job again.
