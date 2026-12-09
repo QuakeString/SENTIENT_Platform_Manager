@@ -15,6 +15,16 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.22] - 2026-12-09
+
+Notices above About and Licence line up with their content.
+
+### Fixed
+- The notices above a page (an update offered or running, failed or done)
+  take the width of the page's content: About's centred column, Licence's
+  sign-in card column, the full width elsewhere. Their text wraps beside
+  the buttons instead of being cut.
+
 ## [0.9.21] - 2026-12-09
 
 The database disk bar shows ClickHouse beside PostgreSQL when both are small.
