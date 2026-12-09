@@ -1881,7 +1881,7 @@ impl Manager {
                         });
                     })))),
             );
-            return Some(col.into_any_element());
+            return Some(self.notice_frame(col));
         }
         match (&manager, &sentient) {
             // A4: both; the Platform Manager goes first.
@@ -1961,7 +1961,25 @@ impl Manager {
                     })))),
             );
         }
-        Some(col.into_any_element())
+        Some(self.notice_frame(col))
+    }
+
+    /// The notices' column as wide as the page below it: About's content is
+    /// a centred column (about::ABOUT_W), so its notices are too; elsewhere
+    /// they take the page's width. (A full-width progress line over About's
+    /// narrow column looked odd, 0.9.21.)
+    fn notice_frame(&self, col: Div) -> AnyElement {
+        if self.page == Page::About {
+            let pad = crate::ui::PAGE_PAD - crate::theme::PAGE_GAP;
+            h_flex()
+                .w_full()
+                .justify_center()
+                .px(px(pad.max(0.)))
+                .child(col.w_full().max_w(px(about::ABOUT_W + 2. * crate::theme::PAGE_GAP)))
+                .into_any_element()
+        } else {
+            col.into_any_element()
+        }
     }
 
     /// Read which version this computer's Docker container runs.

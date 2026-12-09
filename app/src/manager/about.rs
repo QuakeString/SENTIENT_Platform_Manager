@@ -479,7 +479,7 @@ impl Render for AboutPage {
             .child(
                 v_flex()
                     .w_full()
-                    .max_w(px(800.))
+                    .max_w(px(ABOUT_W))
                     .gap(px(14.))
                     .child(hero)
                     .child(v_flex().gap_2().child(caption(t!("Appearance"))).child(appearance))
@@ -490,6 +490,10 @@ impl Render for AboutPage {
             )
     }
 }
+
+/// About's content column: centred, at most this wide. The notices above
+/// the page (an update running, one offered) follow it there.
+pub const ABOUT_W: f32 = 800.;
 
 // ---------------------------------------------------------------------------
 // Third-party licences
