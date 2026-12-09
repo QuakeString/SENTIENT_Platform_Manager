@@ -15,6 +15,15 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.21] - 2026-12-09
+
+The database disk bar shows ClickHouse beside PostgreSQL when both are small.
+
+### Fixed
+- Status, Database: on a large disk with small databases, the bar showed
+  PostgreSQL but not ClickHouse (the first covered the second); every
+  non-empty part now shows, in order.
+
 ## [0.9.20] - 2026-12-03
 
 The server agent's pill reads Up to date after an update, and its fill no longer clips.
