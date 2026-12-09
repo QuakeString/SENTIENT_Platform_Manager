@@ -1726,14 +1726,17 @@ pub fn segment_bar(track: Hsla, h: f32, parts: &[(Hsla, f32)]) -> Div {
         .h(px(h))
         .rounded(r)
         .bg(track)
-        .children(layers.into_iter().rev().map(move |(c, end)| {
+        // Each part at least one bar-height wide, after the ones before it:
+        // two tiny parts (PostgreSQL 195 MB and ClickHouse 571 MB of 466 GB)
+        // both ended at the minimum and the first hid the second.
+        .children(layers.into_iter().enumerate().collect::<Vec<_>>().into_iter().rev().map(move |(k, (c, end))| {
             div()
                 .absolute()
                 .top_0()
                 .bottom_0()
                 .left_0()
                 .w(relative(end))
-                .min_w(px(h))
+                .min_w(px(h * (k + 1) as f32))
                 .rounded_l(r)
                 .when(end >= 0.999, |d| d.rounded_r(r))
                 .bg(c)
