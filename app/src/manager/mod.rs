@@ -1735,8 +1735,10 @@ impl Manager {
                 .border_1()
                 .border_color(theme.border)
                 .child(Icon::new(if matches!(tone, crate::ui::Tone::Good) { IconName::CircleCheck } else { IconName::Info }).small())
-                // The buttons never wrap: the text is cut instead.
-                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_sm().child(text))
+                // The buttons never wrap: the text wraps beside them (in a
+                // narrow column, About's or Licence's, it was cut to
+                // "Platform Manager 0…").
+                .child(div().flex_1().min_w_0().text_sm().child(text))
         };
         // Inset by the page gap like the cards, not a full-width strip from
         // the menu's edge: there it met the menu's selected row where that
@@ -1881,7 +1883,7 @@ impl Manager {
                         });
                     })))),
             );
-            return Some(self.notice_frame(col));
+            return Some(self.notice_frame(col, cx));
         }
         match (&manager, &sentient) {
             // A4: both; the Platform Manager goes first.
@@ -1961,24 +1963,33 @@ impl Manager {
                     })))),
             );
         }
-        Some(self.notice_frame(col))
+        Some(self.notice_frame(col, cx))
     }
 
-    /// The notices' column as wide as the page below it: About's content is
-    /// a centred column (about::ABOUT_W), so its notices are too; elsewhere
-    /// they take the page's width. (A full-width progress line over About's
-    /// narrow column looked odd, 0.9.21.)
-    fn notice_frame(&self, col: Div) -> AnyElement {
-        if self.page == Page::About {
-            let pad = crate::ui::PAGE_PAD - crate::theme::PAGE_GAP;
-            h_flex()
-                .w_full()
-                .justify_center()
-                .px(px(pad.max(0.)))
-                .child(col.w_full().max_w(px(about::ABOUT_W + 2. * crate::theme::PAGE_GAP)))
-                .into_any_element()
-        } else {
-            col.into_any_element()
+    /// The notices' column as wide as the page's content column: About and
+    /// Licence are a centred column (about::ABOUT_W, licence::LICENCE_W),
+    /// so their notices are too; elsewhere they take the page's width. (A
+    /// full-width progress line over About's narrow column looked odd,
+    /// 0.9.21.)
+    fn notice_frame(&self, col: Div, cx: &App) -> AnyElement {
+        let column = match self.page {
+            Page::About => Some(about::ABOUT_W),
+            // Only while it shows its centred card: its other states
+            // (not installed, stopped, the licence) take the page's width.
+            Page::Licence if self.licence.get(&self.open_remote).is_some_and(|l| l.read(cx).centred()) => Some(licence::LICENCE_W),
+            _ => None,
+        };
+        match column {
+            Some(w) => {
+                let pad = crate::ui::PAGE_PAD - crate::theme::PAGE_GAP;
+                h_flex()
+                    .w_full()
+                    .justify_center()
+                    .px(px(pad.max(0.)))
+                    .child(col.w_full().max_w(px(w + 2. * crate::theme::PAGE_GAP)))
+                    .into_any_element()
+            }
+            None => col.into_any_element(),
         }
     }
 
