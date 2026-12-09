@@ -91,6 +91,12 @@ pub struct LicencePage {
 impl EventEmitter<GoSettings> for LicencePage {}
 
 impl LicencePage {
+    /// The page shows its centred column (the sign-in card, or its
+    /// placeholder while it checks): the notices above it follow it.
+    pub fn centred(&self) -> bool {
+        matches!(self.view, View::Checking | View::SignIn)
+    }
+
     pub fn new(target: Target, name: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let email = cx.new(|cx| InputState::new(window, cx).placeholder("admin@example.com"));
         let password = cx.new(|cx| InputState::new(window, cx).masked(true));
@@ -641,6 +647,10 @@ impl Render for ActionDialog {
     }
 }
 
+/// The Licence page's centred column: its sign-in card and their
+/// placeholders. The notices above the page follow it there.
+pub const LICENCE_W: f32 = 520.;
+
 /// The sign-in card (and its placeholder) in the middle of the page, like
 /// the licence card.
 fn centred(el: Div) -> Div {
@@ -779,7 +789,7 @@ impl LicencePage {
         let field = |label: &'static str, input: AnyElement| v_flex().gap(px(6.)).child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(label)).child(input);
         ui::panel(theme)
             .w_full()
-            .max_w(px(520.))
+            .max_w(px(LICENCE_W))
             .child(
                 h_flex()
                     .gap(px(10.))
@@ -840,7 +850,7 @@ impl LicencePage {
         } else {
             ui::panel(theme)
                 .w_full()
-                .max_w(px(520.))
+                .max_w(px(LICENCE_W))
                 .child(ui::skeleton_line(theme, "licence-si-1", 240.))
                 .child(ui::skeleton_line(theme, "licence-si-2", 380.))
                 .child(ui::skeleton_block(theme, "licence-si-3", relative(1.).into(), 32.))
