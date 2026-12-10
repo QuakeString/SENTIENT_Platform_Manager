@@ -15,7 +15,7 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
-## [0.9.23] - 2026-12-10
+## [0.9.24] - 2026-12-11
 
 Notices over the Licence page line up with its sign-in card, and their text is never cut.
 
@@ -24,6 +24,9 @@ Notices over the Licence page line up with its sign-in card, and their text is n
   sign-in card, and a notice's text wraps beside its buttons instead of
   being cut. (Both were listed for 0.9.22 but missed that build; it had
   About's centred notices only.)
+- The release build signs its Windows programs again. (GitHub's newest
+  runner image dropped the signing tool, so the 0.9.23 tag never
+  published; this is that release.)
 
 ## [0.9.22] - 2026-12-09
 
