@@ -653,11 +653,14 @@ jobs:
   # A pull request proves the signing works before a release needs it: the
   # Windows agent signed with the repository's certificate and verified
   # (the signed copy is thrown away). Skipped where there is no secret.
+  # The signing jobs (this one, release, nightly) run on Ubuntu 24.04: the
+  # 26.04 image ubuntu-latest moved to has no osslsigncode package, and the
+  # 0.9.23 release stopped there.
   signing-check:
     name: signing check
     if: github.event_name == 'pull_request' && needs.gate.outputs.build == 'true'
     needs: [gate, agents]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -686,7 +689,7 @@ jobs:
     name: publish release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [agents, gpui-windows, gpui-linux, arch-package, linux-packages, linux-packages-check, flatpak]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     # One publish per tag at a time, so a tag push and a manual run can't race.
@@ -824,7 +827,7 @@ jobs:
     name: publish nightly
     if: github.event_name == 'schedule' && needs.gate.outputs.build == 'true'
     needs: [gate, gpui-windows, gpui-linux, arch-package, linux-packages, linux-packages-check, flatpak]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     concurrency:
