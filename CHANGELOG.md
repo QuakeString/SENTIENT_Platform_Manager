@@ -15,6 +15,16 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.23] - 2026-12-10
+
+Notices over the Licence page line up with its sign-in card, and their text is never cut.
+
+### Fixed
+- The notices above Licence take its 520 px column while it shows its
+  sign-in card, and a notice's text wraps beside its buttons instead of
+  being cut. (Both were listed for 0.9.22 but missed that build; it had
+  About's centred notices only.)
+
 ## [0.9.22] - 2026-12-09
 
 Notices above About and Licence line up with their content.
