@@ -112,6 +112,10 @@ icacls '{dir}' /grant '{ACCOUNT}:(OI)(CI)F' /T /Q | Out-Null
 /// account, with its password stored by Task Scheduler.
 #[cfg(windows)]
 fn register_task(name: &str, cmd_file: &Path, at_startup: bool, password: &str) -> Result<(), String> {
+    // Windows' default task settings refuse to start on battery, stop the
+    // task when the machine goes on battery, and end it after 3 days: on a
+    // laptop the setup job never started (the install waited forever) and
+    // the keep-alive, which runs for as long as Windows does, would be cut.
     // Register-ScheduledTask with the password read from standard input:
     // schtasks takes it only on its command line (/rp), where every process
     // listing shows it (audit I9).
@@ -123,7 +127,8 @@ fn register_task(name: &str, cmd_file: &Path, at_startup: bool, password: &str) 
         "$p = [Console]::In.ReadLine(); \
          $a = New-ScheduledTaskAction -Execute '{exe}'; \
          $t = {trigger}; \
-         Register-ScheduledTask -TaskName '{name}' -Action $a -Trigger $t -User '{user}' -Password $p -Force | Out-Null",
+         $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; \
+         Register-ScheduledTask -TaskName '{name}' -Action $a -Trigger $t -Settings $s -User '{user}' -Password $p -Force | Out-Null",
         exe = q(&cmd_file.display().to_string()),
         name = q(name),
         user = q(ACCOUNT),
@@ -212,6 +217,12 @@ pub fn run_as_account(sink: &ProgressFn, password: &str, exe: &Path, agent_args:
                 limit.unwrap_or_default().as_secs() / 60
             ));
         }
+        // Task Scheduler took the run but never started it (it stays
+        // queued, as on a laptop on battery before the task allowed it).
+        if seen == 0 && !log.exists() && started.elapsed() > NOT_STARTED_LIMIT {
+            let _ = sys::output("schtasks.exe", &["/end", "/tn", JOB_TASK]);
+            break Err(NOT_STARTED_MESSAGE.into());
+        }
         if limit.is_none() && last_progress.elapsed() > STALL_LIMIT {
             let _ = sys::output("schtasks.exe", &["/end", "/tn", JOB_TASK]);
             break Err(stalled_message(seen == 0, &last_step));
@@ -232,6 +243,11 @@ pub fn run_as_account(sink: &ProgressFn, password: &str, exe: &Path, agent_args:
     let _ = std::fs::remove_file(&cmd);
     result
 }
+
+/// How long Task Scheduler may take to start the account's job: the agent
+/// writes its first line within seconds of starting.
+pub const NOT_STARTED_LIMIT: std::time::Duration = std::time::Duration::from_secs(3 * 60);
+pub const NOT_STARTED_MESSAGE: &str = "Windows did not start the ClickHouse job as the service account within 3 minutes. If this is a laptop on battery, plug in the charger and install again; otherwise check the task \"SENTIENT ClickHouse job\" in Task Scheduler.";
 
 /// How long a ClickHouse job with no time limit may go without reporting
 /// anything before it is stopped as stuck. Its slowest quiet stretch (the
