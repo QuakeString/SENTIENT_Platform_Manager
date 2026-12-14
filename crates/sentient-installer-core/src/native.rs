@@ -2507,10 +2507,11 @@ pub fn bundled_payload_dir() -> Option<PathBuf> {
 /// install, or later from a release manifest for an online one. Without this
 /// step `deploy` would reach the schema installer and find nothing to run.
 fn stage_payload(sink: &ProgressFn, cfg: &NativeConfig) -> Result<(), String> {
-    if cfg.app_bin().join("sentient-install.exe").exists() {
-        return Ok(());                      // already staged
-    }
+    let staged = cfg.app_bin().join("sentient-install.exe").exists();
     let ArtifactSource::Bundled { dir } = &cfg.source else {
+        if staged {
+            return Ok(());                  // nothing to compare against
+        }
         return Err(
             "The SENTIENT program files are missing and this is not an offline \
              bundle. Use the offline installer, or configure a release manifest."
@@ -2518,6 +2519,23 @@ fn stage_payload(sink: &ProgressFn, cfg: &NativeConfig) -> Result<(), String> {
         );
     };
     let tar = windows_payload_in(dir).ok_or_else(|| format!("the offline bundle is missing {}", dir.join(WINDOWS_PAYLOAD).display()))?;
+    // Already staged only when the files came from THIS payload: program
+    // files left by an earlier install (4.4.3.10 on a machine installing
+    // 4.4.3.17) were kept before, and the old server ran under the new
+    // version number.
+    let marker = cfg.install_dir.join(STAGED_PAYLOAD_MARKER);
+    let payload_sha = crate::manifest::sha256_file(&tar)?;
+    if staged && std::fs::read_to_string(&marker).is_ok_and(|m| m.trim().eq_ignore_ascii_case(&payload_sha)) {
+        return Ok(());
+    }
+    if staged {
+        sink(Progress::Log { line: "Program files from another SENTIENT version are here: replacing them with this one".into() });
+        // Windows will not overwrite a running sentient-server.exe (a Repair
+        // of an install from before the marker gets here with it running).
+        if service_exists(APP_SERVICE) && service_state(APP_SERVICE) != "stopped" {
+            stop_server(sink, cfg)?;
+        }
+    }
     step(sink, "Unpacking the SENTIENT program files");
     std::fs::create_dir_all(&cfg.install_dir)
         .map_err(|e| format!("create {}: {e}", cfg.install_dir.display()))?;
@@ -2532,8 +2550,13 @@ fn stage_payload(sink: &ProgressFn, cfg: &NativeConfig) -> Result<(), String> {
     if !cfg.app_bin().join("sentient-install.exe").exists() {
         return Err("the payload unpacked but sentient-install.exe is not where expected".into());
     }
+    std::fs::write(&marker, format!("{payload_sha}\n")).map_err(|e| format!("write {}: {e}", marker.display()))?;
     Ok(())
 }
+
+/// In the install directory: the SHA-256 of the payload its program files
+/// were unpacked from.
+const STAGED_PAYLOAD_MARKER: &str = ".payload-sha256";
 
 /// Preflight for the offline path: report anything the bundle is missing before
 /// the user commits to an install, rather than failing halfway through.
