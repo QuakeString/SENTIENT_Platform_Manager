@@ -112,6 +112,9 @@ icacls '{dir}' /grant '{ACCOUNT}:(OI)(CI)F' /T /Q | Out-Null
 /// account, with its password stored by Task Scheduler.
 #[cfg(windows)]
 fn register_task(name: &str, cmd_file: &Path, at_startup: bool, password: &str) -> Result<(), String> {
+    // Task Scheduler's defaults would not start the task on battery power
+    // (a laptop install then waited forever for a job that never ran), stop
+    // it when the PC is unplugged, and end it after 72 hours: none of that.
     // Register-ScheduledTask with the password read from standard input:
     // schtasks takes it only on its command line (/rp), where every process
     // listing shows it (audit I9).
@@ -123,7 +126,8 @@ fn register_task(name: &str, cmd_file: &Path, at_startup: bool, password: &str) 
         "$p = [Console]::In.ReadLine(); \
          $a = New-ScheduledTaskAction -Execute '{exe}'; \
          $t = {trigger}; \
-         Register-ScheduledTask -TaskName '{name}' -Action $a -Trigger $t -User '{user}' -Password $p -Force | Out-Null",
+         $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; \
+         Register-ScheduledTask -TaskName '{name}' -Action $a -Trigger $t -Settings $s -User '{user}' -Password $p -Force | Out-Null",
         exe = q(&cmd_file.display().to_string()),
         name = q(name),
         user = q(ACCOUNT),
@@ -706,8 +710,18 @@ $left"#
     let cmd_path = work_dir().join("cleanup.ps1");
     let body = format!("{remove_profiles}\nif ($left -eq 0) {{ schtasks /delete /tn '{CLEANUP_TASK}' /f | Out-Null }}\n");
     if std::fs::create_dir_all(work_dir()).is_ok() && std::fs::write(&cmd_path, body).is_ok() {
-        let tr = format!("powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{}\"", cmd_path.display());
-        let _ = sys::output("schtasks.exe", &["/create", "/tn", CLEANUP_TASK, "/sc", "onstart", "/ru", "SYSTEM", "/rl", "highest", "/tr", &tr, "/f"]);
+        // Not schtasks /create: its tasks do not start on battery power.
+        let q = |s: &str| s.replace('\'', "''");
+        let register = format!(
+            "$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File \"{file}\"'; \
+             $t = New-ScheduledTaskTrigger -AtStartup; \
+             $p = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest; \
+             $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; \
+             Register-ScheduledTask -TaskName '{name}' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null",
+            file = q(&cmd_path.display().to_string()),
+            name = q(CLEANUP_TASK),
+        );
+        let _ = powershell(&register, &[]);
         sink(Progress::Log { line: "Windows still holds the account's profile; it is removed at the next restart.".into() });
     }
     false

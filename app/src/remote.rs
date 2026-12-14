@@ -2961,7 +2961,8 @@ mod win {
              if (Get-ScheduledTask -TaskName 'spm-job-*' -ErrorAction SilentlyContinue | Where-Object State -eq 'Running') {{ 'BUSY'; exit }}; \
              $a = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '{}'; \
              {principal} \
-             Register-ScheduledTask -TaskName 'spm-job-{id}' -Action $a -Principal $p -Force | Out-Null; \
+             $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; \
+             Register-ScheduledTask -TaskName 'spm-job-{id}' -Action $a -Principal $p -Settings $s -Force | Out-Null; \
              Start-ScheduledTask -TaskName 'spm-job-{id}'; 'STARTED'",
             cmdline.replace('\'', "''")
         );
