@@ -15,6 +15,18 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.25] - 2026-12-14
+
+Setting up ClickHouse on Windows no longer hangs when WSL does not answer.
+
+### Fixed
+- A native Windows install with ClickHouse no longer stays on "Installing
+  WSL2, Docker and ClickHouse as the service account" forever when WSL does
+  not answer that account: the log shows "Checking WSL for the service
+  account" at once, and after 15 minutes with no progress the step stops
+  with an error saying what to do (wsl --update, wsl --shutdown, restart,
+  check virtualization) ([#108](https://github.com/QuakeString/SENTIENT_Platform_Manager/pull/108)).
+
 ## [0.9.24] - 2026-12-11
 
 Notices over the Licence page line up with its sign-in card, and their text is never cut.
