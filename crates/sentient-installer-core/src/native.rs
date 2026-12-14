@@ -2530,6 +2530,11 @@ fn stage_payload(sink: &ProgressFn, cfg: &NativeConfig) -> Result<(), String> {
     }
     if staged {
         sink(Progress::Log { line: "Program files from another SENTIENT version are here: replacing them with this one".into() });
+        // Windows will not overwrite a running sentient-server.exe (a Repair
+        // of an install from before the marker gets here with it running).
+        if service_exists(APP_SERVICE) && service_state(APP_SERVICE) != "stopped" {
+            stop_server(sink, cfg)?;
+        }
     }
     step(sink, "Unpacking the SENTIENT program files");
     std::fs::create_dir_all(&cfg.install_dir)
