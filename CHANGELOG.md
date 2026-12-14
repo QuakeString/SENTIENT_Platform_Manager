@@ -15,6 +15,17 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.26] - 2026-12-14
+
+Windows: SENTIENT's background tasks start and keep running on battery power.
+
+### Fixed
+- On a laptop running on battery, setting up ClickHouse on Windows waited
+  for a job that never started: Task Scheduler's defaults kept it from
+  starting on battery. The ClickHouse job, its restart cleanup task and the
+  Platform Manager's jobs on Windows servers now start on battery, keep
+  running when the PC is unplugged and have no time limit ([#110](https://github.com/QuakeString/SENTIENT_Platform_Manager/pull/110)).
+
 ## [0.9.25] - 2026-12-14
 
 Setting up ClickHouse on Windows no longer hangs when WSL does not answer.
