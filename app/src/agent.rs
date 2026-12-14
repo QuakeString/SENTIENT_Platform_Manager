@@ -34,6 +34,10 @@ pub fn run(job: &str) -> i32 {
             // It holds the ClickHouse password: gone as soon as it is read.
             let _ = std::fs::remove_file(&path);
             let cfg: DeployConfig = serde_json::from_str(&text).map_err(|e| format!("config.json: {e}"))?;
+            // First word to the installer before the first wsl.exe call:
+            // if WSL does not answer this account, the installer's log
+            // shows where it waits (and stops it after STALL_LIMIT).
+            sink(sentient_installer_core::progress::Progress::Step { name: "Checking WSL for the service account".into() });
             sentient_installer_core::clickhouse_wsl::write_account_wslconfig()?;
             distro::setup(sink.clone(), &work_dir())?;
             distro::deploy_clickhouse(sink.clone(), &cfg)

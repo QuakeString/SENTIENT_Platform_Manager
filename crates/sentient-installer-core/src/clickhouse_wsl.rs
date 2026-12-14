@@ -173,23 +173,32 @@ pub fn run_as_account(sink: &ProgressFn, password: &str, exe: &Path, agent_args:
 
     // Forward progress until the agent writes job.done (ok, or the error).
     let mut seen = 0usize;
-    let forward = |seen: &mut usize| {
+    // The agent's last step, and when it last reported anything: a job
+    // with no limit still stops when it goes quiet for STALL_LIMIT.
+    let mut last_step = String::new();
+    let mut last_progress = std::time::Instant::now();
+    let forward = |seen: &mut usize, last_step: &mut String, last_progress: &mut std::time::Instant| {
         if let Ok(text) = std::fs::read_to_string(&log) {
             for line in text.lines().skip(*seen) {
                 match serde_json::from_str::<Progress>(line) {
                     // The agent's own Done is not the end of the caller's job.
                     Ok(Progress::Done { message }) => sink(Progress::Log { line: message }),
+                    Ok(Progress::Step { name }) => {
+                        *last_step = name.clone();
+                        sink(Progress::Step { name })
+                    }
                     Ok(p) => sink(p),
                     Err(_) => sink(Progress::Log { line: line.to_string() }),
                 }
                 *seen += 1;
+                *last_progress = std::time::Instant::now();
             }
         }
     };
     let result = loop {
-        forward(&mut seen);
+        forward(&mut seen, &mut last_step, &mut last_progress);
         if let Ok(outcome) = std::fs::read_to_string(&done) {
-            forward(&mut seen);
+            forward(&mut seen, &mut last_step, &mut last_progress);
             break if outcome.trim() == "ok" { Ok(()) } else { Err(outcome.trim().to_string()) };
         }
         if crate::cancel::is_cancelled() {
@@ -202,6 +211,10 @@ pub fn run_as_account(sink: &ProgressFn, password: &str, exe: &Path, agent_args:
                 "the ClickHouse job ({agent_args}) did not finish within {} minutes and was stopped",
                 limit.unwrap_or_default().as_secs() / 60
             ));
+        }
+        if limit.is_none() && last_progress.elapsed() > STALL_LIMIT {
+            let _ = sys::output("schtasks.exe", &["/end", "/tn", JOB_TASK]);
+            break Err(stalled_message(seen == 0, &last_step));
         }
         // The task never started, or the agent died without reporting.
         if let Some((true, out, _)) = sys::output("schtasks.exe", &["/query", "/tn", JOB_TASK, "/fo", "csv", "/nh"]) {
@@ -218,6 +231,25 @@ pub fn run_as_account(sink: &ProgressFn, password: &str, exe: &Path, agent_args:
     let _ = sys::output("schtasks.exe", &["/delete", "/tn", JOB_TASK, "/f"]);
     let _ = std::fs::remove_file(&cmd);
     result
+}
+
+/// How long a ClickHouse job with no time limit may go without reporting
+/// anything before it is stopped as stuck. Its slowest quiet stretch (the
+/// Docker install in the distro) streams apt's output, and downloads report
+/// their percent, so 15 minutes of silence means it is waiting on something
+/// that will not answer (usually WSL for the service account).
+pub const STALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// The error for a job that went quiet. `nothing_yet`: the agent never
+/// reported, so its very first WSL call did not answer.
+pub fn stalled_message(nothing_yet: bool, last_step: &str) -> String {
+    let minutes = STALL_LIMIT.as_secs() / 60;
+    let fix = "In PowerShell as administrator run wsl --update and then wsl --shutdown, restart Windows, check that virtualization is on in the BIOS (Task Manager > Performance > CPU shows Virtualization: Enabled), and install again.";
+    if nothing_yet || last_step.is_empty() {
+        format!("WSL did not answer the ClickHouse service account for {minutes} minutes, so the ClickHouse setup was stopped. {fix}")
+    } else {
+        format!("The ClickHouse setup showed no progress for {minutes} minutes at \"{last_step}\" and was stopped. {fix}")
+    }
 }
 
 /// The agent's side: a progress sink that appends JSON lines to `job.log`,
