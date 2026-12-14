@@ -15,6 +15,17 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.27] - 2026-12-14
+
+A Windows install replaces SENTIENT program files left by another version.
+
+### Fixed
+- Installing SENTIENT on Windows where program files from an earlier
+  install were left behind kept the old server (4.4.3.10 running while the
+  Platform Manager showed 4.4.3.17). The install now unpacks unless the
+  files came from this release's payload, stopping the SENTIENT service
+  first when it is running ([#111](https://github.com/QuakeString/SENTIENT_Platform_Manager/pull/111)).
+
 ## [0.9.26] - 2026-12-14
 
 Windows: SENTIENT's background tasks start and keep running on battery power.
