@@ -146,6 +146,20 @@ pub fn between(all: &[Release], installed: &str, target: &str, belongs: impl Fn(
     found.into_iter().map(|(v, r)| Notes::from_release(r, &v)).collect()
 }
 
+/// The notes of the `count` newest published versions up to and including
+/// `upto`, newest first: "What's new" for a product with no newer version.
+pub fn recent(all: &[Release], upto: &str, count: usize, belongs: impl Fn(&Release) -> bool, version_of: impl Fn(&Release) -> String) -> Vec<Notes> {
+    let mut found: Vec<(String, &Release)> = all
+        .iter()
+        .filter(|r| !r.draft && !r.is_nightly() && belongs(r))
+        .map(|r| (version_of(r), r))
+        .filter(|(v, _)| releases::compare(v, upto).is_le())
+        .collect();
+    found.sort_by(|a, b| releases::compare(&b.0, &a.0));
+    found.dedup_by(|a, b| a.0 == b.0);
+    found.into_iter().take(count).map(|(v, r)| Notes::from_release(r, &v)).collect()
+}
+
 /// Sections of a Keep-a-Changelog file: `(version, date, body)`, file order.
 fn changelog_sections(text: &str) -> Vec<(String, String, String)> {
     let mut out: Vec<(String, String, String)> = Vec::new();

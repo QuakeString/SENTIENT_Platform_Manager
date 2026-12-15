@@ -972,6 +972,11 @@ impl UpdatePage {
                     }
                 }
                 row = row.child(crate::ui::probed(crate::ui::button("sentient-notes").outline().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.show_notes(Product::Sentient, cx)))));
+            } else {
+                let inst = inst.clone();
+                row = row.child(crate::ui::probed(
+                    crate::ui::button("sentient-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| open_published_notes("SENTIENT", inst.clone(), None, NotesOf::Sentient, cx)),
+                ));
             }
             let _ = docker;
             row.child(crate::ui::probed(crate::ui::button("sentient-other").outline().label(t!("Other version")).on_click(cx.listener(|this, _, _, cx| {
@@ -1001,6 +1006,12 @@ impl UpdatePage {
                         this.update(cx, |p, cx| p.start_gateway_update(cx)).ok();
                     }
                 })));
+            }
+            if let Some(v) = s.version.clone() {
+                let target = gateway_offer.as_ref().map(|o| o.version.clone()).filter(|t| sentient_installer_core::releases::is_newer(t, &v, false));
+                row = row.child(crate::ui::probed(
+                    crate::ui::button("gateway-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| open_published_notes("Sentient Gateway", v.clone(), target.clone(), NotesOf::Gateway, cx)),
+                ));
             }
             Some(row)
         });
@@ -1382,6 +1393,75 @@ pub(crate) fn open_own_notes(cx: &mut App) {
         crate::modal::Modal { title: t!("What's new in {product} {version}", product = "Platform Manager", version = version).into(), body: view.into(), width: 680., icon: None, on_close: None },
         cx,
     );
+}
+
+/// Whose published notes [`open_published_notes`] reads.
+#[derive(Clone, Copy)]
+pub(crate) enum NotesOf {
+    Sentient,
+    Gateway,
+}
+
+/// "What's new" for SENTIENT or the gateway from their releases on
+/// sentient-release: with `target` (a newer version offered), every version
+/// after `installed` up to it; without, `installed` and the four before it.
+/// The release list is read in the background; the dialog says Checking
+/// until it is there.
+pub(crate) fn open_published_notes(product_name: &'static str, installed: String, target: Option<String>, of: NotesOf, cx: &mut App) {
+    let version = target.clone().unwrap_or_else(|| installed.clone());
+    let intro = t!("You have {installed}.", installed = installed);
+    let view = cx.new(|cx: &mut Context<PublishedNotes>| {
+        let task = cx.spawn(async move |this, cx| {
+            let notes = cx
+                .background_executor()
+                .spawn(async move {
+                    use sentient_installer_core::{gateway, releases};
+                    let all = releases::list(releases::SENTIENT_REPO, false).map(|l| l.value).unwrap_or_default();
+                    let belongs = move |r: &releases::Release| match of {
+                        NotesOf::Sentient => releases::is_sentient(r),
+                        NotesOf::Gateway => gateway::is_gateway(r),
+                    };
+                    let version_of = move |r: &releases::Release| match of {
+                        NotesOf::Sentient => r.version(),
+                        NotesOf::Gateway => gateway::version_of(r),
+                    };
+                    match &target {
+                        Some(t) => crate::notes::between(&all, &installed, t, belongs, version_of),
+                        None => crate::notes::recent(&all, &installed, 5, belongs, version_of),
+                    }
+                })
+                .await;
+            this.update(cx, |d: &mut PublishedNotes, cx| {
+                d.notes = Some(notes);
+                cx.notify();
+            })
+            .ok();
+        });
+        PublishedNotes { intro, notes: None, _task: task }
+    });
+    crate::modal::open(
+        crate::modal::Modal { title: t!("What's new in {product} {version}", product = product_name, version = version).into(), body: view.into(), width: 680., icon: None, on_close: None },
+        cx,
+    );
+}
+
+struct PublishedNotes {
+    intro: String,
+    /// None while the release list is read.
+    notes: Option<Vec<crate::notes::Notes>>,
+    _task: Task<()>,
+}
+
+impl Render for PublishedNotes {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let body = match &self.notes {
+            None => div().text_sm().text_color(theme.muted_foreground).child(t!("Checking…")).into_any_element(),
+            Some(n) if n.iter().any(|n| n.has_entries() || !n.summary.is_empty()) => ui::release_notes(&theme, n).into_any_element(),
+            Some(_) => ui::outcome(&theme, Tone::Warn, t!("The release notes could not be loaded.").to_string()).into_any_element(),
+        };
+        v_flex().gap_3().child(div().text_sm().text_color(theme.muted_foreground).child(self.intro.clone())).child(body)
+    }
 }
 
 struct NotesDialog {
