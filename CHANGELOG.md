@@ -15,6 +15,20 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.28] - 2026-12-15
+
+"What's new" for SENTIENT and the gateway, always on the Update page, and About shows its notes in place.
+
+### Added
+- The SENTIENT and Sentient Gateway rows on Update (this computer and a
+  server) always have "What's new": with an update offered, the versions up
+  to it; up to date, the installed version's notes and the four before it
+  ([#112](https://github.com/QuakeString/SENTIENT_Platform_Manager/pull/112)).
+
+### Fixed
+- About's "What's new" opens the Platform Manager's notes over About; up to
+  date, it switched to the Update page and showed nothing ([#112](https://github.com/QuakeString/SENTIENT_Platform_Manager/pull/112)).
+
 ## [0.9.27] - 2026-12-14
 
 A Windows install replaces SENTIENT program files left by another version.
