@@ -973,7 +973,8 @@ impl UpdatePage {
                 }
                 row = row.child(crate::ui::probed(crate::ui::button("sentient-notes").outline().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.show_notes(Product::Sentient, cx)))));
             } else {
-                let inst = inst.clone();
+                // The bare version: a Docker install's shown text adds "(image tag latest)".
+                let inst = self.installed();
                 row = row.child(crate::ui::probed(
                     crate::ui::button("sentient-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| open_published_notes("SENTIENT", inst.clone(), None, NotesOf::Sentient, cx)),
                 ));
