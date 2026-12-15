@@ -1687,14 +1687,8 @@ impl Manager {
         self.update.get_or_insert_with(|| cx.new(|cx| update::UpdatePage::new(record, updates, manager_job, cx))).clone()
     }
 
-    /// Open the Update screen on a product's release notes. With no newer
-    /// Platform Manager on offer (About's button while up to date) the notes
-    /// of the running version open in place instead of the Update screen.
+    /// Open the Update screen on a product's release notes.
     fn whats_new(&mut self, product: update::Product, cx: &mut Context<Self>) {
-        if product == update::Product::Manager && self.updates.read(cx).manager().is_none() {
-            update::open_current_notes(cx);
-            return;
-        }
         let page = self.update_page(cx);
         page.update(cx, |p, cx| p.show_notes(product, cx));
         self.page = Page::Update;

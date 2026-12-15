@@ -1377,19 +1377,6 @@ pub(crate) fn open_notes(product_name: &'static str, installed: &str, offer: &cr
     );
 }
 
-/// "What's new" for the running Platform Manager, from the changelog built
-/// into it: what About shows while no newer version is offered.
-pub(crate) fn open_current_notes(cx: &mut App) {
-    let this = crate::updates::manager_version().to_string();
-    let notes: Vec<crate::notes::Notes> = crate::notes::own("0").into_iter().filter(|n| n.version == this).collect();
-    let intro = t!("You have {installed}.", installed = this.as_str());
-    let view = cx.new(|_| NotesDialog { intro, notes, fallback: String::new() });
-    crate::modal::open(
-        crate::modal::Modal { title: t!("What's new in {product} {version}", product = "Platform Manager", version = this.as_str()).into(), body: view.into(), width: 680., icon: None, on_close: None },
-        cx,
-    );
-}
-
 /// "What's new" for an installed SENTIENT or gateway version, read from its
 /// own release on the release site (the cached release list; one request
 /// when there is none yet).
