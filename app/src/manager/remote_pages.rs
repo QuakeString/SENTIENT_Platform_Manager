@@ -2204,6 +2204,8 @@ impl RemotePages {
             };
             row = row
                 .child(crate::ui::button("r-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| crate::manager::update::open_notes("SENTIENT", &inst_v, &o2, cx)));
+        } else if let Some(v) = self.status.got().map(|s| s.sentient_version.clone()).filter(|v| !v.is_empty()) {
+            row = row.child(crate::ui::button("r-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| crate::manager::update::open_installed_notes(false, "SENTIENT", v.clone(), cx)));
         }
         // The running version stays listed only to pin its tag.
         let versions: Vec<(crate::online::Version, bool, &'static str)> = match &self.versions {
@@ -2254,6 +2256,9 @@ impl RemotePages {
                     let mut r = product_row(&theme, update.as_ref().is_some_and(|u| u.why.is_none()), ui::Product::Gateway, t!("Sentient Gateway"), sub);
                     if let Some((tone, text)) = pill {
                         r = r.child(ui::pill(&theme, tone, text));
+                    }
+                    if let (None, true, Some(v)) = (&update, status.installed, status.version.clone()) {
+                        r = r.child(crate::ui::button("r-gateway-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| crate::manager::update::open_installed_notes(true, "Sentient Gateway", v.clone(), cx)));
                     }
                     if let Some(u) = update {
                         let this = cx.entity().downgrade();

@@ -15,6 +15,12 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Fixed
+- What's new in Settings opened the Update screen and showed nothing while the Platform Manager was up to date; it now shows this version's notes.
+
+### Added
+- What's new beside SENTIENT and the Sentient Gateway on the Update screen (this computer and remote servers) while they are up to date: the notes of the installed version.
+
 ## [0.9.27] - 2026-12-14
 
 A Windows install replaces SENTIENT program files left by another version.

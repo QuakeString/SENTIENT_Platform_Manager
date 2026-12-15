@@ -974,6 +974,10 @@ impl UpdatePage {
                 row = row.child(crate::ui::probed(crate::ui::button("sentient-notes").outline().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.show_notes(Product::Sentient, cx)))));
             }
             let _ = docker;
+            if sentient_offer.is_none() {
+                let v = self.installed();
+                row = row.child(crate::ui::probed(crate::ui::button("sentient-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| open_installed_notes(false, "SENTIENT", v.clone(), cx))));
+            }
             row.child(crate::ui::probed(crate::ui::button("sentient-other").outline().label(t!("Other version")).on_click(cx.listener(|this, _, _, cx| {
                 this.show_other = !this.show_other;
                 cx.notify();
@@ -993,6 +997,9 @@ impl UpdatePage {
             let mut row = product_row(theme, update.as_ref().is_some_and(|u| u.why.is_none()), ui::Product::Gateway, "Sentient Gateway", sub);
             if let Some((tone, text)) = pill {
                 row = row.child(ui::pill(theme, tone, text));
+            }
+            if let (None, true, Some(v)) = (&update, s.installed, s.version.clone()) {
+                row = row.child(crate::ui::probed(crate::ui::button("gateway-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| open_installed_notes(true, "Sentient Gateway", v.clone(), cx))));
             }
             if let Some(u) = update {
                 row = row.child(crate::manager::gateway::update_button(theme, "gateway-update", &u, gw_busy, std::rc::Rc::new({
@@ -1368,6 +1375,55 @@ pub(crate) fn open_notes(product_name: &'static str, installed: &str, offer: &cr
         crate::modal::Modal { title: t!("What's new in {product} {version}", product = product_name, version = offer.version).into(), body: view.into(), width: 680., icon: None, on_close: None },
         cx,
     );
+}
+
+/// "What's new" for the running Platform Manager, from the changelog built
+/// into it: what About shows while no newer version is offered.
+pub(crate) fn open_current_notes(cx: &mut App) {
+    let this = crate::updates::manager_version().to_string();
+    let notes: Vec<crate::notes::Notes> = crate::notes::own("0").into_iter().filter(|n| n.version == this).collect();
+    let intro = t!("You have {installed}.", installed = this.as_str());
+    let view = cx.new(|_| NotesDialog { intro, notes, fallback: String::new() });
+    crate::modal::open(
+        crate::modal::Modal { title: t!("What's new in {product} {version}", product = "Platform Manager", version = this.as_str()).into(), body: view.into(), width: 680., icon: None, on_close: None },
+        cx,
+    );
+}
+
+/// "What's new" for an installed SENTIENT or gateway version, read from its
+/// own release on the release site (the cached release list; one request
+/// when there is none yet).
+pub(crate) fn open_installed_notes(gateway: bool, product_name: &'static str, version: String, cx: &mut App) {
+    if version.is_empty() {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        let v = version.clone();
+        let notes = cx
+            .background_executor()
+            .spawn(async move {
+                let list = sentient_installer_core::releases::list(sentient_installer_core::releases::SENTIENT_REPO, false).ok()?;
+                let r = list.value.iter().find(|r| {
+                    !r.draft
+                        && if gateway {
+                            sentient_installer_core::gateway::is_gateway(r) && sentient_installer_core::gateway::version_of(r) == v
+                        } else {
+                            sentient_installer_core::releases::is_sentient(r) && !r.is_nightly() && r.version() == v
+                        }
+                })?;
+                Some(crate::notes::Notes::from_release(r, &v))
+            })
+            .await;
+        cx.update(|cx| {
+            let intro = t!("You have {installed}.", installed = version.as_str());
+            let view = cx.new(|_| NotesDialog { intro, notes: notes.into_iter().collect(), fallback: String::new() });
+            crate::modal::open(
+                crate::modal::Modal { title: t!("What's new in {product} {version}", product = product_name, version = version.as_str()).into(), body: view.into(), width: 680., icon: None, on_close: None },
+                cx,
+            );
+        });
+    })
+    .detach();
 }
 
 struct NotesDialog {
