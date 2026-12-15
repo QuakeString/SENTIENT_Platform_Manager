@@ -2204,6 +2204,11 @@ impl RemotePages {
             };
             row = row
                 .child(crate::ui::button("r-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| crate::manager::update::open_notes("SENTIENT", &inst_v, &o2, cx)));
+        } else if self.status.got().is_some() {
+            let inst_v = installed.clone();
+            row = row.child(crate::ui::button("r-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| {
+                crate::manager::update::open_published_notes("SENTIENT", inst_v.clone(), None, crate::manager::update::NotesOf::Sentient, cx)
+            }));
         }
         // The running version stays listed only to pin its tag.
         let versions: Vec<(crate::online::Version, bool, &'static str)> = match &self.versions {
@@ -2262,6 +2267,12 @@ impl RemotePages {
                             let v = v.clone();
                             this.update(cx, |p, cx| p.run_job(t!("Updating the gateway"), vec!["gateway-update".into(), v], cx)).ok();
                         })));
+                    }
+                    if let Some(v) = status.version.clone() {
+                        let target = gw_offer.as_ref().map(|o| o.version.clone()).filter(|t| sentient_installer_core::releases::is_newer(t, &v, false));
+                        r = r.child(crate::ui::button("r-gateway-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| {
+                            crate::manager::update::open_published_notes("Sentient Gateway", v.clone(), target.clone(), crate::manager::update::NotesOf::Gateway, cx)
+                        }));
                     }
                     r
                 })

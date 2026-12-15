@@ -146,6 +146,20 @@ pub fn between(all: &[Release], installed: &str, target: &str, belongs: impl Fn(
     found.into_iter().map(|(v, r)| Notes::from_release(r, &v)).collect()
 }
 
+/// The notes of the `count` newest published versions up to and including
+/// `upto`, newest first: "What's new" for a product with no newer version.
+pub fn recent(all: &[Release], upto: &str, count: usize, belongs: impl Fn(&Release) -> bool, version_of: impl Fn(&Release) -> String) -> Vec<Notes> {
+    let mut found: Vec<(String, &Release)> = all
+        .iter()
+        .filter(|r| !r.draft && !r.is_nightly() && belongs(r))
+        .map(|r| (version_of(r), r))
+        .filter(|(v, _)| releases::compare(v, upto).is_le())
+        .collect();
+    found.sort_by(|a, b| releases::compare(&b.0, &a.0));
+    found.dedup_by(|a, b| a.0 == b.0);
+    found.into_iter().take(count).map(|(v, r)| Notes::from_release(r, &v)).collect()
+}
+
 /// Sections of a Keep-a-Changelog file: `(version, date, body)`, file order.
 fn changelog_sections(text: &str) -> Vec<(String, String, String)> {
     let mut out: Vec<(String, String, String)> = Vec::new();
@@ -188,6 +202,31 @@ pub fn own(installed: &str) -> Vec<Notes> {
             let n = Notes::parse(this, "", &body);
             if n.has_entries() {
                 notes.insert(0, n);
+            }
+        }
+    }
+    notes
+}
+
+/// The Platform Manager's own notes for this version and the `count` - 1
+/// before it, newest first, from the changelog built into it: "What's new"
+/// on About when no newer version is offered.
+pub fn recent_own(count: usize) -> Vec<Notes> {
+    let this = crate::updates::manager_version();
+    let mut notes: Vec<Notes> = changelog_sections(OWN_CHANGELOG)
+        .into_iter()
+        .filter(|(v, _, _)| v != "Unreleased" && releases::compare(v, this).is_le())
+        .take(count)
+        .map(|(v, d, b)| Notes::parse(&v, &d, &b))
+        .collect();
+    // A build made before its release section was written carries its
+    // changes under Unreleased.
+    if !notes.iter().any(|n| n.version == this) {
+        if let Some((_, _, body)) = changelog_sections(OWN_CHANGELOG).into_iter().find(|(v, _, _)| v == "Unreleased") {
+            let n = Notes::parse(this, "", &body);
+            if n.has_entries() {
+                notes.insert(0, n);
+                notes.truncate(count);
             }
         }
     }
@@ -290,4 +329,12 @@ mod tests {
     fn the_built_in_changelog_parses() {
         assert!(!changelog_sections(OWN_CHANGELOG).is_empty());
     }
+    #[test]
+    fn recent_own_starts_at_this_version() {
+        let n = recent_own(3);
+        assert!(!n.is_empty() && n.len() <= 3);
+        assert_eq!(n[0].version, crate::updates::manager_version());
+        assert!(n.windows(2).all(|w| releases::compare(&w[0].version, &w[1].version).is_gt()));
+    }
+
 }

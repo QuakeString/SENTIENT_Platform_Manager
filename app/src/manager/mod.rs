@@ -1688,6 +1688,16 @@ impl Manager {
     }
 
     /// Open the Update screen on a product's release notes.
+    /// About's "What's new": the notes in a dialog over About, without
+    /// switching to Update. With a newer version offered, its notes (as on
+    /// Update); else this version's own.
+    fn about_whats_new(&mut self, cx: &mut Context<Self>) {
+        match self.updates.read(cx).manager().cloned() {
+            Some(o) => update::open_notes("Platform Manager", crate::updates::manager_version(), &o, cx),
+            None => update::open_own_notes(cx),
+        }
+    }
+
     fn whats_new(&mut self, product: update::Product, cx: &mut Context<Self>) {
         let page = self.update_page(cx);
         page.update(cx, |p, cx| p.show_notes(product, cx));
@@ -2375,7 +2385,7 @@ impl Manager {
                 if self.about.is_none() {
                     let updates = self.updates.clone();
                     let page = cx.new(|cx| about::AboutPage::new(updates, cx));
-                    self._subscriptions.push(cx.subscribe(&page, |this, _, _: &about::ShowWhatsNew, cx| this.whats_new(update::Product::Manager, cx)));
+                    self._subscriptions.push(cx.subscribe(&page, |this, _, _: &about::ShowWhatsNew, cx| this.about_whats_new(cx)));
                     self.about = Some(page);
                 }
                 self.about.clone().unwrap().into_any_element()
