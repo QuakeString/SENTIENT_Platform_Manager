@@ -1370,6 +1370,20 @@ pub(crate) fn open_notes(product_name: &'static str, installed: &str, offer: &cr
     );
 }
 
+/// "What's new" on About with no newer Platform Manager offered: this
+/// version's notes (and a few before it), from its built-in changelog, in
+/// the same dialog. The page stays where it is.
+pub(crate) fn open_own_notes(cx: &mut App) {
+    let version = crate::updates::manager_version();
+    let intro = t!("You have {installed}.", installed = version);
+    let notes = crate::notes::recent_own(5);
+    let view = cx.new(|_| NotesDialog { intro, notes, fallback: String::new() });
+    crate::modal::open(
+        crate::modal::Modal { title: t!("What's new in {product} {version}", product = "Platform Manager", version = version).into(), body: view.into(), width: 680., icon: None, on_close: None },
+        cx,
+    );
+}
+
 struct NotesDialog {
     intro: String,
     notes: Vec<crate::notes::Notes>,
