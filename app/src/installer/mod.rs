@@ -13,6 +13,7 @@ pub(crate) use plan::{Host as PlanHost, InstallPlan, InstallSecrets, Shortcuts, 
 
 #[cfg(windows)]
 pub use plan::provision_clickhouse_wsl;
+pub use plan::new_db_password;
 
 use gpui_kit::component::scroll::ScrollableElement as _;
 use std::collections::{HashMap, HashSet};
@@ -282,15 +283,16 @@ impl Installer {
             data_dir: input(window, cx, if windows { r"C:\PostgreSQL\18" } else { "" }),
             pg_db: input(window, cx, &d.db_name),
             pg_user: input(window, cx, &d.db_user),
-            // The database passwords start as the default ("sentient"):
-            // the databases listen on 127.0.0.1 only (Docker publishes their
-            // ports there; natively they listen on localhost).
-            pg_password: secret_with(window, cx, &d.db_password),
+            // SENTIENT's database passwords start random (plan::new_db_password),
+            // not the public default "sentient"; the databases listen on
+            // 127.0.0.1 only as well (Docker publishes their ports there;
+            // natively they listen on localhost).
+            pg_password: secret_with(window, cx, &plan::new_db_password()),
             pg_admin_password: secret_with(window, cx, &d.db_password),
             pg_port: input(window, cx, &d.pg_port.to_string()),
             ch_db: input(window, cx, &d.ch_db),
             ch_user: input(window, cx, &d.ch_user),
-            ch_password: secret_with(window, cx, &d.ch_password),
+            ch_password: secret_with(window, cx, &plan::new_db_password()),
             ch_http_port: input(window, cx, &d.ch_http_port.to_string()),
             ch_native_port: input(window, cx, &d.ch_native_port.to_string()),
             http_port: input(window, cx, &d.http_port.to_string()),

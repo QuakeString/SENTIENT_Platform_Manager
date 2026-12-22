@@ -364,6 +364,55 @@ impl Tuning {
     }
 }
 
+/// The ClickHouse users drop-in of a Docker stack (users.d), as SENTIENT's
+/// own docker/clickhouse/users.d/sentient-users.xml (#391): SENTIENT's user
+/// `user` keeps every right on its data but no external sources
+/// (postgresql(), url(), remote(), file(), s3(): through them the ClickHouse
+/// account was a way into PostgreSQL), no user management, temporary tables,
+/// dictionaries, named collections or secrets in output. `sentient_admin`
+/// has every right, from inside the ClickHouse container only. Merged over the
+/// user the image creates from CLICKHOUSE_USER / CLICKHOUSE_PASSWORD. No
+/// double hyphen in its comment: XML forbids it and ClickHouse then refuses
+/// the whole file.
+pub fn clickhouse_users_xml(user: &str) -> String {
+    let user = if user.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !user.is_empty() { user } else { "sentient" };
+    format!(
+        "<?xml version=\"1.0\"?>\n\
+<!-- Written by the SENTIENT Platform Manager: rights of the ClickHouse users of this stack.\n\
+     {user}: SENTIENT's account, every right on its data but no external sources,\n\
+     user management, temporary tables, dictionaries, named collections or secrets.\n\
+     sentient_admin: maintenance, from inside the ClickHouse container only, e.g.\n\
+       docker exec -it <clickhouse container> clickhouse-client -u sentient_admin -->\n\
+<clickhouse>\n\
+    <users>\n\
+        <{user}>\n\
+            <access_management>0</access_management>\n\
+            <grants>\n\
+                <query>GRANT ALL ON *.*</query>\n\
+                <query>REVOKE SOURCES ON *.*</query>\n\
+                <query>REVOKE ACCESS MANAGEMENT ON *.*</query>\n\
+                <query>REVOKE CREATE TEMPORARY TABLE ON *.*</query>\n\
+                <query>REVOKE CREATE DICTIONARY, dictGet ON *.*</query>\n\
+                <query>REVOKE NAMED COLLECTION ADMIN ON *</query>\n\
+                <query>REVOKE displaySecretsInShowAndSelect ON *.*</query>\n\
+                <query>REVOKE SYSTEM SHUTDOWN, SYSTEM FAILPOINT, SYSTEM THREAD FUZZER ON *.*</query>\n\
+            </grants>\n\
+        </{user}>\n\
+        <sentient_admin>\n\
+            <no_password/>\n\
+            <networks>\n\
+                <ip>::1</ip>\n\
+                <ip>127.0.0.1</ip>\n\
+            </networks>\n\
+            <profile>default</profile>\n\
+            <quota>default</quota>\n\
+            <access_management>1</access_management>\n\
+        </sentient_admin>\n\
+    </users>\n\
+</clickhouse>\n"
+    )
+}
+
 /// The `config.d` drop-in the reference compose inlines for ClickHouse, with
 /// optional port overrides for a native install (a container remaps ports
 /// from the outside instead). Same content in both engines on purpose.
@@ -448,6 +497,19 @@ pub fn validate_password(what: &str, value: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_clickhouse_users_file_is_valid_xml_and_locks_the_app_user() {
+        let x = clickhouse_users_xml("sentient");
+        // XML forbids a double hyphen inside a comment; ClickHouse then refuses the file.
+        let comment = &x[x.find("<!--").unwrap() + 4..x.find("-->").unwrap()];
+        assert!(!comment.contains("--"), "{comment}");
+        assert!(x.contains("<sentient>") && x.contains("REVOKE SOURCES ON *.*") && x.contains("<no_password/>"));
+        // A user name that isn't a plain name falls back rather than breaking the XML.
+        assert!(clickhouse_users_xml("bad<name").contains("<sentient>"));
+        assert!(clickhouse_users_xml("telemetry_1").contains("<telemetry_1>"));
+    }
+
     use super::*;
 
     #[test]

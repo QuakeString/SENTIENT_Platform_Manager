@@ -331,6 +331,10 @@ impl DeployConfig {
     pub fn ch_config_path(&self) -> String {
         format!("{}/clickhouse-sentient.xml", self.stack_dir())
     }
+    /// The ClickHouse users drop-in beside it (stack::clickhouse_users_xml).
+    pub fn ch_users_path(&self) -> String {
+        format!("{}/clickhouse-users.xml", self.stack_dir())
+    }
     fn compose_cmd(&self, sub: &str) -> String {
         match &self.external {
             Some(ext) => {
@@ -451,13 +455,16 @@ fn clickhouse_service(cfg: &DeployConfig) -> String {
     let mut y = String::new();
     y.push_str(&format!("  clickhouse:\n    image: {}\n    container_name: {}\n    restart: unless-stopped\n", yq(CH_IMAGE), n.ch));
     y.push_str(&format!(
-        "    environment:\n      CLICKHOUSE_DB: {}\n      CLICKHOUSE_USER: {}\n      CLICKHOUSE_PASSWORD: {}\n      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: \"1\"\n",
+        // No CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: SENTIENT's account does not
+        // manage users; its rights are in the users drop-in (ch_users_path).
+        "    environment:\n      CLICKHOUSE_DB: {}\n      CLICKHOUSE_USER: {}\n      CLICKHOUSE_PASSWORD: {}\n",
         yq(&cfg.ch_db), yq(&cfg.ch_user), yq(&cfg.ch_password)
     ));
     y.push_str("    ulimits:\n      nofile:\n        soft: 262144\n        hard: 262144\n");
     y.push_str(&format!(
-        "    volumes:\n      - clickhouse_data:/var/lib/clickhouse\n      - {}\n",
-        yq(&format!("{}:/etc/clickhouse-server/config.d/sentient.xml:ro", cfg.ch_config_path()))
+        "    volumes:\n      - clickhouse_data:/var/lib/clickhouse\n      - {}\n      - {}\n",
+        yq(&format!("{}:/etc/clickhouse-server/config.d/sentient.xml:ro", cfg.ch_config_path())),
+        yq(&format!("{}:/etc/clickhouse-server/users.d/sentient-users.xml:ro", cfg.ch_users_path()))
     ));
     let bind = if cfg.db_loopback { "127.0.0.1:" } else { "" };
     y.push_str(&format!("    ports:\n      - \"{bind}{}:8123\"\n      - \"{bind}{}:9000\"\n", cfg.ch_http_port, cfg.ch_native_port));
@@ -858,6 +865,7 @@ fn write_stack_files_exact(sink: &ProgressFn, cfg: &DeployConfig) -> Result<(), 
     write_private_host_file(sink, &cfg.compose_path(), &compose(cfg))?;
     if cfg.flavor.uses_clickhouse() {
         write_host_file(sink, &cfg.ch_config_path(), &stack::clickhouse_config_xml(&cfg.ch, None, None))?;
+        write_host_file(sink, &cfg.ch_users_path(), &stack::clickhouse_users_xml(&cfg.ch_user))?;
     }
     Ok(())
 }
@@ -934,6 +942,7 @@ pub fn deploy_clickhouse(sink: ProgressFn, cfg: &DeployConfig) -> Result<(), Str
     sink(Progress::Step { name: "Writing the ClickHouse configuration".into() });
     write_private_host_file(&sink, &cfg.compose_path(), &compose_clickhouse_only(cfg))?;
     write_host_file(&sink, &cfg.ch_config_path(), &stack::clickhouse_config_xml(&cfg.ch, None, None))?;
+    write_host_file(&sink, &cfg.ch_users_path(), &stack::clickhouse_users_xml(&cfg.ch_user))?;
     bail_if_cancelled!();
     sink(Progress::Step { name: "Pulling the ClickHouse image".into() });
     run_stream(&sink, &cfg.compose_cmd("pull"))?;
@@ -1203,9 +1212,10 @@ fn remove_stack_files(cfg: &DeployConfig) {
     #[cfg(windows)]
     {
         let _ = run_output(&format!(
-            "rm -f {} {}; rmdir {} 2>/dev/null; true",
+            "rm -f {} {} {}; rmdir {} 2>/dev/null; true",
             shell_quote(&cfg.compose_path()),
             shell_quote(&cfg.ch_config_path()),
+            shell_quote(&cfg.ch_users_path()),
             shell_quote(&cfg.stack_dir())
         ));
     }
@@ -1213,6 +1223,7 @@ fn remove_stack_files(cfg: &DeployConfig) {
     {
         let _ = std::fs::remove_file(cfg.compose_path());
         let _ = std::fs::remove_file(cfg.ch_config_path());
+        let _ = std::fs::remove_file(cfg.ch_users_path());
         let _ = std::fs::remove_dir(cfg.stack_dir()); // only if now empty
     }
 }
@@ -2760,6 +2771,7 @@ mod tests {
 
 #[cfg(test)]
 mod vm_timeout_tests {
+
     use super::*;
 
     #[test]
