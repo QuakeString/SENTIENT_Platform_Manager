@@ -755,6 +755,23 @@ pub fn run(record: &InstallationRecord, prefs: &BackupPrefs, passphrase: Option<
     run_as(record, prefs, passphrase, automatic, None, sink)
 }
 
+/// `<base>.sentient-backup` in `folder`, or `<base>-2`, `-3`, ... when a
+/// backup of that name (or its split parts or key) is there already: two
+/// backups in the same minute had the same name, and the second replaced
+/// the first.
+fn unused_name(folder: &std::path::Path, base: &str) -> std::path::PathBuf {
+    let taken = |b: &str| {
+        ["sentient-backup", "sentient-backup.001", "sentient-key"].iter().any(|ext| folder.join(format!("{b}.{ext}")).exists())
+    };
+    let mut name = base.to_string();
+    let mut n = 2;
+    while taken(&name) {
+        name = format!("{base}-{n}");
+        n += 1;
+    }
+    folder.join(format!("{name}.sentient-backup"))
+}
+
 /// [`run`] into a file named `<name>.sentient-backup` (a restore's safety
 /// backup, `sentient-before-restore-<stamp>`).
 pub fn run_as(record: &InstallationRecord, prefs: &BackupPrefs, passphrase: Option<String>, automatic: bool, name: Option<&str>, sink: ProgressFn) -> Result<Made, String> {
@@ -763,7 +780,7 @@ pub fn run_as(record: &InstallationRecord, prefs: &BackupPrefs, passphrase: Opti
     let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M");
     let output = match name {
         Some(n) => prefs.folder.join(format!("{n}.sentient-backup")),
-        None => prefs.folder.join(format!("{}sentient-{stamp}.sentient-backup", if automatic { "auto-" } else { "" })),
+        None => unused_name(&prefs.folder, &format!("{}sentient-{stamp}", if automatic { "auto-" } else { "" })),
     };
     let mut selection = match prefs.preset {
         Preset::Everything => Selection::full(),
@@ -986,6 +1003,23 @@ mod tests {
 
 #[cfg(test)]
 mod details_tests {
+
+    #[test]
+    fn a_second_backup_in_the_same_minute_gets_its_own_name() {
+        let dir = std::env::temp_dir().join(format!("spm-backup-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = super::unused_name(&dir, "sentient-2026-12-22_1530");
+        assert_eq!(first.file_name().unwrap(), "sentient-2026-12-22_1530.sentient-backup");
+        std::fs::write(&first, b"x").unwrap();
+        let second = super::unused_name(&dir, "sentient-2026-12-22_1530");
+        assert_eq!(second.file_name().unwrap(), "sentient-2026-12-22_1530-2.sentient-backup");
+        std::fs::write(dir.join("sentient-2026-12-22_1530-2.sentient-key"), b"k").unwrap();
+        let third = super::unused_name(&dir, "sentient-2026-12-22_1530");
+        assert_eq!(third.file_name().unwrap(), "sentient-2026-12-22_1530-3.sentient-backup");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::part_name;
 
     #[test]

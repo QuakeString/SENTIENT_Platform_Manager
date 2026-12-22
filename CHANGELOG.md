@@ -15,6 +15,26 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.29] - 2026-12-22
+
+SENTIENT's ClickHouse account loses what it doesn't need, new installs get random database passwords, and backups never overwrite each other.
+
+### Security
+- Docker installs (Linux, Windows, and the ClickHouse a Windows native install
+  runs in WSL): SENTIENT's ClickHouse account keeps every right on its data but
+  loses external sources (`postgresql()`, `url()`, `remote()`, `file()`,
+  `s3()`), user management, temporary tables, dictionaries, named collections
+  and secrets in output, as in SENTIENT 4.4.3.24's own Docker files. Through
+  those, the account was a way into PostgreSQL. A `sentient_admin` account
+  with every right works from inside the ClickHouse container only. Existing
+  installs get it on their next update.
+- New installs get random database passwords (PostgreSQL and ClickHouse)
+  instead of the public default `sentient`.
+
+### Fixed
+- Two backups in the same minute no longer get the same name: the second
+  replaced the first. It is now named `…-2`, `…-3`.
+
 ## [0.9.28] - 2026-12-15
 
 "What's new" for SENTIENT and the gateway, always on the Update page, and About shows its notes in place.

@@ -1023,7 +1023,7 @@ pub fn run(record: InstallationRecord, c: Choice, facts: Facts, sink: ProgressFn
                         }
                     }
                 }
-                let files = if record.stack.external.is_some() { Vec::new() } else { vec![record.stack.compose_path(), record.stack.ch_config_path()] };
+                let files = if record.stack.external.is_some() { Vec::new() } else { vec![record.stack.compose_path(), record.stack.ch_config_path(), record.stack.ch_users_path()] };
                 note(run_shell(&nested, &removal::docker_script(&n, &parts, &files)), "SENTIENT's containers");
                 if parts.postgres && (parts.clickhouse || !facts.has_clickhouse) {
                     let _ = std::fs::remove_dir(record.stack.stack_dir());

@@ -656,6 +656,16 @@ pub fn safe_update_to(sink: ProgressFn, cfg: &DeployConfig, target: Option<&str>
         run(&sink, &format!("docker tag {} {}", shell_quote(id), shell_quote(&previous_tag)))?;
     }
 
+    // The stack files as this Platform Manager writes them (an install from an
+    // older one gets what it has since: the ClickHouse users drop-in that
+    // takes external sources and user management from SENTIENT's account).
+    // The containers pick them up when they start again below.
+    if cfg.external.is_none() {
+        if let Err(e) = write_stack_files(&sink, cfg) {
+            log(&sink, format!("The compose file was not refreshed ({e}); the update goes on with the one there."));
+        }
+    }
+
     step(&sink, "Getting the new SENTIENT image");
     match target.filter(|t| *t != cfg.image) {
         Some(t) => {

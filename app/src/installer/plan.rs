@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use argon2::password_hash::{PasswordHasher, SaltString, rand_core::OsRng};
+use argon2::password_hash::{PasswordHasher, SaltString, rand_core::{OsRng, RngCore}};
 use sentient_installer_core::distro::{self, DeployConfig};
 use sentient_installer_core::native::{self, ArtifactSource, NativeConfig};
 use sentient_installer_core::progress::{Progress, ProgressFn};
@@ -848,6 +848,17 @@ pub fn run(mut plan: InstallPlan, sink: ProgressFn) -> Result<(), String> {
     }
     sink(Progress::Done { message: t!("SENTIENT is running at {url}", url = url) });
     Ok(())
+}
+
+
+/// A database password for a new install: 24 random bytes as hex (letters
+/// and digits only, safe in a URL, YAML and XML). The old default
+/// "sentient" was public; with it, anything that reached the databases could
+/// sign in.
+pub fn new_db_password() -> String {
+    let mut b = [0u8; 24];
+    OsRng.fill_bytes(&mut b);
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 #[cfg(test)]
