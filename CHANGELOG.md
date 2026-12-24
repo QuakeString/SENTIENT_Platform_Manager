@@ -15,6 +15,8 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.30] - 2026-12-24
+
 The gateway installs as a native service or a Docker container, on this computer and on a server.
 
 ### Added
