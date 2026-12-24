@@ -145,7 +145,7 @@ done
 # Docker, a compose container, a native package service, one whose
 # settings are closed to this account, one by hand, the Windows service,
 # and the older Python gateway beside none and beside ours.
-GATEWAY_FIXTURES=${GATEWAY_FIXTURES-"docker compose native native-unreadable native-hand windows legacy docker-legacy"}
+GATEWAY_FIXTURES=${GATEWAY_FIXTURES-"docker compose native native-unreadable native-hand windows legacy docker-legacy none none-nodocker none-nonative none-neither"}
 for g in $GATEWAY_FIXTURES; do for w in $WIDTHS; do for s in $SCALES; do for t in $THEMES; do list+=("local gateway $w $s $t SPM_DEBUG_GATEWAY=$g+SPM_DEBUG_GATEWAY_OFFER=4.16.3"); done; done; done; done
 # The Update page's gateway line: ours in Docker, a package service (off,
 # with its reason) and the older Python gateway (with its (i)).
@@ -156,7 +156,7 @@ for g in ${UPDATE_GATEWAY_FIXTURES-docker native legacy}; do for w in $WIDTHS; d
 for r in ${MAINT_RECORDS-docker docker-same}; do for g in ${MAINT_GATEWAY_FIXTURES-docker legacy}; do for w in ${MAINT_WIDTHS-900 1200}; do for s in $SCALES; do for t in $THEMES; do list+=("maint $r $w $s $t SPM_DEBUG_GATEWAY=$g+SPM_DEBUG_GATEWAY_OFFER=4.16.3+SPM_DEBUG_MANAGER_INSTALLED=1+SPM_DEBUG_BROKEN=0"); done; done; done; done; done
 if [ -n "${INSTANCE:-}" ]; then
   for g in ${REMOTE_UPDATE_GATEWAY_FIXTURES-docker legacy}; do for w in $WIDTHS; do for s in $SCALES; do for t in $THEMES; do list+=("remote update $w $s $t SPM_DEBUG_REMOTE_GATEWAY=$g+SPM_DEBUG_GATEWAY_OFFER=4.16.3"); done; done; done; done
-  for g in ${REMOTE_GATEWAY_FIXTURES-native native-unreadable docker-legacy}; do for w in $WIDTHS; do for s in $SCALES; do for t in $THEMES; do list+=("remote gateway $w $s $t SPM_DEBUG_REMOTE_GATEWAY=$g+SPM_DEBUG_GATEWAY_OFFER=4.16.3"); done; done; done; done
+  for g in ${REMOTE_GATEWAY_FIXTURES-native native-unreadable docker-legacy none none-nodocker none-neither}; do for w in $WIDTHS; do for s in $SCALES; do for t in $THEMES; do list+=("remote gateway $w $s $t SPM_DEBUG_REMOTE_GATEWAY=$g+SPM_DEBUG_GATEWAY_OFFER=4.16.3"); done; done; done; done
 fi
 # SENTIENT stopped (Windows Docker with its distro stopped, any Docker
 # install with the stack down): Status's Database card, Statistics'

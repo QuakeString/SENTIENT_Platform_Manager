@@ -2408,8 +2408,11 @@ impl std::fmt::Debug for GatewaySecrets {
 /// The install job's arguments: what the command line may carry (the
 /// platform's host and port, the release), never a secret ([`GatewaySecrets`]
 /// went ahead on standard input, `--staged` takes them there).
-pub fn gateway_install_args(host: &str, port: u16, version: &str) -> Vec<String> {
-    let mut a = vec!["gateway-install".to_string(), host.to_string(), port.to_string()];
+/// `native`: from the gateway's package, a job of its own name: an agent too
+/// old for it refuses it, where an option would be passed over and Docker
+/// used.
+pub fn gateway_install_args(host: &str, port: u16, version: &str, native: bool) -> Vec<String> {
+    let mut a = vec![if native { "gateway-install-native" } else { "gateway-install" }.to_string(), host.to_string(), port.to_string()];
     if !version.is_empty() {
         a.push("--version".into());
         a.push(version.to_string());
@@ -2420,14 +2423,15 @@ pub fn gateway_install_args(host: &str, port: u16, version: &str) -> Vec<String>
 
 /// Install the gateway on the server: the secrets on the agent's standard
 /// input first (kept there in a file only root reads; on Windows only SYSTEM
-/// and the Administrators), then the install as a job of its own (Docker on
-/// Linux, the gateway's installer on Windows), followed to its end. Blocking.
-pub fn gateway_install(inst: &Instance, host: &str, port: u16, version: &str, secrets: GatewaySecrets, sink: &ProgressFn) -> Result<(), String> {
+/// and the Administrators), then the install as a job of its own (the
+/// gateway's package (`native`) or Docker on Linux, its installer on
+/// Windows), followed to its end. Blocking.
+pub fn gateway_install(inst: &Instance, host: &str, port: u16, version: &str, native: bool, secrets: GatewaySecrets, sink: &ProgressFn) -> Result<(), String> {
     let line = serde_json::to_string(&secrets).map_err(|e| e.to_string())?;
     drop(secrets);
     job_on_stdin(inst, &["--json".to_string(), "gateway-install-secrets".to_string()], &format!("{line}\n"))?;
     drop(line);
-    let args = gateway_install_args(host, port, version);
+    let args = gateway_install_args(host, port, version, native);
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     start_job(inst, &a).and_then(|id| follow(inst, &id, sink))
 }
@@ -3096,8 +3100,9 @@ mod tests {
         let token = "Xk7pQ2mW9rTzL4vB8nYd";
         let pw = "Page-Pw-2718";
         let secrets = super::GatewaySecrets { token: token.into(), ui_password: pw.into() };
-        let argv = super::gateway_install_args("192.168.2.10", 1883, "4.16.2");
+        let argv = super::gateway_install_args("192.168.2.10", 1883, "4.16.2", false);
         assert_eq!(argv, vec!["gateway-install", "192.168.2.10", "1883", "--version", "4.16.2", "--staged"]);
+        assert_eq!(super::gateway_install_args("192.168.2.10", 1883, "4.16.2", true)[0], "gateway-install-native");
         assert!(argv.iter().all(|a| !a.contains(token) && !a.contains(pw)), "{argv:?}");
         // The secrets themselves never print.
         assert!(!format!("{secrets:?}").contains(token) && !format!("{secrets:?}").contains(pw));
@@ -3244,7 +3249,7 @@ mod tests {
     /// line the agent with the host, port and release only, each quoted.
     #[test]
     fn the_windows_gateway_install_runs_as_a_task_with_no_secret() {
-        let argv = gateway_install_args("192.168.2.10", 1883, "4.16.3");
+        let argv = gateway_install_args("192.168.2.10", 1883, "4.16.3", false);
         let a: Vec<&str> = argv.iter().map(String::as_str).collect();
         assert_eq!(win_run_for(&a, false), WinRun::System);
         assert_eq!(win_run_for(&a, true), WinRun::UserTask);
@@ -3598,7 +3603,7 @@ mod tests {
         ready(&inst).unwrap();
         let token = "e2e-gw-token-7Qx2Lp9V".to_string();
         let page = "e2e-page-Pw-3kT8".to_string();
-        gateway_install(&inst, "192.168.122.1", 1883, &version, GatewaySecrets { token: token.clone(), ui_password: page.clone() }, &sink).unwrap();
+        gateway_install(&inst, "192.168.122.1", 1883, &version, false, GatewaySecrets { token: token.clone(), ui_password: page.clone() }, &sink).unwrap();
         let svc = win::ps(&inst, "(Get-Service SentientGateway).Status").unwrap();
         eprintln!("service: {}", svc.trim());
         assert!(svc.contains("Running"), "{svc}");
@@ -3609,6 +3614,69 @@ mod tests {
             "Get-ChildItem -Recurse -File -ErrorAction SilentlyContinue 'C:\\ProgramData\\SENTIENT','C:\\Windows\\Temp','C:\\Windows\\SystemTemp' | Select-String -SimpleMatch -List -Pattern '{token}','{page}' | ForEach-Object {{ $_.Path }}"
         )).unwrap_or_default();
         assert!(hits.trim().is_empty(), "a secret was found in: {hits}");
+    }
+
+    /// End to end against a Linux server with systemd and no gateway
+    /// (SPM_E2E_LINUX="host", SPM_E2E_LINUX_USER with sudo, SPM_E2E_KEY,
+    /// SPM_AGENT_DIR with the static agent, SPM_E2E_GW_VERSION,
+    /// SPM_E2E_GW_HOST and SPM_E2E_GW_TOKEN: a SENTIENT and a gateway device
+    /// of it; SPM_E2E_GW_WAY=native|docker): install, check it runs that way
+    /// and is connected, that the token is in no log, then remove it.
+    #[test]
+    #[ignore]
+    fn installs_the_gateway_on_a_linux_server() {
+        let host = std::env::var("SPM_E2E_LINUX").expect("SPM_E2E_LINUX");
+        let version = std::env::var("SPM_E2E_GW_VERSION").expect("SPM_E2E_GW_VERSION");
+        let (to, token) = (std::env::var("SPM_E2E_GW_HOST").unwrap(), std::env::var("SPM_E2E_GW_TOKEN").unwrap());
+        let native = std::env::var("SPM_E2E_GW_WAY").as_deref() != Ok("docker");
+        let mut inst = Instance {
+            id: "e2e-linux".into(),
+            name: "e2e linux".into(),
+            color: PALETTE[0].into(),
+            os: Os::Linux,
+            host: host.clone(),
+            port: 22,
+            user: std::env::var("SPM_E2E_LINUX_USER").unwrap_or_else(|_| "root".into()),
+            auth: Auth::Key,
+            key_file: Some(std::env::var("SPM_E2E_KEY").unwrap().into()),
+            key_has_passphrase: false,
+            host_key: None,
+            detected: None,
+        };
+        let (keys, fp) = scan(&host, 22).unwrap();
+        trust(&keys).unwrap();
+        inst.host_key = Some(fp);
+        inst.detected = Some(detect(&inst, None).unwrap());
+        let sink: ProgressFn = std::sync::Arc::new(|p| eprintln!("  {p:?}"));
+        deploy(&inst, &sink).unwrap();
+        ready(&inst).unwrap();
+        let before = gateway(&inst).unwrap();
+        eprintln!("before: {before:?}");
+        assert_eq!(before["installed"], "false");
+        assert!(!native || !before["native"].starts_with("no/"), "{}", before["native"]);
+        gateway_install(&inst, &to, 1883, &version, native, GatewaySecrets { token: token.clone(), ui_password: String::new() }, &sink).unwrap();
+        let after = gateway(&inst).unwrap();
+        eprintln!("after: {after:?}");
+        assert_eq!((after["kind"].as_str(), after["running"].as_str(), after["version"].as_str()), (if native { "service" } else { "docker" }, "true", version.as_str()));
+        assert_eq!(after["host"], to);
+        assert!(after["recorded"] == "true" || after["managed"] == "true");
+        // A container's read may not say (None).
+        let connected = gateway_settings(&inst).unwrap().connected;
+        assert!(connected == Some(true) || (!native && connected.is_none()), "{connected:?}");
+        // The token to look for in a file: sudo logs its command line. The
+        // host is looked for the same way, to know the search finds things.
+        let home = home(&inst).unwrap();
+        let find = |what: &str| {
+            let f = format!("{home}/.e2e-find");
+            put_text(&inst, &f, &format!("{what}\n")).unwrap();
+            let hits = sudo_run(&inst, &format!("{{ journalctl --no-pager | grep -F -f {f}; grep -rlF -f {f} /var/lib/sentient-platform-manager /var/log /tmp 2>/dev/null; }}; rm -f {f}"), None).unwrap();
+            hits.trim().to_string()
+        };
+        assert!(!find(&to).is_empty(), "the search finds nothing at all");
+        let hits = find(&token);
+        assert!(hits.is_empty(), "the token was found in: {hits}");
+        start_job(&inst, &["gateway-remove"]).and_then(|id| follow(&inst, &id, &sink)).unwrap();
+        assert_eq!(gateway(&inst).unwrap()["installed"], "false");
     }
 
     /// An account without sudo (SPM_E2E_NOSUDO="user", same key): the agent

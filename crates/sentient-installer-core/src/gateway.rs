@@ -9,10 +9,13 @@
 //! silently; it registers the SentientGateway service and keeps the
 //! configuration and the local page's password across updates.
 //!
-//! Linux: the image quakestring/sentient-gateway-rs, run by Docker as the
-//! container `sentient-gateway` with named volumes and the host network (so
-//! a SENTIENT on this computer is 127.0.0.1). An update starts the new tag
-//! with the same settings and volumes.
+//! Linux, as the install chose (crate::gateway_package::RunsAs):
+//! - the gateway's package (deb, rpm or Arch, from the same releases), which
+//!   registers the service `sentient-gateway` (crate::distro::gateway_native);
+//! - the image quakestring/sentient-gateway-rs, run by Docker as the
+//!   container `sentient-gateway` with named volumes and the host network (so
+//!   a SENTIENT on this computer is 127.0.0.1). An update starts the new tag
+//!   with the same settings and volumes.
 
 use crate::progress::{Progress, ProgressFn};
 use crate::releases::{self, Release};
@@ -184,14 +187,14 @@ pub fn update_blocker(s: &Status, version: &str, has_installer: bool, windows: b
         "docker" => None,
         "service" => Some(match &s.package {
             Some(p) => format!(
-                "This gateway came from the package {p}: update it with the system's package manager, using the package in the gateway-{version} release. The Platform Manager does not update a gateway installed without Docker yet."
+                "This gateway came from the package {p}, and the list of the gateway-{version} release's Linux packages could not be had: check for updates again later, or update it with the system's package manager."
             ),
             None => format!(
-                "This gateway runs as the service {} without a package: run the new version's sentient-gateway --install as administrator (it stops the service, replaces the program and starts it again). The Platform Manager does not update a gateway installed without Docker yet.",
+                "This gateway runs as the service {} without a package: run the new version's sentient-gateway --install as administrator (it stops the service, replaces the program and starts it again). The Platform Manager updates a gateway installed from its package only.",
                 s.service.as_deref().unwrap_or("?")
             ),
         }),
-        "process" => Some("This gateway runs as a plain program that no service started: replace that program by hand. The Platform Manager updates a gateway in Docker or a Windows service only.".into()),
+        "process" => Some("This gateway runs as a plain program that no service started: replace that program by hand. The Platform Manager updates a gateway in Docker, from its package or a Windows service only.".into()),
         _ if !has_installer => Some(format!("Gateway {version} has no Windows installer.")),
         _ => None,
     }
@@ -226,6 +229,9 @@ pub struct Offer {
     /// The Windows installer and its `.sha256`, when the release has them.
     pub installer: Option<releases::Asset>,
     pub checksum: Option<releases::Asset>,
+    /// Its Linux packages (crate::gateway_package) and their SHA256SUMS.
+    pub packages: Vec<releases::Asset>,
+    pub sums: Option<releases::Asset>,
     /// Its image ({IMAGE}:<version>) is not on Docker Hub yet: a gateway in
     /// Docker cannot take it ([`offer_blocker`]). False when not known.
     pub image_missing: bool,
@@ -261,6 +267,8 @@ pub fn newest_with(channel: releases::Channel, docker: bool, force: bool) -> Res
             page: String::new(),
             installer: None,
             checksum: None,
+            packages: Vec::new(),
+            sums: None,
             image_missing: false,
         }))
     };
@@ -303,7 +311,32 @@ pub fn offer_blocker(s: &Status, offer: &Offer, windows: bool) -> Option<String>
     if offer.image_missing && docker && !windows {
         return Some(crate::dockerhub::not_published(&offer.version));
     }
+    if packaged_service(s) && !windows && !offer.packages.is_empty() {
+        return None;
+    }
     update_blocker(s, &offer.version, offer.installer.is_some(), windows)
+}
+
+/// A native gateway from the gateway's package: updated with the package.
+pub fn packaged_service(s: &Status) -> bool {
+    s.kind() == "service" && s.package.is_some()
+}
+
+/// What an install could use here, none installed yet (Linux): Docker (its
+/// client answers without the daemon), and the gateway's package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanRun {
+    pub docker: bool,
+    pub native: Result<crate::gateway_package::Package, crate::gateway_package::NoPackage>,
+}
+
+pub fn can_run() -> CanRun {
+    let docker = crate::sys::host_command("docker").arg("--version").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|st| st.success());
+    #[cfg(windows)]
+    let native = Err(crate::gateway_package::NoPackage::Distro);
+    #[cfg(not(windows))]
+    let native = crate::distro::gateway_native::package_here();
+    CanRun { docker, native }
 }
 
 pub fn status() -> Status {
@@ -325,15 +358,20 @@ pub fn status() -> Status {
     }
 }
 
-/// Install `offer` with `settings` (none installed yet).
-pub fn install(sink: &ProgressFn, offer: &Offer, settings: &Settings) -> Result<(), String> {
+/// Install `offer` with `settings` (none installed yet). `runs_as`: on
+/// Linux; Windows has its service only. A native install runs as root.
+pub fn install(sink: &ProgressFn, offer: &Offer, settings: &Settings, runs_as: crate::gateway_package::RunsAs) -> Result<(), String> {
     #[cfg(windows)]
     {
+        let _ = runs_as;
         windows::install(sink, offer, Some(settings))
     }
     #[cfg(not(windows))]
     {
-        crate::distro::gateway_docker::install(sink, &offer.version, settings)
+        match runs_as {
+            crate::gateway_package::RunsAs::Native => crate::distro::gateway_native::install(sink, offer, settings),
+            crate::gateway_package::RunsAs::Docker => crate::distro::gateway_docker::install(sink, &offer.version, settings),
+        }
     }
 }
 
@@ -354,8 +392,10 @@ pub fn update(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
             return crate::distro::gateway_legacy::update(sink, &offer.version).map(|_| ());
         }
         if s.container.is_none() {
-            // A service or a program: said, never attempted.
-            let _ = sink;
+            if packaged_service(&s) && !offer.packages.is_empty() {
+                return crate::distro::gateway_native::update(sink, offer);
+            }
+            // A service by hand or a program: said, never attempted.
             return Err(offer_blocker(&s, offer, false).unwrap_or_else(|| "There is no gateway container to update.".into()));
         }
         crate::distro::gateway_docker::update(sink, &offer.version)
@@ -374,7 +414,9 @@ fn offer_of(r: &Release) -> Offer {
     let v = version_of(r);
     let installer = r.assets.iter().find(|a| a.name == format!("SentientGatewaySetup-{v}.exe")).cloned();
     let checksum = r.assets.iter().find(|a| a.name == format!("SentientGatewaySetup-{v}.exe.sha256")).cloned();
-    Offer { version: v, date: r.date(), notes: r.summary(), page: r.html_url.clone(), installer, checksum, image_missing: false }
+    let packages = r.assets.iter().filter(|a| crate::gateway_package::is_package_file(&a.name)).cloned().collect();
+    let sums = r.assets.iter().find(|a| a.name == "SHA256SUMS").cloned();
+    Offer { version: v, date: r.date(), notes: r.summary(), page: r.html_url.clone(), installer, checksum, packages, sums, image_missing: false }
 }
 
 /// Where the Windows service writes its log files, as the gateway resolves
@@ -1140,6 +1182,15 @@ mod tests {
         let win = Status { installed: true, managed: true, ..Status::default() };
         assert!(offer_blocker(&win, &offer, true).unwrap().contains("no Windows installer"));
         assert!(offer_blocker(&ours, &offer, true).unwrap().contains("Windows service"));
+        // A native gateway does not use the image: its package updates it,
+        // when the release's packages are known.
+        let native = Status { installed: true, service: Some("sentient-gateway.service".into()), package: Some("sentient-gateway".into()), ..Status::default() };
+        assert!(offer_blocker(&native, &offer, false).unwrap().contains("could not be had"));
+        let deb = releases::Asset { name: "sentient-gateway_4.16.3-1_amd64.deb".into(), browser_download_url: String::new(), size: 1, digest: None };
+        let with_deb = Offer { packages: vec![deb], ..offer.clone() };
+        assert_eq!(offer_blocker(&native, &with_deb, false), None);
+        let by_hand = Status { package: None, ..native };
+        assert!(offer_blocker(&by_hand, &with_deb, false).unwrap().contains("--install"));
         // Published: the usual answer.
         offer.image_missing = false;
         assert_eq!(offer_blocker(&ours, &offer, false), None);

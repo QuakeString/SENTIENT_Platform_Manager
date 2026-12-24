@@ -16,6 +16,7 @@ use gpui_kit::*;
 
 use crate::dbstatus::DbStatus;
 use crate::jobs::{Job, JobState};
+use sentient_installer_core::gateway_package::RunsAs;
 use crate::remote::{self, Instance, RemoteBackups, RemoteService, RemoteStatus};
 use crate::ui::{self, Tone};
 
@@ -86,33 +87,21 @@ fn gateway_offer_blocked(_windows: bool, busy: bool) -> Option<&'static str> {
     busy.then(busy_text)
 }
 
-/// Why the Gateway page's Install cannot run (its tooltip), or None:
-/// nothing the server can run (`runs`), an image not published yet (Linux),
-/// a release without its Windows installer (Windows).
-fn gateway_install_blocker(windows: bool, runs: &Result<(String, String), String>, offer: Option<&sentient_installer_core::gateway::Offer>) -> Option<String> {
-    runs.clone().err().or_else(|| {
-        offer.and_then(|o| {
-            if o.image_missing && !windows {
-                Some(sentient_installer_core::dockerhub::not_published(&o.version))
-            } else if windows && o.installer.is_none() {
-                Some(t!("Gateway {version} has no Windows installer.", version = o.version))
-            } else {
-                None
-            }
-        })
-    })
-}
-
 /// The steps a remote gateway install shows, after connecting and the token:
-/// Docker's pull and start on Linux, the installer's download and run on
-/// Windows (the agent's own step names, crate::gateway's windows::install).
-fn gateway_install_steps(windows: bool, version: &str) -> Vec<sentient_installer_core::progress::PlanStep> {
+/// Docker's pull and start or the package's download, install and start on
+/// Linux, the installer's download and run on Windows (the agent's own step
+/// names, crate::gateway's windows::install).
+fn gateway_install_steps(windows: bool, native: bool, version: &str) -> Vec<sentient_installer_core::progress::PlanStep> {
     use sentient_installer_core::progress::PlanStep;
     if windows {
         vec![
             PlanStep::new(format!("Downloading Sentient Gateway {version}")).when(&["Downloading Sentient Gateway"]).weight(3.),
             PlanStep::new(format!("Installing Sentient Gateway {version}")).weight(2.),
         ]
+    } else if native {
+        let mut steps = crate::manager::gateway::package_steps(version);
+        steps.push(PlanStep::new(format!("Starting Sentient Gateway {version}")));
+        steps
     } else {
         vec![
             PlanStep::new(format!("Pulling {}:{version}", sentient_installer_core::gateway::IMAGE)).weight(3.),
@@ -3496,27 +3485,29 @@ impl RemotePages {
         cx.notify();
     }
 
+    /// What an install could use on the server, what "Runs as" offers of it,
+    /// and the way chosen.
+    fn gateway_ways(&self, get: &dyn Fn(&str) -> String) -> (crate::manager::gateway::CanRun, Result<crate::manager::gateway::InstallRunsAs, String>, Option<RunsAs>) {
+        let detected = self.inst.detected.as_ref().map(|d| (d.distro.as_str(), d.arch.as_str()));
+        let can = crate::manager::gateway::CanRun::of_line(get, detected);
+        let runs = crate::manager::gateway::install_runs_as(remote::is_windows(&self.inst), &can, &self.inst.name);
+        let way = runs.as_ref().ok().and_then(|r| self.gw_form.way(r));
+        (can, runs, way)
+    }
+
     /// No gateway on the server: the install form (crate::manager::gateway::
     /// InstallForm, as on this computer's page), "Runs as" with only what
     /// the server can run, and Install.
     fn gateway_install_panel(&self, get: &dyn Fn(&str) -> String, busy: bool, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme().clone();
         let windows = remote::is_windows(&self.inst);
-        let docker = match get("docker").as_str() {
-            "true" => Some(true),
-            "false" => Some(false),
-            _ => None,
-        };
-        let runs = crate::manager::gateway::install_runs_as(windows, docker, &self.inst.name);
+        let (can, runs, way) = self.gateway_ways(get);
+        let native = way == Some(RunsAs::Native);
         let found = self.updates.read(cx).found.as_ref().map(|f| f.gateway.clone());
         let offer = found.clone().and_then(|r| r.ok()).flatten();
-        // Why Install cannot run (its tooltip): nothing the server runs, an
-        // image not published yet, a release without its Windows installer.
-        let blocker = gateway_install_blocker(windows, &runs, offer.as_ref());
-        let runs_row = match runs {
-            Ok(r) => r,
-            Err(why) => (t!("Docker container (Docker is not on this server)").to_string(), why),
-        };
+        // Why Install cannot run (its tooltip).
+        let blocker = crate::manager::gateway::install_blocker(windows, &runs, way, &can, offer.as_ref(), &self.inst.name);
+        let runs_row = runs.unwrap_or_else(|why| crate::manager::gateway::InstallRunsAs { ways: Vec::new(), value: t!("Docker container (Docker is not on this server)").to_string(), help: why });
         let action = match offer {
             Some(o) => {
                 let v = o.version.clone();
@@ -3524,17 +3515,13 @@ impl RemotePages {
                     .primary()
                     .label(t!("Install the gateway"))
                     .disabled(busy || blocker.is_some())
-                    .on_click(cx.listener(move |this, _, _, cx| this.start_gateway_install(v.clone(), cx)));
+                    .on_click(cx.listener(move |this, _, _, cx| this.start_gateway_install(v.clone(), native, cx)));
                 // What is installed on the left, Install at the card's end.
                 h_flex()
                     .w_full()
                     .gap_3()
                     .items_center()
-                    .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(if windows {
-                        t!("Sentient Gateway {version}, the installer from the SENTIENT releases site, checked before use", version = o.version)
-                    } else {
-                        t!("Sentient Gateway {version}, the quakestring/sentient-gateway-rs image, run by Docker", version = o.version)
-                    }))
+                    .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(crate::manager::gateway::install_about(windows, way, &o.version)))
                     .child(match blocker.clone() {
                         // A disabled button carries its reason as a tooltip.
                         Some(why) => div().id("r-gw-install-why").flex_shrink_0().child(button).tooltip(crate::ui::tooltip(why)).into_any_element(),
@@ -3552,6 +3539,14 @@ impl RemotePages {
                 })
                 .into_any_element(),
         };
+        let me = cx.entity().downgrade();
+        let on_pick = std::rc::Rc::new(move |w, cx: &mut App| {
+            me.update(cx, |p, cx| {
+                p.gw_form.pick = Some(w);
+                cx.notify();
+            })
+            .ok();
+        });
         ui::panel(&theme)
             .child(
                 h_flex()
@@ -3565,7 +3560,7 @@ impl RemotePages {
             .child(div().text_sm().text_color(theme.muted_foreground).child(
                 t!("The gateway reads devices next to this server. In SENTIENT, add a gateway device and copy its access token (Manage credentials)."),
             ))
-            .child(self.gw_form.fields(&theme, windows, Some(crate::manager::gateway::remote_token_help()), Some(runs_row)))
+            .child(self.gw_form.fields(&theme, windows, Some(crate::manager::gateway::remote_token_help()), Some(runs_row), on_pick))
             .children(self.gw_problem.clone().map(|p| ui::outcome(&theme, Tone::Bad, p)))
             .children(ui::card_actions(&theme, action))
     }
@@ -3574,7 +3569,7 @@ impl RemotePages {
     /// the token and the page's password on its standard input
     /// (crate::remote::gateway_install), never on a command line, in a log
     /// or in this computer's profile.
-    fn start_gateway_install(&mut self, version: String, cx: &mut Context<Self>) {
+    fn start_gateway_install(&mut self, version: String, native: bool, cx: &mut Context<Self>) {
         use sentient_installer_core::progress::{PlanStep, Progress};
         if self.job.read(cx).is_running() {
             let other = self.job_label.clone().map(|l| l.to_string()).unwrap_or_else(|| t!("another job").into());
@@ -3594,7 +3589,7 @@ impl RemotePages {
         let inst = self.inst.clone();
         // Screens: a canned server gateway is never changed.
         let canned = cfg!(debug_assertions) && std::env::var_os("SPM_DEBUG_REMOTE_GATEWAY").is_some();
-        let args = remote::gateway_install_args(&settings.host, settings.port, &version);
+        let args = remote::gateway_install_args(&settings.host, settings.port, &version, native);
         self.last_args = args;
         self.shown_job = Some(Kind::Gateway);
         let label = t!("Installing the gateway on {server}", server = inst.name);
@@ -3603,7 +3598,7 @@ impl RemotePages {
         let me = cx.entity().downgrade();
         self.job.update(cx, |job, cx| {
             let mut plan = vec![crate::jobplan::connect(), PlanStep::new("Sending the access token")];
-            plan.extend(gateway_install_steps(windows, &version));
+            plan.extend(gateway_install_steps(windows, native, &version));
             job.set_plan(plan);
             job.set_label(label);
             job.set_on_page(true);
@@ -3630,7 +3625,7 @@ impl RemotePages {
                     }
                     sink(Progress::Step { name: "Sending the access token".into() });
                     let sentient_installer_core::gateway::Settings { host, port, token, ui_password } = settings;
-                    remote::gateway_install(&inst, &host, port, &version, remote::GatewaySecrets { token, ui_password }, &sink)
+                    remote::gateway_install(&inst, &host, port, &version, native, remote::GatewaySecrets { token, ui_password }, &sink)
                 },
                 cx,
             )
@@ -4023,13 +4018,15 @@ mod reopen_tests {
 
 #[cfg(test)]
 mod windows_gateway_tests {
-    use super::{gateway_install_blocker, gateway_install_steps, gateway_offer_blocked, sentient_install_blocked, busy_text, windows_remote_install};
+    use crate::manager::gateway::{install_blocker, install_runs_as, CanRun};
+    use sentient_installer_core::gateway_package::RunsAs;
+    use super::{gateway_install_steps, gateway_offer_blocked, sentient_install_blocked, busy_text, windows_remote_install};
     use sentient_installer_core::gateway::Offer;
     use sentient_installer_core::releases::Asset;
 
     fn offer(installer: bool, image_missing: bool) -> Offer {
         let asset = Asset { name: "SentientGatewaySetup-4.16.3.exe".into(), browser_download_url: String::new(), size: 1, digest: None };
-        Offer { version: "4.16.3".into(), date: String::new(), notes: String::new(), page: String::new(), installer: installer.then_some(asset), checksum: None, image_missing }
+        Offer { version: "4.16.3".into(), date: String::new(), notes: String::new(), page: String::new(), installer: installer.then_some(asset), checksum: None, packages: Vec::new(), sums: None, image_missing }
     }
 
     /// SENTIENT stays refused on a Windows server; the gateway does not.
@@ -4049,26 +4046,28 @@ mod windows_gateway_tests {
     /// closed without it; an image not on Docker Hub matters only on Linux.
     #[test]
     fn the_gateway_install_on_windows_needs_only_its_installer() {
-        let runs = crate::manager::gateway::install_runs_as(true, Some(false), "PLANT_W");
-        assert_eq!(gateway_install_blocker(true, &runs, Some(&offer(true, true))), None);
-        assert_eq!(gateway_install_blocker(true, &runs, None), None);
-        assert_eq!(gateway_install_blocker(true, &runs, Some(&offer(false, false))).as_deref(), Some("Gateway 4.16.3 has no Windows installer."));
-        let linux = crate::manager::gateway::install_runs_as(false, Some(true), "PLANT_L");
-        assert!(gateway_install_blocker(false, &linux, Some(&offer(true, true))).is_some());
-        assert_eq!(gateway_install_blocker(false, &linux, Some(&offer(false, false))), None);
-        let no_docker = crate::manager::gateway::install_runs_as(false, Some(false), "PLANT_L");
-        assert!(gateway_install_blocker(false, &no_docker, Some(&offer(false, false))).unwrap().contains("Docker is not on PLANT_L"));
+        let none = CanRun { docker: Some(false), native: None };
+        let blocker = |windows: bool, can: &CanRun, way: Option<RunsAs>, o: Option<&Offer>| install_blocker(windows, &install_runs_as(windows, can, "PLANT_A"), way, can, o, "PLANT_A");
+        assert_eq!(blocker(true, &none, None, Some(&offer(true, true))), None);
+        assert_eq!(blocker(true, &none, None, None), None);
+        assert_eq!(blocker(true, &none, None, Some(&offer(false, false))).as_deref(), Some("Gateway 4.16.3 has no Windows installer."));
+        let docker = CanRun { docker: Some(true), native: None };
+        assert!(blocker(false, &docker, Some(RunsAs::Docker), Some(&offer(true, true))).is_some());
+        assert_eq!(blocker(false, &docker, Some(RunsAs::Docker), Some(&offer(false, false))), None);
+        assert!(blocker(false, &none, None, Some(&offer(false, false))).unwrap().contains("Docker is not on PLANT_A"));
     }
 
     /// The plan names the steps the agent reports: the installer's download
     /// (its size after the version) and run on Windows, Docker on Linux.
     #[test]
     fn the_plan_follows_the_servers_system() {
-        let w = gateway_install_steps(true, "4.16.3");
+        let w = gateway_install_steps(true, false, "4.16.3");
         assert_eq!(w.len(), 2);
         assert!(w[0].when.iter().any(|s| "Downloading Sentient Gateway 4.16.3 (52 MB)".starts_with(s.as_str())));
         assert_eq!(w[1].name, "Installing Sentient Gateway 4.16.3");
-        let l = gateway_install_steps(false, "4.16.3");
+        let n: Vec<String> = gateway_install_steps(false, true, "4.16.3").into_iter().map(|s| s.name).collect();
+        assert_eq!(n, ["Downloading Sentient Gateway 4.16.3", "Installing Sentient Gateway 4.16.3", "Starting Sentient Gateway 4.16.3"]);
+        let l = gateway_install_steps(false, false, "4.16.3");
         assert_eq!(l[0].name, format!("Pulling {}:4.16.3", sentient_installer_core::gateway::IMAGE));
         assert_eq!(l[1].name, "Starting Sentient Gateway 4.16.3");
     }

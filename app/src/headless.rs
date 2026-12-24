@@ -66,7 +66,7 @@ use crate::installation::InstallationRecord;
 const USAGE: &str = "usage: --job install <plan.json> [--staged] | install-secrets (one JSON line on stdin) | install-facts-json [<port>:<name>,…] | diagnose-fix <fix json> | install-manager [--no-shortcuts] | remove-manager | migrate <stock|timescaledb|clickhouse> | resume-migration | migrate-preflight | movedata-json | movedata-check <store> <folder> | movedata-estimate <store=folder,…> | move-data <store=folder,…> | move-data-remove-old <folder> | move-data-cancel | \
 update [<package folder> | --latest | --version <release>] [--accept-breaking] | rollback | rollback-info | backup <file> | restore <file> <database> [<key file>] | \
 use-restored <database> | restore-inspect <backup> [--passphrase-file <file> | --passphrase-stdin] | restore-precheck <request.json> [--passphrase-file <file>] | restore-run <request.json> [--passphrase-file <file> | --passphrase-stdin] | restore-history-json | restore-log <id> | restore-cancel | restore-remove-db <name> | backup-list <folder> | find-existing | add-if-one [--pg-admin-password-stdin] | add-existing [<n> | --native] [--pg-admin-password-stdin] | take-over-compose [--compose <file>] [--db-password-file <file>] [--ch-password-file <file>] | takeover-plan [--compose <file>] | takeover-check-password [--clickhouse] --db-password-file <file> | open-at-signin <kiosk|window|off> | auto-signin <account|off> | repair | control <start|stop|restart> [--stop-shared-pg] | service <start|stop|restart> <name> | uninstall [--delete-data] | uninstall --parts <sentient,postgres,pg-database,clickhouse,ch-database,gateway,shortcuts,wsl-distro,wsl,manager> [--keep-files] [--keep-pg-data] [--keep-ch-data] [--wsl-distro] [--wsl] | uninstall-facts-json | apply-settings <file.json> | apply-changes | scheduled-backup | backup-schedule | backup-auto <off|HH:MM> <keep> <everything|last90|configuration> | backup-verify <backup> | backup-delete <backup> | backup-folder <folder> <move|leave> | dir-list <folder> | dir-mkdir <folder> <name> | dir-make-writable <folder> [<uid>] | licence-api --request-stdin | --request-file <file> | admin <sentient-admin args> | replace <backup> [--delete-old] [--passphrase-stdin] | status-json | monitor-json | stats-live [system|services|db] | stats-sample | stats-history <seconds> | stats-install | server-info-json | server-boot-json | server-power <reboot|poweroff> | docker-restart | system-updates | services-json | dbstatus-json | backups-json | backup-details <file> | settings-json | logs [<lines>] | kept | remove-kept <name> | agent-info | agents | serve | pg-others-json | \
-gateway-status | gateway-install-secrets (one JSON line on stdin) | gateway-install <host> <port> [--version <release>] [--staged] | gateway-update [<version>] | gateway-control <start|stop|restart> | gateway-remove [--delete-data] [--remove-image] | gateway-adopt | gateway-take-over [--warn-only] [--container <name>] | gateway-settings-json | gateway-apply <plan.json> | gateway-ui-password (the password on stdin) | gateway-test
+gateway-status | gateway-install-secrets (one JSON line on stdin) | gateway-install <host> <port> [--version <release>] [--staged] | gateway-install-native <host> <port> [--version <release>] [--staged | --secrets-stdin] | gateway-update [<version>] | gateway-control <start|stop|restart> | gateway-remove [--delete-data] [--remove-image] | gateway-adopt | gateway-take-over [--warn-only] [--container <name>] | gateway-settings-json | gateway-apply <plan.json> | gateway-ui-password (the password on stdin) | gateway-test
 
 Administrator password (native Linux): a job typed in a terminal may ask for it, once for the
 whole job. Started without a terminal (a script, a timer, a service), a job never asks: a step
@@ -429,7 +429,10 @@ fn run_job(args: &[String]) -> i32 {
     // The gateway on this computer (crate::manager::gateway's actions):
     // gateway-status | gateway-install <host> <port> (token and page
     // password from gateway-install-secrets with --staged, else in
-    // SPM_GATEWAY_TOKEN and SPM_GATEWAY_PAGE_PASSWORD) |
+    // SPM_GATEWAY_TOKEN and SPM_GATEWAY_PAGE_PASSWORD): Docker on Linux,
+    // the installer on Windows | gateway-install-native, the same from the
+    // gateway's Linux package (as root; the window's root job sends the
+    // secrets on standard input, --secrets-stdin) |
     // gateway-update | gateway-control <start|stop|restart>. Installs and
     // updates to the newest gateway release on the update channel.
     if job.starts_with("gateway-") {
@@ -445,12 +448,13 @@ fn run_job(args: &[String]) -> i32 {
                 // Values with spaces in them are %20-escaped (the line splits on spaces).
                 let esc = |v: Option<String>| v.unwrap_or_default().replace('%', "%25").replace(' ', "%20");
                 let recorded = crate::gateway_record::load().is_some_and(|r| r.is(&s));
-                // Whether Docker is here, for an install's "Runs as" (none
-                // installed yet: the client's version (`docker --version`)
-                // answers without the daemon).
-                let docker = !s.installed && std::process::Command::new("docker").arg("--version").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|st| st.success());
+                // What an install could use here, for its "Runs as" (none
+                // installed yet): Docker, and the gateway's package.
+                let can = (!s.installed).then(gateway::can_run);
+                let docker = can.as_ref().is_some_and(|c| c.docker);
+                let native = can.as_ref().map(|c| sentient_installer_core::gateway_package::to_word(&c.native)).unwrap_or_default();
                 println!(
-                    "installed={} version={} running={} host={} port={} page={} container={} managed={} kind={} service={} process={} image={} compose={} project={} volumes={} package={} recorded={recorded} unreadable={} legacy={} legacy_image={} docker={docker}",
+                    "installed={} version={} running={} host={} port={} page={} container={} managed={} kind={} service={} process={} image={} compose={} project={} volumes={} package={} recorded={recorded} unreadable={} legacy={} legacy_image={} docker={docker} native={native}",
                     s.installed,
                     s.version.unwrap_or_default(),
                     s.running,
@@ -516,13 +520,17 @@ fn run_job(args: &[String]) -> i32 {
                     .and_then(|s| crate::gateway_record::stage_secrets(&s))
                     .map(|()| sink(sentient_installer_core::progress::Progress::Done { message: "The access token is on the server.".into() }))
             }
-            "gateway-install" => match (args.get(1), args.get(2).and_then(|p| p.parse().ok())) {
+            "gateway-install" | "gateway-install-native" => match (args.get(1), args.get(2).and_then(|p| p.parse().ok())) {
                 (Some(host), Some(port)) => {
                     // --staged: what gateway-install-secrets kept (taken and
                     // removed first, whatever happens next); else the
                     // environment (a local run by hand).
                     let secrets = if args.iter().any(|a| a == "--staged") {
                         crate::gateway_record::take_staged_secrets()
+                    } else if args.iter().any(|a| a == "--secrets-stdin") {
+                        let mut line = String::new();
+                        let _ = std::io::stdin().read_line(&mut line);
+                        serde_json::from_str::<crate::remote::GatewaySecrets>(line.trim()).map_err(|_| "The access token did not reach the install.".to_string())
                     } else {
                         Ok(crate::remote::GatewaySecrets {
                             token: std::env::var("SPM_GATEWAY_TOKEN").unwrap_or_default(),
@@ -536,7 +544,15 @@ fn run_job(args: &[String]) -> i32 {
                     secrets.and_then(|secrets| {
                         offer.and_then(|offer| {
                             let settings = gateway::Settings { host: host.clone(), port, token: secrets.token, ui_password: secrets.ui_password };
-                            gateway::install(&sink, &offer, &settings)
+                            if job != "gateway-install-native" {
+                                return gateway::install(&sink, &offer, &settings, sentient_installer_core::gateway_package::RunsAs::Docker);
+                            }
+                            gateway::install(&sink, &offer, &settings, sentient_installer_core::gateway_package::RunsAs::Native)?;
+                            // Installed from here: managed here, as a container of ours is.
+                            if let Err(e) = crate::gateway_record::adopt() {
+                                sink(sentient_installer_core::progress::Progress::Log { line: format!("The gateway was not recorded as managed here: {e}") });
+                            }
+                            Ok(())
                         })
                     })
                 }

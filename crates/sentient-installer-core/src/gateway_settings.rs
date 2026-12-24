@@ -1019,7 +1019,7 @@ fn apply_kind(sink: &ProgressFn, status: &Status, before: &GwSettings, plan: &Ap
 /// (Unix seconds): its log since then says so (systemd), or its own open
 /// connections do. None: it cannot be known (no log here, and the gateway
 /// does not say).
-fn wait_connected(status: &Status, since: u64, secs: u64) -> Option<bool> {
+pub(crate) fn wait_connected(status: &Status, since: u64, secs: u64) -> Option<bool> {
     let journal = cfg!(not(windows)) && status.service.is_some();
     for _ in 0..secs / 3 {
         std::thread::sleep(std::time::Duration::from_secs(3));
