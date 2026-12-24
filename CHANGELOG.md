@@ -15,6 +15,21 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+The gateway installs as a native service or a Docker container, on this computer and on a server.
+
+### Added
+- Installing the gateway on Linux offers "Runs as": Native service (the
+  default: the gateway's own deb, rpm or Arch package from its release,
+  checked against the release's SHA-256 sums, run by systemd) or Docker
+  container. Only what the computer or server can run is offered; the (i)
+  says why the other one is not. Same choice for a server over SSH.
+- A gateway installed from its package is updated from the Platform Manager
+  too (Update, Gateway), keeping its settings and data.
+
+### Fixed
+- The Gateway page said Docker was used on a Linux computer without Docker.
+- "Read its settings" on a native gateway left the settings card unread.
+
 ## [0.9.29] - 2026-12-22
 
 SENTIENT's ClickHouse account loses what it doesn't need, new installs get random database passwords, and backups never overwrite each other.

@@ -370,6 +370,8 @@ pub fn check_with(channel: Channel, installed: Option<String>, native: bool, for
             page: String::new(),
             installer: None,
             checksum: None,
+            packages: Vec::new(),
+            sums: None,
             image_missing: std::env::var_os("SPM_DEBUG_GATEWAY_NO_IMAGE").is_some(),
         })),
         Err(_) => gateway::newest_with(channel, gateway_docker, force),

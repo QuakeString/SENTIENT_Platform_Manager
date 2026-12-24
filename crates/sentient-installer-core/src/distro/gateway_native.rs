@@ -7,10 +7,15 @@
 //! A service is shown, started, stopped and restarted with systemctl, and its
 //! log is its journal. A plain process is shown (running, version) but not
 //! controlled: nothing would start it again.
+//!
+//! [`install`] puts the gateway's own package on (deb, rpm or Arch, from its
+//! release, crate::gateway_package) and gives the gateway its connection
+//! through its own `--install`; [`update`] puts the newer package on.
 
 use std::path::Path;
 
-use crate::gateway::Status;
+use crate::gateway::{Offer, Settings, Status};
+use crate::gateway_package::{self, Format, NoPackage, Package};
 use crate::progress::{Progress, ProgressFn};
 
 /// The unit the gateway's packages install (packaging/linux in the gateway
@@ -358,6 +363,166 @@ pub fn remove(sink: &ProgressFn, keep_data: bool) -> Result<String, String> {
     } else {
         "The Sentient Gateway is removed.".to_string()
     })
+}
+
+// ---------------------------------------------------------------------------
+// Install and update from the gateway's package
+// ---------------------------------------------------------------------------
+
+/// The gateway's package for this computer, or why there is none.
+pub fn package_here() -> Result<Package, NoPackage> {
+    gateway_package::of_probe(&out("sh", &["-c", gateway_package::PROBE]).unwrap_or_default())
+}
+
+/// The command that installs (or upgrades to) the package in `file`, which
+/// was checked already: dnf and zypper would refuse it for having no GPG
+/// signature.
+pub fn install_command(format: Format, file: &str) -> String {
+    let f = crate::exec::shq(file);
+    match format {
+        Format::Deb => format!("DEBIAN_FRONTEND=noninteractive apt-get install -y -o DPkg::Lock::Timeout=120 -o Dpkg::Use-Pty=0 {f}"),
+        Format::Rpm => format!(
+            "if command -v dnf >/dev/null 2>&1; then dnf install -y --nogpgcheck {f}; \
+             else zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm {f}; fi"
+        ),
+        Format::Arch => format!("pacman -U --noconfirm {f}"),
+    }
+}
+
+fn get(url: &str) -> Result<ureq::Response, String> {
+    crate::net::agent().get(url).set("User-Agent", "SENTIENT-Platform-Manager").call().map_err(|e| format!("download {url}: {e}"))
+}
+
+/// A folder of this process's own, gone when dropped. Readable by all: apt
+/// reads the package as its own account.
+struct WorkDir(std::path::PathBuf);
+
+impl WorkDir {
+    fn new() -> Result<Self, String> {
+        let dir = std::env::temp_dir().join(format!("sentient-gateway-package-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // Fails when someone else made it meanwhile.
+        std::fs::create_dir(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        Ok(WorkDir(dir))
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Download `offer`'s package for this computer, check it (the release's
+/// SHA256SUMS, and the digest GitHub recorded for it) and install it.
+fn put_package(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
+    if !crate::exec::is_root() {
+        return Err("Installing the gateway's package needs administrator rights.".into());
+    }
+    let package = package_here().map_err(|n| n.to_string())?;
+    let asset = package.find(&offer.packages, &offer.version).ok_or_else(|| format!("Gateway {} has no package for this computer ({}).", offer.version, package.word()))?;
+    let dir = WorkDir::new()?;
+    let file = dir.0.join(&asset.name);
+    sink(Progress::Step { name: format!("Downloading Sentient Gateway {} ({} MB)", offer.version, asset.size >> 20) });
+    let mut to = std::fs::File::create(&file).map_err(|e| format!("create {}: {e}", file.display()))?;
+    std::io::copy(&mut get(&asset.browser_download_url)?.into_reader(), &mut to).map_err(|e| format!("download {}: {e}", asset.name))?;
+    drop(to);
+    let listed = match &offer.sums {
+        Some(s) => {
+            let text = get(&s.browser_download_url)?.into_string().map_err(|e| format!("read {}: {e}", s.name))?;
+            Some(gateway_package::sum_of(&text, &asset.name).ok_or_else(|| format!("{} is not in the release's SHA256SUMS; it was not installed.", asset.name))?)
+        }
+        None => None,
+    };
+    let expected: Vec<String> = listed.into_iter().chain(crate::gateway::installer_sha256(None, asset.digest.as_deref())).collect();
+    if expected.is_empty() {
+        return Err(format!("Gateway {} publishes no checksum for {}; it was not installed.", offer.version, asset.name));
+    }
+    let actual = crate::manifest::sha256_file(&file)?;
+    if let Some(e) = expected.iter().find(|e| **e != actual) {
+        return Err(format!("{} did not match its checksum ({actual} instead of {e}); it was not installed.", asset.name));
+    }
+    sink(Progress::Log { line: format!("{}: SHA-256 checked.", asset.name) });
+    if crate::cancel::is_cancelled() {
+        return Err("Cancelled.".into());
+    }
+    sink(Progress::Step { name: format!("Installing Sentient Gateway {}", offer.version) });
+    crate::exec::stream(sink, "sh", &["-c", &install_command(package.format, &file.to_string_lossy())])
+        .map_err(|e| format!("The gateway's package was not installed: the package manager stopped ({e}). Its messages are in the log."))
+}
+
+/// The service is up, and still the same process a few seconds later (one
+/// that ends at once is started again every 5 seconds).
+fn stays_up() -> bool {
+    let pid = || {
+        let p = show(UNIT, &["ActiveState", "MainPID"]);
+        (p.get("ActiveState").map(String::as_str) == Some("active")).then(|| p.get("MainPID").cloned()).flatten()
+    };
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        if let Some(first) = pid() {
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            return pid() == Some(first);
+        }
+    }
+    false
+}
+
+/// What the gateway's command line may carry: nothing that reads as an
+/// option or breaks a line.
+fn plain(host: &str, token: &str) -> Result<(), String> {
+    if host.is_empty() || host.starts_with('-') || host.contains(|c: char| c.is_whitespace() || c.is_control()) {
+        return Err(format!("{host}: not a host name or address."));
+    }
+    if token.is_empty() || token.contains(|c: char| c.is_control()) {
+        return Err("The access token is empty or has a line break in it.".into());
+    }
+    Ok(())
+}
+
+/// Install `offer`'s package here (as root) and connect it: the gateway's
+/// own `--install` writes the host, port and token to /etc/sentient-gateway
+/// (the token on its standard input), enables the service and starts it.
+pub fn install(sink: &ProgressFn, offer: &Offer, settings: &Settings) -> Result<(), String> {
+    plain(&settings.host, &settings.token)?;
+    put_package(sink, offer)?;
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    sink(Progress::Step { name: format!("Starting Sentient Gateway {}", offer.version) });
+    let port = settings.port.to_string();
+    crate::gateway_settings::run_with_stdin(PROGRAMS[0], &["--install", "--host", &settings.host, "--port", &port, "--token", "-"], &settings.token)
+        .map_err(|e| format!("The gateway's package is installed, but its connection could not be set: {e}"))?;
+    if !stays_up() {
+        return Err(format!("The gateway service {UNIT} did not stay up; see its log (Gateway, Logs)."));
+    }
+    let target = format!("{}:{}", settings.host, settings.port);
+    sink(Progress::Step { name: format!("Checking the gateway connects to SENTIENT at {target}") });
+    let v = &offer.version;
+    let message = if crate::gateway_settings::wait_connected(&status(), since, 60) == Some(true) {
+        format!("Sentient Gateway {v} is running and connected to SENTIENT.")
+    } else {
+        format!("Sentient Gateway {v} is installed and running, but it did not connect to SENTIENT at {target} within 60 seconds. Check the host, port and access token on Gateway › Connection.")
+    };
+    sink(Progress::Done { message });
+    Ok(())
+}
+
+/// Put `offer`'s package on over the installed one (as root). The package
+/// restarts the service when it was running; its settings and data stay.
+pub fn update(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
+    let was_running = status().running;
+    put_package(sink, offer)?;
+    if was_running && !stays_up() {
+        return Err(format!("Sentient Gateway {} is installed, but its service {UNIT} did not stay up; see its log (Gateway, Logs).", offer.version));
+    }
+    match status().version {
+        Some(v) if v == offer.version => {
+            sink(Progress::Done { message: format!("Sentient Gateway {v} is {}.", if was_running { "running" } else { "installed" }) });
+            Ok(())
+        }
+        v => Err(format!("The package manager finished, but the gateway reports {}, not {}.", v.unwrap_or_else(|| "no version".into()), offer.version)),
+    }
 }
 
 pub fn control(sink: &ProgressFn, action: &str) -> Result<(), String> {
@@ -790,6 +955,23 @@ sshd.service                                 disabled        disabled\n";
         assert_eq!(settings(None, true, &[], false, &always).2, None);
         assert_eq!(parse_environment("ST_GW_UI=off RUST_LOG=info\n"), vec!["ST_GW_UI=off".to_string(), "RUST_LOG=info".to_string()]);
         assert!(parse_environment("\n").is_empty());
+    }
+
+    #[test]
+    fn the_package_goes_to_its_own_manager() {
+        let deb = install_command(Format::Deb, "/tmp/a b/gw.deb");
+        assert!(deb.contains("apt-get install -y") && deb.ends_with("'/tmp/a b/gw.deb'"), "{deb}");
+        let rpm = install_command(Format::Rpm, "/tmp/gw.rpm");
+        assert!(rpm.contains("dnf install -y") && rpm.contains("zypper --non-interactive"), "{rpm}");
+        assert_eq!(install_command(Format::Arch, "/tmp/gw.pkg.tar.zst"), "pacman -U --noconfirm '/tmp/gw.pkg.tar.zst'");
+    }
+
+    #[test]
+    fn a_host_or_token_is_never_an_option() {
+        assert!(plain("10.0.0.5", "Xk7pQ2mW9rTzL4vB8nYd").is_ok());
+        for (h, t) in [("--uninstall", "x"), ("", "x"), ("a b", "x"), ("10.0.0.5", ""), ("10.0.0.5", "a\nb")] {
+            assert!(plain(h, t).is_err(), "{h} {t}");
+        }
     }
 
     #[test]

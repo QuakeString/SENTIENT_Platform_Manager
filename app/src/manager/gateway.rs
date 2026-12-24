@@ -16,6 +16,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use sentient_installer_core::gateway::{self, Offer, Settings, Status};
+use sentient_installer_core::gateway_package::{self, NoPackage, Package, RunsAs};
 
 use sentient_installer_core::gateway_settings::{self as gs, GwSettings};
 
@@ -30,6 +31,8 @@ const REFRESH: Duration = Duration::from_secs(5);
 
 pub struct GatewayPage {
     status: Option<Status>,
+    /// None installed: what an install could use here.
+    can: CanRun,
     /// The gateway the Platform Manager was asked to manage (crate::gateway_record).
     record: Option<GatewayRecord>,
     /// The job that runs now: shown under the buttons when it ends.
@@ -108,11 +111,12 @@ impl GatewayPage {
         let poll = cx.spawn(async move |this, cx| loop {
             // Hidden (another page, or a server open): no reading.
             super::until_shown(super::Page::Gateway, cx).await;
-            let (status, record) = cx.background_executor().spawn(async { (local_status(), crate::gateway_record::load()) }).await;
+            let (status, can, record) = cx.background_executor().spawn(async { read_local() }).await;
             if this.update(cx, |p, cx| {
                 let first = p.status.is_none();
                 p.read_settings_if_due(&status, cx);
                 p.status = Some(status);
+                p.can = can;
                 p.record = record;
                 // Screens: the removal dialog open (SPM_DEBUG_GATEWAY_REMOVE=1).
                 if first && cfg!(debug_assertions) && std::env::var_os("SPM_DEBUG_GATEWAY_REMOVE").is_some() && p.status.as_ref().is_some_and(|s| s.installed) {
@@ -131,6 +135,7 @@ impl GatewayPage {
         });
         Self {
             status: None,
+            can: CanRun::default(),
             record: None,
             action: None,
             updates,
@@ -151,10 +156,11 @@ impl GatewayPage {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let (status, record) = cx.background_executor().spawn(async { (local_status(), crate::gateway_record::load()) }).await;
+            let (status, can, record) = cx.background_executor().spawn(async { read_local() }).await;
             this.update(cx, |p, cx| {
                 p.read_settings_if_due(&status, cx);
                 p.status = Some(status);
+                p.can = can;
                 p.record = record;
                 cx.notify();
             })
@@ -351,14 +357,16 @@ impl GatewayPage {
                 return;
             }
         };
+        // Windows has its service only.
+        let way = install_runs_as(cfg!(windows), &self.can, t!("this computer")).ok().and_then(|c| self.form.way(&c)).unwrap_or(RunsAs::Docker);
         self.problem = None;
         self.action = Some("install");
         self.clear_armed = true;
-        self.job.update(cx, |job, cx| job.start("Installing the gateway", move |sink| gateway::install(&sink, &offer, &settings), cx));
+        self.job.update(cx, |job, cx| job.start("Installing the gateway", move |sink| install_here(&sink, &offer, &settings, way), cx));
     }
 
     fn update_to(&mut self, offer: Offer, cx: &mut Context<Self>) {
-        self.job.update(cx, |job, cx| job.start("Updating the gateway", move |sink| gateway::update(&sink, &offer), cx));
+        self.job.update(cx, |job, cx| job.start("Updating the gateway", move |sink| update_here(&sink, &offer), cx));
     }
 
     fn control(&mut self, action: &'static str, cx: &mut Context<Self>) {
@@ -965,19 +973,34 @@ impl Render for GatewayPage {
                 .children(stale.clone().map(|n| div().text_size(px(13.)).text_color(theme.muted_foreground).child(n)))
         } else {
             let o = offer.clone();
+            let runs = install_runs_as(cfg!(windows), &self.can, t!("this computer"));
+            let way = runs.as_ref().ok().and_then(|c| self.form.way(c));
+            let blocker = install_blocker(cfg!(windows), &runs, way, &self.can, offer.as_ref(), t!("this computer"));
+            let me = cx.entity().downgrade();
             ui::panel(&theme)
                 .child(h_flex().gap_3().items_center().child(ui::product_logo(ui::Product::Gateway, 28.)).child(div().font_weight(FontWeight::MEDIUM).child(t!("No gateway on this computer"))))
                 .child(div().text_sm().text_color(theme.muted_foreground).child(
                     t!("The gateway reads devices next to this computer. In SENTIENT, add a gateway device and copy its access token (Manage credentials)."),
                 ))
-                .child(self.form.fields(&theme, cfg!(windows), None, install_runs_as(cfg!(windows), None, t!("this computer")).ok()))
+                .child(self.form.fields(
+                    &theme,
+                    cfg!(windows),
+                    None,
+                    runs.ok(),
+                    std::rc::Rc::new(move |w, cx: &mut App| {
+                        me.update(cx, |p, cx| {
+                            p.form.pick = Some(w);
+                            cx.notify();
+                        })
+                        .ok();
+                    }),
+                ))
                 .children(outcome.clone().map(|(tone, m)| ui::outcome(&theme, tone, m)))
                 .children(self.problem.clone().map(|p| ui::outcome(&theme, Tone::Bad, p)))
                 .child(match o {
                     Some(o) => {
                         let label = t!("Install Sentient Gateway {version}", version = o.version);
-                        // Docker pulls the image: not before it is published.
-                        let unpublished = (o.image_missing && !cfg!(windows)).then(|| sentient_installer_core::dockerhub::not_published(&o.version));
+                        let about = install_about(cfg!(windows), way, &o.version);
                         h_flex()
                             .gap_3()
                             .flex_wrap()
@@ -986,14 +1009,11 @@ impl Render for GatewayPage {
                                 crate::ui::button("gw-install")
                                     .primary()
                                     .label(label)
-                                    .disabled(busy || (cfg!(windows) && o.installer.is_none()) || unpublished.is_some())
+                                    .disabled(busy || blocker.is_some())
                                     .on_click(cx.listener(move |p, _, _, cx| p.install(o.clone(), cx))),
                             )
-                            .child(div().text_sm().text_color(theme.muted_foreground).child(match unpublished {
-                                Some(why) => why,
-                                None if cfg!(windows) => t!("the installer from the SENTIENT releases site, checked before use").to_string(),
-                                None => t!("the quakestring/sentient-gateway-rs image, run by Docker").to_string(),
-                            }))
+                            // Why Install is off, else what it installs.
+                            .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(blocker.unwrap_or(about)))
                             .children(stale.clone().map(|n| div().text_size(px(13.)).text_color(theme.muted_foreground).child(n)))
                             .into_any_element()
                     }
@@ -1041,6 +1061,8 @@ pub(crate) struct InstallForm {
     pub password2: Entity<InputState>,
     default_host: String,
     default_port: String,
+    /// "Runs as" as picked (None: the first one offered).
+    pub pick: Option<RunsAs>,
     /// Cleared at the next draw (InputState needs the window).
     clear_pending: bool,
 }
@@ -1061,7 +1083,7 @@ pub(crate) fn clears_form(clearing: bool, state: &JobState) -> bool {
 /// A server's job that clears its install form when it went through
 /// ([`clears_form`]): the gateway's removal or install.
 pub(crate) fn job_clears_form(args: &[String]) -> bool {
-    matches!(args.first().map(String::as_str), Some("gateway-remove" | "gateway-install"))
+    matches!(args.first().map(String::as_str), Some("gateway-remove" | "gateway-install" | "gateway-install-native"))
 }
 
 /// The (i) beside "Take it over", in the language shown.
@@ -1095,7 +1117,13 @@ impl InstallForm {
         let token = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("From SENTIENT: the gateway device, Manage credentials")));
         let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("8 characters or more")));
         let password2 = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("Again")));
-        Self { host: host_input, port: port_input, token, password, password2, default_host: host.to_string(), default_port: port.to_string(), clear_pending: false }
+        Self { host: host_input, port: port_input, token, password, password2, default_host: host.to_string(), default_port: port.to_string(), pick: None, clear_pending: false }
+    }
+
+    /// How the install runs the gateway: as picked, while it is still
+    /// offered, else the first one offered (None: Windows).
+    pub fn way(&self, offered: &InstallRunsAs) -> Option<RunsAs> {
+        self.pick.filter(|w| offered.ways.contains(w)).or_else(|| offered.ways.first().copied())
     }
 
     /// Every input, for the page's subscriptions.
@@ -1150,8 +1178,9 @@ impl InstallForm {
 
     /// The fields: platform and port on one line, the token, the page's
     /// password (`page_password`), and "Runs as" with what the computer can
-    /// run (`runs_as`, its (i) `runs_help`). `token_help`: the token's (i).
-    pub fn fields(&self, theme: &gpui_kit::component::Theme, page_password: bool, token_help: Option<&'static str>, runs_as: Option<(String, String)>) -> Div {
+    /// run (`runs_as`): a choice (`on_pick`) when there are two ways, else
+    /// the one. `token_help`: the token's (i).
+    pub fn fields(&self, theme: &gpui_kit::component::Theme, page_password: bool, token_help: Option<&'static str>, runs_as: Option<InstallRunsAs>, on_pick: std::rc::Rc<dyn Fn(RunsAs, &mut App)>) -> Div {
         let label = |text: &'static str, help: Option<(&'static str, String)>| {
             h_flex()
                 .gap_1()
@@ -1178,26 +1207,148 @@ impl InstallForm {
                         .child(field(label(t!("Again"), None), div().child(Input::new(&self.password2).mask_toggle()).into_any_element()).flex_1()),
                 )
             })
-            .when_some(runs_as, |p, (value, help)| {
-                p.child(field(label(t!("Runs as"), Some(("gw-runs-help", help))), div().text_sm().child(value).into_any_element()))
+            .when_some(runs_as, |p, runs| {
+                let value = if runs.ways.len() > 1 {
+                    let now = self.way(&runs);
+                    let track = runs.ways.iter().fold(ui::seg_track(theme), |t, w| {
+                        let (w, on_pick) = (*w, on_pick.clone());
+                        let (id, name) = match w {
+                            RunsAs::Native => ("gw-runs-native", t!("Native service")),
+                            RunsAs::Docker => ("gw-runs-docker", t!("Docker container")),
+                        };
+                        t.child(ui::seg_item(theme, id, name, now == Some(w)).on_click(move |_, _, cx| on_pick(w, cx)))
+                    });
+                    h_flex().child(track).into_any_element()
+                } else {
+                    div().text_sm().child(runs.value).into_any_element()
+                };
+                p.child(field(label(t!("Runs as"), Some(("gw-runs-help", runs.help))), value))
             })
     }
 }
 
-/// What "Runs as" offers for an install, with its (i): only what the
-/// computer can run. `docker`: Docker is there (None: not known, an older
-/// agent). Err: nothing it can run (its reason, for the disabled Install).
-pub(crate) fn install_runs_as(windows: bool, docker: Option<bool>, place: &str) -> Result<(String, String), String> {
+/// What an install could use on a computer without a gateway.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CanRun {
+    /// Docker is there (None: not known, an older agent).
+    pub docker: Option<bool>,
+    /// The gateway's package for it, or why there is none (None: not known).
+    pub native: Option<Result<Package, NoPackage>>,
+}
+
+impl CanRun {
+    /// From a server's `gateway-status` line; `detected`: os-release's ID
+    /// and the processor its first connection found, for an agent too old
+    /// to say `native=`.
+    pub fn of_line(get: &dyn Fn(&str) -> String, detected: Option<(&str, &str)>) -> Self {
+        let docker = match get("docker").as_str() {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        };
+        let native = gateway_package::of_word(&get("native")).or_else(|| detected.and_then(|(id, arch)| gateway_package::of_distro(id, arch)));
+        CanRun { docker, native }
+    }
+}
+
+/// What "Runs as" offers for an install: only what the computer can run.
+#[derive(Debug, Clone)]
+pub(crate) struct InstallRunsAs {
+    /// The ways offered on Linux, the default first (none: Windows).
+    pub ways: Vec<RunsAs>,
+    /// The one way, in words.
+    pub value: String,
+    /// The (i): what each way is, and why one is not offered.
+    pub help: String,
+}
+
+/// What "Runs as" offers on `place`. Err: nothing it can run (its reason,
+/// for the disabled Install).
+pub(crate) fn install_runs_as(windows: bool, can: &CanRun, place: &str) -> Result<InstallRunsAs, String> {
     if windows {
-        return Ok((t!("Windows service SentientGateway").into(), t!("Only what {place} can run\n\nOn Windows the gateway runs as the service SentientGateway, from its installer.", place = place)));
+        return Ok(InstallRunsAs {
+            ways: Vec::new(),
+            value: t!("Windows service SentientGateway").into(),
+            help: t!("Only what {place} can run\n\nOn Windows the gateway runs as the service SentientGateway, from its installer.", place = place),
+        });
     }
-    if docker == Some(false) {
-        return Err(t!("Docker is not on {place}. Install Docker Engine there and refresh: the Platform Manager runs the gateway on Linux as a Docker container.", place = place));
+    let no_native = matches!(can.native, Some(Err(_))).then(|| t!("A native service is not offered: it needs systemd and a package for this Linux and processor.").to_string());
+    let native = matches!(can.native, Some(Ok(_)));
+    let docker = can.docker != Some(false);
+    let mut ways = Vec::new();
+    let mut help = Vec::new();
+    if native {
+        ways.push(RunsAs::Native);
+        help.push(t!("Native service: the gateway's own package, run by systemd. Configuration in /etc/sentient-gateway, data and logs in /var/lib/sentient-gateway.").to_string());
     }
-    Ok((
-        t!("Docker container {name}", name = gateway::CONTAINER),
-        t!("Only what {place} can run\n\nOn Linux the Platform Manager runs the gateway as the Docker container {name}, its configuration, data and logs in volumes of their own.", place = place, name = gateway::CONTAINER),
-    ))
+    if docker {
+        ways.push(RunsAs::Docker);
+        help.push(t!("Docker container: {name}, with its configuration, data and logs in volumes of their own.", name = gateway::CONTAINER));
+    }
+    if ways.is_empty() {
+        let docker = t!("Docker is not on {place}. Install Docker Engine there and refresh: the Platform Manager runs the gateway on Linux as a Docker container.", place = place);
+        return Err(no_native.into_iter().chain([docker]).collect::<Vec<_>>().join("\n\n"));
+    }
+    help.extend(no_native);
+    if !docker {
+        help.push(t!("A Docker container is not offered: Docker is not on {place}.", place = place));
+    }
+    let value = if native { t!("Service {name}", name = "sentient-gateway.service") } else { t!("Docker container {name}", name = gateway::CONTAINER) };
+    Ok(InstallRunsAs { ways, value, help: help.join("\n\n") })
+}
+
+/// Why Install cannot run (its reason), or None: nothing `place` can run
+/// (`runs`), and for the way chosen: an image not published yet, a release
+/// without the package for `place`, or without its Windows installer.
+pub(crate) fn install_blocker(windows: bool, runs: &Result<InstallRunsAs, String>, way: Option<RunsAs>, can: &CanRun, offer: Option<&Offer>, place: &str) -> Option<String> {
+    if let Err(why) = runs {
+        return Some(why.clone());
+    }
+    let o = offer?;
+    if windows {
+        return o.installer.is_none().then(|| t!("Gateway {version} has no Windows installer.", version = o.version));
+    }
+    match (way, &can.native) {
+        // No packages listed at all: the newest version came from Docker
+        // Hub (GitHub's list could not be had); the install reads the release.
+        (Some(RunsAs::Native), Some(Ok(p))) => (!o.packages.is_empty() && p.find(&o.packages, &o.version).is_none()).then(|| t!("Gateway {version} has no package for {place}.", version = o.version, place = place)),
+        _ => o.image_missing.then(|| sentient_installer_core::dockerhub::not_published(&o.version)),
+    }
+}
+
+/// What Install installs, beside its button.
+pub(crate) fn install_about(windows: bool, way: Option<RunsAs>, version: &str) -> String {
+    if windows {
+        t!("Sentient Gateway {version}, the installer from the SENTIENT releases site, checked before use", version = version)
+    } else if way == Some(RunsAs::Native) {
+        t!("Sentient Gateway {version}, its package from the SENTIENT releases site, checked before use", version = version)
+    } else {
+        t!("Sentient Gateway {version}, the quakestring/sentient-gateway-rs image, run by Docker", version = version)
+    }
+}
+
+/// Install on this computer. A package is the administrator's to install:
+/// the root job takes the token on its standard input, never on a command
+/// line, and records the gateway as managed here.
+fn install_here(sink: &sentient_installer_core::progress::ProgressFn, offer: &Offer, settings: &Settings, way: RunsAs) -> Result<(), String> {
+    if way == RunsAs::Docker || cfg!(windows) {
+        return gateway::install(sink, offer, settings, way);
+    }
+    let secrets = crate::remote::GatewaySecrets { token: settings.token.clone(), ui_password: String::new() };
+    let line = serde_json::to_string(&secrets).map_err(|e| e.to_string())?;
+    let mut args = crate::remote::gateway_install_args(&settings.host, settings.port, &offer.version, true);
+    args.retain(|a| a != "--staged");
+    args.push("--secrets-stdin".into());
+    crate::rootjob::run_with_input(&args, Some(format!("{line}\n").as_str()), sink).map(|_| ())
+}
+
+/// Update the gateway on this computer: a native one's package as
+/// administrator (crate::rootjob), any other in this process.
+pub(crate) fn update_here(sink: &sentient_installer_core::progress::ProgressFn, offer: &Offer) -> Result<(), String> {
+    if cfg!(target_os = "linux") && !crate::rootjob::is_root() && gateway::packaged_service(&gateway::status()) {
+        return crate::rootjob::run(&["gateway-update".to_string(), offer.version.clone()], sink).map(|_| ());
+    }
+    gateway::update(sink, offer)
 }
 
 /// Repair and uninstall's Gateway choice: the gateway found, and its removal.
@@ -1348,7 +1499,7 @@ pub(crate) fn gateway_update(s: &Status, offer: Option<&Offer>, windows: bool) -
     }
     let about = match s.kind() {
         "docker" => t!("{installed} to {version}. The container starts again with its volumes and settings.", installed = installed, version = o.version),
-        "windows-service" => t!("{installed} to {version}. The configuration and the web page's password are kept.", installed = installed, version = o.version),
+        "windows-service" | "service" => t!("{installed} to {version}. The configuration and the web page's password are kept.", installed = installed, version = o.version),
         _ => t!("{installed} to {version}.", installed = installed, version = o.version),
     };
     Some(GatewayUpdate { version: o.version.clone(), about, why, older: false })
@@ -1370,9 +1521,10 @@ pub(crate) fn update_button(_theme: &gpui_kit::component::Theme, id: &'static st
 }
 
 /// The steps a gateway update shows (the engine's own step names): the
-/// older Python gateway's update, a Windows service's installer, or a
-/// container started again on the new image.
-pub(crate) fn update_plan(older: bool, windows_service: bool, version: &str) -> Vec<sentient_installer_core::progress::PlanStep> {
+/// older Python gateway's update, a service's installer or package
+/// (`kind`: gateway::Status::kind), or a container started again on the
+/// new image.
+pub(crate) fn update_plan(older: bool, kind: &str, version: &str) -> Vec<sentient_installer_core::progress::PlanStep> {
     use sentient_installer_core::progress::PlanStep;
     let start = format!("Starting Sentient Gateway {version}");
     if older {
@@ -1384,7 +1536,9 @@ pub(crate) fn update_plan(older: bool, windows_service: bool, version: &str) -> 
             PlanStep::new("Waiting for the new gateway to connect to SENTIENT").weight(2.),
             PlanStep::new("Removing the older gateway's container").when(&["Removing the older gateway's container"]),
         ]
-    } else if windows_service {
+    } else if kind == "service" {
+        package_steps(version)
+    } else if kind == "windows-service" {
         vec![
             PlanStep::new("Downloading the installer").when(&["Downloading Sentient Gateway"]).weight(3.),
             PlanStep::new(format!("Installing Sentient Gateway {version}")).weight(2.),
@@ -1392,6 +1546,16 @@ pub(crate) fn update_plan(older: bool, windows_service: bool, version: &str) -> 
     } else {
         vec![PlanStep::new("Pulling the new gateway").when(&["Pulling "]).weight(3.), PlanStep::new(start)]
     }
+}
+
+/// The steps of the gateway's package going on (the engine's own names,
+/// sentient_installer_core::distro::gateway_native).
+pub(crate) fn package_steps(version: &str) -> Vec<sentient_installer_core::progress::PlanStep> {
+    use sentient_installer_core::progress::PlanStep;
+    vec![
+        PlanStep::new(format!("Downloading Sentient Gateway {version}")).when(&["Downloading Sentient Gateway"]).weight(3.),
+        PlanStep::new(format!("Installing Sentient Gateway {version}")).weight(2.),
+    ]
 }
 
 /// The gateway's line on the Update page when there is no update: what is
@@ -1459,21 +1623,26 @@ fn native_key(s: &Status) -> String {
 /// page. Asks for the password only inside a user action
 /// (sentient_installer_core::elevation::may_prompt).
 fn admin_read() -> Result<Status, String> {
-    let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-    let l2 = lines.clone();
-    let sink: sentient_installer_core::progress::ProgressFn = std::sync::Arc::new(move |p| {
-        if let sentient_installer_core::progress::Progress::Log { line } = p {
-            if let Ok(mut v) = l2.lock() {
-                v.push(line);
+    // The jobs print their answer as a plain line, which only the sink gets
+    // (crate::rootjob::run returns the jobs' log lines).
+    let answer = |job: &str| -> Result<Vec<String>, String> {
+        let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let l2 = lines.clone();
+        let sink: sentient_installer_core::progress::ProgressFn = std::sync::Arc::new(move |p| {
+            if let sentient_installer_core::progress::Progress::Log { line } = p {
+                if let Ok(mut v) = l2.lock() {
+                    v.push(line);
+                }
             }
-        }
-    });
-    crate::rootjob::run(&["gateway-status".to_string()], &sink)?;
-    let line = lines.lock().ok().and_then(|v| v.iter().rev().find(|l| l.starts_with("installed=")).cloned()).ok_or(t!("The administrator's read gave no gateway state."))?;
+        });
+        crate::rootjob::run(&[job.to_string()], &sink)?;
+        let got = lines.lock().map(|v| v.clone()).unwrap_or_default();
+        Ok(got)
+    };
+    let line = answer("gateway-status")?.into_iter().rev().find(|l| l.starts_with("installed=")).ok_or(t!("The administrator's read gave no gateway state."))?;
     let s = status_of_line(&line);
     // The card's values in the same helper (no second prompt).
-    let quiet: sentient_installer_core::progress::ProgressFn = std::sync::Arc::new(|_| {});
-    let settings = crate::rootjob::run(&["gateway-settings-json".to_string()], &quiet).ok().and_then(|lines| crate::remote::settings_of_output(&lines.join("\n")).ok());
+    let settings = answer("gateway-settings-json").ok().and_then(|lines| crate::remote::settings_of_output(&lines.join("\n")).ok());
     if let Ok(mut g) = ADMIN_READ.lock() {
         *g = Some(AdminRead { of: native_key(&s), at: std::time::Instant::now(), host: s.host.clone(), port: s.port, page_url: s.page_url.clone(), settings });
     }
@@ -1514,6 +1683,26 @@ pub(crate) fn local_status() -> Status {
     }
     // A read: SENTIENT's stopped WSL distro stays stopped (Windows).
     with_admin_read(sentient_installer_core::distro::idle::reading(gateway::status))
+}
+
+/// The gateway here, what an install could use when there is none, and the
+/// record.
+fn read_local() -> (Status, CanRun, Option<GatewayRecord>) {
+    let status = local_status();
+    let can = if status.installed || cfg!(windows) { CanRun::default() } else { local_can_run() };
+    (status, can, crate::gateway_record::load())
+}
+
+fn local_can_run() -> CanRun {
+    // Screens: the canned line's docker= and native=.
+    #[cfg(debug_assertions)]
+    if let Ok(t) = std::env::var("SPM_DEBUG_GATEWAY") {
+        let t = debug_fixture(&t).map(str::to_string).unwrap_or(t);
+        let kv: std::collections::HashMap<&str, &str> = t.split([' ', '+']).filter_map(|kv| kv.split_once('=')).collect();
+        return CanRun::of_line(&|k| kv.get(k).map(|v| v.to_string()).unwrap_or_default(), None);
+    }
+    let c = gateway::can_run();
+    CanRun { docker: Some(c.docker), native: Some(c.native) }
 }
 
 /// The card's settings of the gateway on this computer: read here (Docker,
@@ -1571,9 +1760,12 @@ pub(crate) fn debug_fixture(name: &str) -> Option<&'static str> {
         "native-unreadable" => "installed=true version=4.16.1 running=true page=off kind=service service=sentient-gateway.service program=/usr/bin/sentient-gateway package=sentient-gateway unreadable=true",
         "native-hand" => "installed=true version=4.16.1 running=false host=192.168.10.20 port=1883 page=off kind=service service=example-gw.service program=/usr/local/lib/sentient-gateway/sentient-gateway",
         "windows" => "installed=true version=4.16.1 running=true host=127.0.0.1 port=1883 page=http://127.0.0.1:8642/ managed=true kind=windows-service",
-        // None installed: the install form, with Docker there and without.
-        "none" => "installed=false docker=true",
-        "none-nodocker" => "installed=false docker=false",
+        // None installed: the install form, with both ways to run it, with
+        // only one, and with none.
+        "none" => "installed=false docker=true native=deb/amd64",
+        "none-nodocker" => "installed=false docker=false native=deb/amd64",
+        "none-nonative" => "installed=false docker=true native=no/systemd",
+        "none-neither" => "installed=false docker=false native=no/distro",
         _ => return None,
     })
 }
@@ -1616,7 +1808,7 @@ pub(crate) fn status_of(get: &dyn Fn(&str) -> String) -> Status {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` attribute would shadow the standard one.
-    use super::{cleared_values, clears_form, install_runs_as, job_clears_form, JobState, ADMIN_READ, AdminRead, Offer, Status, gateway_summary, gateway_update, update_plan, legacy_update_help, legacy_version, page_off_help, status_of_line, with_admin_read};
+    use super::{cleared_values, clears_form, install_blocker, install_runs_as, job_clears_form, CanRun, RunsAs, JobState, ADMIN_READ, AdminRead, Offer, Status, gateway_summary, gateway_update, update_plan, legacy_update_help, legacy_version, page_off_help, status_of_line, with_admin_read};
 
     #[test]
     fn a_status_line_round_trips() {
@@ -1676,21 +1868,56 @@ mod tests {
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(job_clears_form(&args(&["gateway-remove", "--delete-data"])));
         assert!(job_clears_form(&args(&["gateway-install", "10.0.0.5", "1883", "--staged"])));
+        assert!(job_clears_form(&args(&["gateway-install-native", "10.0.0.5", "1883", "--staged"])));
         assert!(!job_clears_form(&args(&["gateway-control", "stop"])));
         assert!(!job_clears_form(&[]));
     }
 
     #[test]
     fn runs_as_offers_only_what_the_server_runs() {
-        assert!(install_runs_as(false, Some(true), "PLANT_B").unwrap().0.starts_with("Docker container"));
-        assert!(install_runs_as(false, None, "PLANT_B").is_ok());
-        assert!(install_runs_as(false, Some(false), "PLANT_B").unwrap_err().contains("Docker is not on PLANT_B"));
-        assert!(install_runs_as(true, Some(false), "PLANT_B").unwrap().0.starts_with("Windows service"));
+        let can = |line: &str, detected| {
+            let kv: std::collections::HashMap<String, String> = line.split(' ').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.into(), v.into())).collect();
+            CanRun::of_line(&|k| kv.get(k).cloned().unwrap_or_default(), detected)
+        };
+        // Both: a choice, native first.
+        let both = install_runs_as(false, &can("docker=true native=deb/amd64", None), "PLANT_B").unwrap();
+        assert_eq!(both.ways, vec![RunsAs::Native, RunsAs::Docker]);
+        // One: named, and the (i) says why not the other.
+        let native = install_runs_as(false, &can("docker=false native=arch/x86_64", None), "PLANT_B").unwrap();
+        assert_eq!(native.ways, vec![RunsAs::Native]);
+        assert!(native.value.contains("sentient-gateway.service") && native.help.contains("Docker is not on PLANT_B"), "{native:?}");
+        let docker = install_runs_as(false, &can("docker=true native=no/systemd", None), "PLANT_B").unwrap();
+        assert_eq!(docker.ways, vec![RunsAs::Docker]);
+        assert!(docker.value.starts_with("Docker container") && docker.help.contains("it needs systemd"), "{docker:?}");
+        // Neither: why, for the disabled Install.
+        let none = install_runs_as(false, &can("docker=false native=no/distro", None), "PLANT_B").unwrap_err();
+        assert!(none.contains("a package for this Linux") && none.contains("Docker is not on PLANT_B"), "{none}");
+        // An older agent says nothing of packages: the server's system does.
+        assert_eq!(install_runs_as(false, &can("docker=true", Some(("ubuntu", "x86_64"))), "B").unwrap().ways, vec![RunsAs::Native, RunsAs::Docker]);
+        assert_eq!(install_runs_as(false, &can("", None), "B").unwrap().ways, vec![RunsAs::Docker]);
+        let win = install_runs_as(true, &can("docker=false", None), "PLANT_B").unwrap();
+        assert!(win.ways.is_empty() && win.value.starts_with("Windows service"));
+    }
+
+    /// An image not on Docker Hub holds back the container only; a release
+    /// without this system's package, the service only.
+    #[test]
+    fn each_way_is_blocked_by_its_own_file() {
+        let can = CanRun { docker: Some(true), native: sentient_installer_core::gateway_package::of_word("deb/arm64") };
+        let runs = install_runs_as(false, &can, "PLANT_B");
+        let asset = |name: &str| sentient_installer_core::releases::Asset { name: name.into(), browser_download_url: String::new(), size: 1, digest: None };
+        let mut o = Offer { packages: vec![asset("sentient-gateway_4.19.1-1_arm64.deb")], image_missing: true, ..offer("4.19.1", false) };
+        assert_eq!(install_blocker(false, &runs, Some(RunsAs::Native), &can, Some(&o), "PLANT_B"), None);
+        assert!(install_blocker(false, &runs, Some(RunsAs::Docker), &can, Some(&o), "PLANT_B").unwrap().contains("not published"));
+        o.packages = vec![asset("sentient-gateway_4.19.1-1_amd64.deb")];
+        o.image_missing = false;
+        assert_eq!(install_blocker(false, &runs, Some(RunsAs::Native), &can, Some(&o), "PLANT_B").as_deref(), Some("Gateway 4.19.1 has no package for PLANT_B."));
+        assert_eq!(install_blocker(false, &runs, Some(RunsAs::Docker), &can, Some(&o), "PLANT_B"), None);
     }
 
     fn offer(v: &str, installer: bool) -> Offer {
         let asset = sentient_installer_core::releases::Asset { name: format!("SentientGatewaySetup-{v}.exe"), browser_download_url: String::new(), size: 1, digest: None };
-        Offer { version: v.into(), date: "2026-11-17".into(), notes: String::new(), page: String::new(), installer: installer.then_some(asset), checksum: None, image_missing: false }
+        Offer { version: v.into(), date: "2026-11-17".into(), notes: String::new(), page: String::new(), installer: installer.then_some(asset), checksum: None, packages: Vec::new(), sums: None, image_missing: false }
     }
 
     #[test]
@@ -1706,9 +1933,12 @@ mod tests {
         assert!(gateway_update(&docker, None, false).is_none());
         // A version not known is never compared.
         assert!(gateway_update(&status_of_line("installed=true kind=docker container=sentient-gateway managed=true"), Some(&o), false).is_none());
-        // A package service: the line is there, greyed with its reason.
+        // A package service: updated from the release's packages; without
+        // their list the line is there, greyed with its reason.
         let native = status_of_line("installed=true version=4.16.1 kind=service service=sentient-gateway.service program=/usr/bin/sentient-gateway package=sentient-gateway");
         assert!(gateway_update(&native, Some(&o), false).unwrap().why.unwrap().contains("package manager"));
+        let deb = sentient_installer_core::releases::Asset { name: "sentient-gateway_4.16.3-1_amd64.deb".into(), browser_download_url: String::new(), size: 1, digest: None };
+        assert!(gateway_update(&native, Some(&Offer { packages: vec![deb], ..o.clone() }), false).unwrap().why.is_none());
         // Windows service: needs the release's installer.
         let win = status_of_line("installed=true version=4.16.1 kind=windows-service managed=true");
         assert!(gateway_update(&win, Some(&o), true).unwrap().why.is_some());
@@ -1728,15 +1958,17 @@ mod tests {
 
     #[test]
     fn the_update_steps_match_the_engines_names() {
-        let p = update_plan(true, false, "4.16.3");
+        let p = update_plan(true, "", "4.16.3");
         assert!(p[0].matches("Pulling quakestring/sentient-gateway-rs:4.16.3"));
         assert!(p[1].matches("Backing up the gateway's configuration to the volume gw-config-backup-x"));
         assert!(p[2].matches("Stopping the older gateway (st-gateway)"));
         assert!(p[3].matches("Starting Sentient Gateway 4.16.3"));
         assert!(p[5].matches("Removing the older gateway's container (st-gateway-older-x)"));
-        let w = update_plan(false, true, "4.16.3");
+        for kind in ["windows-service", "service"] {
+            let w = update_plan(false, kind, "4.16.3");
         assert!(w[0].matches("Downloading Sentient Gateway 4.16.3 (24 MB)") && w[1].matches("Installing Sentient Gateway 4.16.3"));
-        assert_eq!(update_plan(false, false, "4.16.3").len(), 2);
+        }
+        assert!(update_plan(false, "docker", "4.16.3")[0].matches("Pulling quakestring/sentient-gateway-rs:4.16.3"));
     }
 }
 
