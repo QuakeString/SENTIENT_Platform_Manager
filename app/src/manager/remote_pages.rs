@@ -3265,7 +3265,7 @@ impl RemotePages {
         let page = get("page");
         p = p
             .children(legacy)
-            .when(!version.is_empty(), |p| p.child(ui::fact(&theme, t!("Version"), version.clone())))
+            .when(!version.is_empty(), |p| p.child(ui::fact(&theme, t!("Version"), version.clone())).children(crate::manager::gateway::older_note(&theme, self.gateway_need(&host, cx).as_ref(), &version)))
             .when(!kind.is_empty(), |p| p.child(ui::fact(&theme, t!("Runs as"), runs_as.clone())))
             .when(!host.is_empty(), |p| p.child(ui::fact(&theme, t!("Connects to"), format!("{host}:{}", get("port")))))
             .when(!compose.is_empty(), |p| {
@@ -3485,6 +3485,12 @@ impl RemotePages {
         cx.notify();
     }
 
+    /// The gateway the server's SENTIENT needs, for one that sends to `host`.
+    fn gateway_need(&self, host: &str, cx: &App) -> Option<sentient_installer_core::compatibility::Need> {
+        let sentient = self.status.got().map(|s| s.sentient_version.clone()).unwrap_or_default();
+        self.updates.read(cx).found.as_ref().and_then(|f| crate::manager::gateway::needed(&f.compatibility, &sentient, host))
+    }
+
     /// What an install could use on the server, what "Runs as" offers of it,
     /// and the way chosen.
     fn gateway_ways(&self, get: &dyn Fn(&str) -> String) -> (crate::manager::gateway::CanRun, Result<crate::manager::gateway::InstallRunsAs, String>, Option<RunsAs>) {
@@ -3504,7 +3510,9 @@ impl RemotePages {
         let (can, runs, way) = self.gateway_ways(get);
         let native = way == Some(RunsAs::Native);
         let found = self.updates.read(cx).found.as_ref().map(|f| f.gateway.clone());
-        let offer = found.clone().and_then(|r| r.ok()).flatten();
+        let versions = self.updates.read(cx).found.as_ref().map(|f| crate::manager::gateway::installable(&f.gateway_versions, windows, way, &can)).unwrap_or_default();
+        let offer = self.gw_form.version(&versions).or_else(|| found.clone().and_then(|r| r.ok()).flatten());
+        let need = self.gateway_need(&self.gw_form.host_now(cx), cx);
         // Why Install cannot run (its tooltip).
         let blocker = crate::manager::gateway::install_blocker(windows, &runs, way, &can, offer.as_ref(), &self.inst.name);
         let runs_row = runs.unwrap_or_else(|why| crate::manager::gateway::InstallRunsAs { ways: Vec::new(), value: t!("Docker container (Docker is not on this server)").to_string(), help: why });
@@ -3540,9 +3548,9 @@ impl RemotePages {
                 .into_any_element(),
         };
         let me = cx.entity().downgrade();
-        let on_pick = std::rc::Rc::new(move |w, cx: &mut App| {
+        let on_change = std::rc::Rc::new(move |c, cx: &mut App| {
             me.update(cx, |p, cx| {
-                p.gw_form.pick = Some(w);
+                p.gw_form.change(c);
                 cx.notify();
             })
             .ok();
@@ -3560,7 +3568,7 @@ impl RemotePages {
             .child(div().text_sm().text_color(theme.muted_foreground).child(
                 t!("The gateway reads devices next to this server. In SENTIENT, add a gateway device and copy its access token (Manage credentials)."),
             ))
-            .child(self.gw_form.fields(&theme, windows, Some(crate::manager::gateway::remote_token_help()), Some(runs_row), on_pick))
+            .child(self.gw_form.fields(&theme, windows, Some(crate::manager::gateway::remote_token_help()), Some(runs_row), &versions, need, on_change))
             .children(self.gw_problem.clone().map(|p| ui::outcome(&theme, Tone::Bad, p)))
             .children(ui::card_actions(&theme, action))
     }
@@ -3734,7 +3742,7 @@ impl RemotePages {
 
 impl Render for RemotePages {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.gw_form.apply_clear(window, cx);
+        self.gw_form.apply_pending(window, cx);
         let theme = cx.theme().clone();
         let (title, summary) = match self.kind {
             Kind::Status => (t!("Status"), t!("SENTIENT on this server: its state, services and database.")),

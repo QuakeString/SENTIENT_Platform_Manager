@@ -11,11 +11,14 @@ use gpui_kit::component::{
     ActiveTheme, Disableable as _, h_flex, v_flex,
     button::ButtonVariants as _,
     input::{Input, InputEvent, InputState},
+    menu::PopupMenuItem,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use sentient_installer_core::compatibility::Need;
 use sentient_installer_core::gateway::{self, Offer, Settings, Status};
+use sentient_installer_core::gateway_compose::Connection;
 use sentient_installer_core::gateway_package::{self, NoPackage, Package, RunsAs};
 
 use sentient_installer_core::gateway_settings::{self as gs, GwSettings};
@@ -33,6 +36,9 @@ pub struct GatewayPage {
     status: Option<Status>,
     /// None installed: what an install could use here.
     can: CanRun,
+    /// The SENTIENT on this computer ("" when there is none or its version
+    /// is not known).
+    sentient: String,
     /// The gateway the Platform Manager was asked to manage (crate::gateway_record).
     record: Option<GatewayRecord>,
     /// The job that runs now: shown under the buttons when it ends.
@@ -111,12 +117,13 @@ impl GatewayPage {
         let poll = cx.spawn(async move |this, cx| loop {
             // Hidden (another page, or a server open): no reading.
             super::until_shown(super::Page::Gateway, cx).await;
-            let (status, can, record) = cx.background_executor().spawn(async { read_local() }).await;
+            let (status, can, sentient, record) = cx.background_executor().spawn(async { read_local() }).await;
             if this.update(cx, |p, cx| {
                 let first = p.status.is_none();
                 p.read_settings_if_due(&status, cx);
                 p.status = Some(status);
                 p.can = can;
+                p.sentient = sentient;
                 p.record = record;
                 // Screens: the removal dialog open (SPM_DEBUG_GATEWAY_REMOVE=1).
                 if first && cfg!(debug_assertions) && std::env::var_os("SPM_DEBUG_GATEWAY_REMOVE").is_some() && p.status.as_ref().is_some_and(|s| s.installed) {
@@ -136,6 +143,7 @@ impl GatewayPage {
         Self {
             status: None,
             can: CanRun::default(),
+            sentient: String::new(),
             record: None,
             action: None,
             updates,
@@ -156,11 +164,12 @@ impl GatewayPage {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let (status, can, record) = cx.background_executor().spawn(async { read_local() }).await;
+            let (status, can, sentient, record) = cx.background_executor().spawn(async { read_local() }).await;
             this.update(cx, |p, cx| {
                 p.read_settings_if_due(&status, cx);
                 p.status = Some(status);
                 p.can = can;
+                p.sentient = sentient;
                 p.record = record;
                 cx.notify();
             })
@@ -743,7 +752,7 @@ impl Render for GatewayPage {
                 }
             }
         }
-        self.form.apply_clear(window, cx);
+        self.form.apply_pending(window, cx);
         // Screens: the Take it over dialog open (SPM_DEBUG_GATEWAY_TAKEOVER,
         // on a canned gateway started outside, e.g. SPM_DEBUG_GATEWAY=compose).
         #[cfg(debug_assertions)]
@@ -846,6 +855,10 @@ impl Render for GatewayPage {
                 )
                 .children(legacy)
                 .child(ui::fact(&theme, t!("Version"), status.version.clone().unwrap_or_else(|| t!("unknown").into())))
+                .children({
+                    let need = self.updates.read(cx).found.as_ref().and_then(|f| needed(&f.compatibility, &self.sentient, status.host.as_deref().unwrap_or_default()));
+                    status.version.as_deref().and_then(|v| older_note(&theme, need.as_ref(), v))
+                })
                 .child(match (&status.host, status.port) {
                     (Some(h), Some(p)) => ui::fact(&theme, t!("Sends to"), format!("{h}:{p}")),
                     (Some(h), None) => ui::fact(&theme, t!("Sends to"), h.clone()),
@@ -975,7 +988,10 @@ impl Render for GatewayPage {
             let o = offer.clone();
             let runs = install_runs_as(cfg!(windows), &self.can, t!("this computer"));
             let way = runs.as_ref().ok().and_then(|c| self.form.way(c));
-            let blocker = install_blocker(cfg!(windows), &runs, way, &self.can, offer.as_ref(), t!("this computer"));
+            let versions = self.updates.read(cx).found.as_ref().map(|f| installable(&f.gateway_versions, cfg!(windows), way, &self.can)).unwrap_or_default();
+            let o = self.form.version(&versions).or(o);
+            let need = self.updates.read(cx).found.as_ref().and_then(|f| needed(&f.compatibility, &self.sentient, &self.form.host_now(cx)));
+            let blocker = install_blocker(cfg!(windows), &runs, way, &self.can, o.as_ref(), t!("this computer"));
             let me = cx.entity().downgrade();
             ui::panel(&theme)
                 .child(h_flex().gap_3().items_center().child(ui::product_logo(ui::Product::Gateway, 28.)).child(div().font_weight(FontWeight::MEDIUM).child(t!("No gateway on this computer"))))
@@ -987,9 +1003,11 @@ impl Render for GatewayPage {
                     cfg!(windows),
                     None,
                     runs.ok(),
-                    std::rc::Rc::new(move |w, cx: &mut App| {
+                    &versions,
+                    need,
+                    std::rc::Rc::new(move |c, cx: &mut App| {
                         me.update(cx, |p, cx| {
-                            p.form.pick = Some(w);
+                            p.form.change(c);
                             cx.notify();
                         })
                         .ok();
@@ -1062,7 +1080,13 @@ pub(crate) struct InstallForm {
     default_host: String,
     default_port: String,
     /// "Runs as" as picked (None: the first one offered).
-    pub pick: Option<RunsAs>,
+    pick: Option<RunsAs>,
+    /// The version picked (None: the newest).
+    version: Option<String>,
+    /// A compose file read ([`import_compose`]): its values go in the
+    /// fields at the next draw, and what is said about it.
+    import: Option<Connection>,
+    imported: Option<(Tone, SharedString)>,
     /// Cleared at the next draw (InputState needs the window).
     clear_pending: bool,
 }
@@ -1117,13 +1141,38 @@ impl InstallForm {
         let token = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("From SENTIENT: the gateway device, Manage credentials")));
         let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("8 characters or more")));
         let password2 = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("Again")));
-        Self { host: host_input, port: port_input, token, password, password2, default_host: host.to_string(), default_port: port.to_string(), pick: None, clear_pending: false }
+        Self { host: host_input, port: port_input, token, password, password2, default_host: host.to_string(), default_port: port.to_string(), pick: None, version: None, import: None, imported: None, clear_pending: false }
     }
 
     /// How the install runs the gateway: as picked, while it is still
     /// offered, else the first one offered (None: Windows).
     pub fn way(&self, offered: &InstallRunsAs) -> Option<RunsAs> {
         self.pick.filter(|w| offered.ways.contains(w)).or_else(|| offered.ways.first().copied())
+    }
+
+    /// The version to install: as picked, while it is still offered, else
+    /// the newest one offered.
+    pub fn version(&self, offered: &[Offer]) -> Option<Offer> {
+        self.version.as_ref().and_then(|v| offered.iter().find(|o| o.version == *v)).or_else(|| offered.first()).cloned()
+    }
+
+    pub fn change(&mut self, c: FormChange) {
+        match c {
+            FormChange::RunsAs(w) => self.pick = Some(w),
+            FormChange::Version(v) => self.version = Some(v),
+            FormChange::Compose(name, read) => {
+                self.imported = Some(import_note(&name, &read));
+                self.import = read.ok().flatten();
+                // The version the file names, when it is one offered.
+                if let Some(v) = self.import.as_ref().and_then(|c| c.version.clone()) {
+                    self.version = Some(v);
+                }
+            }
+        }
+    }
+
+    pub fn host_now(&self, cx: &App) -> String {
+        Self::value(&self.host, cx)
     }
 
     /// Every input, for the page's subscriptions.
@@ -1165,22 +1214,34 @@ impl InstallForm {
         self.clear_pending = true;
     }
 
-    /// The draw that follows [`InstallForm::clear`].
-    pub fn apply_clear(&mut self, window: &mut Window, cx: &mut App) {
+    /// The draw that follows [`InstallForm::clear`] or a compose file's
+    /// import: its values over the fields (one it does not give stays).
+    pub fn apply_pending(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some(c) = self.import.take() {
+            for (input, v) in [(&self.host, c.host), (&self.port, c.port.map(|p| p.to_string())), (&self.token, c.token)] {
+                if let Some(v) = v {
+                    input.update(cx, |s, cx| s.set_value(v, window, cx));
+                }
+            }
+        }
         if !std::mem::take(&mut self.clear_pending) {
             return;
         }
+        (self.version, self.imported) = (None, None);
         let values = cleared_values(&self.default_host, &self.default_port);
         for (input, (_, v)) in self.inputs().into_iter().zip(values) {
             input.update(cx, |s, cx| s.set_value(v, window, cx));
         }
     }
 
-    /// The fields: platform and port on one line, the token, the page's
-    /// password (`page_password`), and "Runs as" with what the computer can
-    /// run (`runs_as`): a choice (`on_pick`) when there are two ways, else
-    /// the one. `token_help`: the token's (i).
-    pub fn fields(&self, theme: &gpui_kit::component::Theme, page_password: bool, token_help: Option<&'static str>, runs_as: Option<InstallRunsAs>, on_pick: std::rc::Rc<dyn Fn(RunsAs, &mut App)>) -> Div {
+    /// The fields: SENTIENT's compose file to fill them from, platform and
+    /// port on one line, the token, the page's password (`page_password`),
+    /// "Runs as" with what the computer can run (`runs_as`): a choice when
+    /// there are two ways, else the one; and the version, one of `versions`
+    /// ([`installable`]), against what the SENTIENT it goes to needs
+    /// (`need`). `token_help`: the token's (i).
+    #[allow(clippy::too_many_arguments)]
+    pub fn fields(&self, theme: &gpui_kit::component::Theme, page_password: bool, token_help: Option<&'static str>, runs_as: Option<InstallRunsAs>, versions: &[Offer], need: Option<Need>, on_change: OnChange) -> Div {
         let label = |text: &'static str, help: Option<(&'static str, String)>| {
             h_flex()
                 .gap_1()
@@ -1190,8 +1251,17 @@ impl InstallForm {
                 .children(help.map(|(id, h)| ui::info(id.into(), h.into())))
         };
         let field = |l: Div, input: AnyElement| v_flex().gap_1p5().child(l).child(input);
+        let import = on_change.clone();
         v_flex()
             .gap_3()
+            .child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(ui::probed(crate::ui::button("gw-compose").outline().label(t!("Import docker-compose.yml")).on_click(move |_, _, cx| import_compose(import.clone(), cx))))
+                    .child(ui::info("gw-compose-help".into(), t!("The file from the gateway's Launch command in SENTIENT (Gateways). Its host, port and access token are filled in here; nothing is installed until you press Install.").into())),
+            )
+            .children(self.imported.clone().map(|(tone, m)| ui::outcome(theme, tone, m)))
             .child(
                 h_flex()
                     .gap_3()
@@ -1207,16 +1277,16 @@ impl InstallForm {
                         .child(field(label(t!("Again"), None), div().child(Input::new(&self.password2).mask_toggle()).into_any_element()).flex_1()),
                 )
             })
-            .when_some(runs_as, |p, runs| {
+            .child(h_flex().gap_4().flex_wrap().items_start().when_some(runs_as, |p, runs| {
                 let value = if runs.ways.len() > 1 {
                     let now = self.way(&runs);
                     let track = runs.ways.iter().fold(ui::seg_track(theme), |t, w| {
-                        let (w, on_pick) = (*w, on_pick.clone());
+                        let (w, on_change) = (*w, on_change.clone());
                         let (id, name) = match w {
                             RunsAs::Native => ("gw-runs-native", t!("Native service")),
                             RunsAs::Docker => ("gw-runs-docker", t!("Docker container")),
                         };
-                        t.child(ui::seg_item(theme, id, name, now == Some(w)).on_click(move |_, _, cx| on_pick(w, cx)))
+                        t.child(ui::seg_item(theme, id, name, now == Some(w)).on_click(move |_, _, cx| on_change(FormChange::RunsAs(w), cx)))
                     });
                     h_flex().child(track).into_any_element()
                 } else {
@@ -1224,7 +1294,123 @@ impl InstallForm {
                 };
                 p.child(field(label(t!("Runs as"), Some(("gw-runs-help", runs.help))), value))
             })
+            .when_some(self.version(versions), |p, chosen| {
+                let need = need.clone();
+                let items: Vec<(String, String, bool)> = versions.iter().map(|o| (o.version.clone(), version_label(o, need.as_ref()), o.version == chosen.version)).collect();
+                let menu = ui::fitted_dropdown("gw-version", crate::ui::button("gw-version").outline().label(format!("{} ▾", chosen.version)), move |menu, _, _| {
+                    items.iter().fold(menu, |menu, (v, label, checked)| {
+                        let (v, on_change) = (v.clone(), on_change.clone());
+                        menu.item(PopupMenuItem::new(label.clone()).checked(*checked).on_click(move |_, _, cx| on_change(FormChange::Version(v.clone()), cx)))
+                    })
+                });
+                p.child(field(label(t!("Version"), need.map(|n| ("gw-version-help", need_text(&n)))), menu))
+            }))
+            .children(self.version(versions).and_then(|o| older_note(theme, need.as_ref(), &o.version)))
     }
+}
+
+/// A change in the install form that is not typed.
+pub(crate) enum FormChange {
+    RunsAs(RunsAs),
+    Version(String),
+    /// A compose file's name and what was read of it: its connection, None
+    /// when it has no gateway, or why the file could not be read.
+    Compose(String, Result<Option<Connection>, String>),
+}
+
+pub(crate) type OnChange = std::rc::Rc<dyn Fn(FormChange, &mut App)>;
+
+/// Choose SENTIENT's docker-compose.yml on this computer (also for a server:
+/// SENTIENT's page saved it here) and read its connection.
+fn import_compose(on_change: OnChange, cx: &mut App) {
+    // Screens: the file named, without the desktop's chooser.
+    let canned = std::env::var_os("SPM_DEBUG_GATEWAY_COMPOSE").filter(|_| cfg!(debug_assertions)).map(std::path::PathBuf::from);
+    let start = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|h| std::path::PathBuf::from(h).join("Downloads")).filter(|d| d.is_dir());
+    let rx = canned.is_none().then(|| {
+        crate::chooser::open(
+            cx,
+            crate::chooser::Ask { title: t!("Choose the compose file"), start: start.as_deref(), directory: false },
+            PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(t!("Use this file").into()) },
+        )
+    });
+    cx.spawn(async move |cx| {
+        let path = match rx {
+            None => canned,
+            Some(rx) => match rx.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                _ => None,
+            },
+        };
+        let Some(path) = path else { return };
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let read = cx.background_executor().spawn(async move { read_compose(&path) }).await;
+        cx.update(|cx| on_change(FormChange::Compose(name, read), cx));
+    })
+    .detach();
+}
+
+/// A compose file is a few KB: anything bigger is another file.
+fn read_compose(path: &std::path::Path) -> Result<Option<Connection>, String> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).and_then(|f| f.take(1 << 20).read_to_end(&mut bytes)).map_err(|e| e.to_string())?;
+    Ok(sentient_installer_core::gateway_compose::read(&String::from_utf8_lossy(&bytes)))
+}
+
+/// What is said about a compose file read into the form.
+fn import_note(name: &str, read: &Result<Option<Connection>, String>) -> (Tone, SharedString) {
+    let c = match read {
+        Err(e) => return (Tone::Bad, t!("{file} could not be read: {error}", file = name, error = e).into()),
+        Ok(None) => return (Tone::Bad, t!("{file} has no gateway connection in it. Choose the docker-compose.yml SENTIENT made for the gateway.", file = name).into()),
+        Ok(Some(c)) => c,
+    };
+    let mut words = vec![t!("Filled in from {file}.", file = name)];
+    if c.host.is_none() {
+        words.push(t!("The file does not give SENTIENT's address: check SENTIENT host.").to_string());
+    }
+    if c.token.is_none() {
+        words.push(t!("The file has no access token to use: enter it below.").to_string());
+    }
+    (if words.len() == 1 { Tone::Good } else { Tone::Warn }, words.join(" ").into())
+}
+
+/// The versions an install can use the way chosen: those with the package
+/// for this Linux, the image, or the Windows installer.
+pub(crate) fn installable(all: &[Offer], windows: bool, way: Option<RunsAs>, can: &CanRun) -> Vec<Offer> {
+    all.iter()
+        .filter(|o| match (way, &can.native) {
+            _ if windows => o.installer.is_some(),
+            // Known by its tag alone (no page): its packages are not known.
+            (Some(RunsAs::Native), Some(Ok(p))) => o.page.is_empty() || p.find(&o.packages, &o.version).is_some(),
+            _ => !o.image_missing,
+        })
+        .cloned()
+        .collect()
+}
+
+/// `4.19.1 · 2026-12-23`, or that SENTIENT needs a newer one.
+fn version_label(o: &Offer, need: Option<&Need>) -> String {
+    match need.filter(|n| n.is_older(&o.version)) {
+        Some(n) => t!("{version} · older than SENTIENT {sentient} needs", version = o.version, sentient = n.sentient),
+        None if o.date.is_empty() => o.version.clone(),
+        None => format!("{} · {}", o.version, o.date),
+    }
+}
+
+/// What the SENTIENT a gateway sends to needs, when that is the one beside
+/// it (`host` is the same computer) of a known version (`sentient`).
+pub(crate) fn needed(all: &sentient_installer_core::compatibility::Compatibility, sentient: &str, host: &str) -> Option<Need> {
+    sentient_installer_core::distro::gateway_docker::is_loopback(host).then(|| all.need(sentient)).flatten()
+}
+
+fn need_text(n: &Need) -> String {
+    t!("SENTIENT {sentient} needs gateway {version} or later. An older one connects, but some of SENTIENT's gateway features do not work with it.", sentient = n.sentient, version = n.gateway)
+}
+
+/// The note under a gateway (to install, or installed) older than SENTIENT
+/// needs.
+pub(crate) fn older_note(theme: &gpui_kit::component::Theme, need: Option<&Need>, gateway: &str) -> Option<Div> {
+    need.filter(|n| n.is_older(gateway)).map(|n| ui::outcome(theme, Tone::Warn, need_text(n)))
 }
 
 /// What an install could use on a computer without a gateway.
@@ -1687,10 +1873,21 @@ pub(crate) fn local_status() -> Status {
 
 /// The gateway here, what an install could use when there is none, and the
 /// record.
-fn read_local() -> (Status, CanRun, Option<GatewayRecord>) {
+fn read_local() -> (Status, CanRun, String, Option<GatewayRecord>) {
     let status = local_status();
     let can = if status.installed || cfg!(windows) { CanRun::default() } else { local_can_run() };
-    (status, can, crate::gateway_record::load())
+    (status, can, local_sentient(), crate::gateway_record::load())
+}
+
+/// The version of the SENTIENT on this computer: its record's, or what runs
+/// when that is a tag like `latest`.
+fn local_sentient() -> String {
+    // Screens: a SENTIENT of this version here.
+    if let Some(v) = std::env::var("SPM_DEBUG_GATEWAY_SENTIENT").ok().filter(|_| cfg!(debug_assertions)) {
+        return v;
+    }
+    let Some(r) = InstallationRecord::load() else { return String::new() };
+    if r.sentient_version.starts_with(|c: char| c.is_ascii_digit()) { r.sentient_version } else { sentient_installer_core::distro::idle::reading(|| crate::installation::running_version(&r)).unwrap_or_default() }
 }
 
 fn local_can_run() -> CanRun {
@@ -1808,7 +2005,7 @@ pub(crate) fn status_of(get: &dyn Fn(&str) -> String) -> Status {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` attribute would shadow the standard one.
-    use super::{cleared_values, clears_form, install_blocker, install_runs_as, job_clears_form, CanRun, RunsAs, JobState, ADMIN_READ, AdminRead, Offer, Status, gateway_summary, gateway_update, update_plan, legacy_update_help, legacy_version, page_off_help, status_of_line, with_admin_read};
+    use super::{cleared_values, clears_form, import_note, needed, version_label, install_blocker, install_runs_as, installable, job_clears_form, Connection, Tone, CanRun, RunsAs, JobState, ADMIN_READ, AdminRead, Offer, Status, gateway_summary, gateway_update, update_plan, legacy_update_help, legacy_version, page_off_help, status_of_line, with_admin_read};
 
     #[test]
     fn a_status_line_round_trips() {
@@ -1897,6 +2094,41 @@ mod tests {
         assert_eq!(install_runs_as(false, &can("", None), "B").unwrap().ways, vec![RunsAs::Docker]);
         let win = install_runs_as(true, &can("docker=false", None), "PLANT_B").unwrap();
         assert!(win.ways.is_empty() && win.value.starts_with("Windows service"));
+    }
+
+    #[test]
+    fn the_versions_offered_fit_the_way_chosen() {
+        let can = CanRun { docker: Some(true), native: sentient_installer_core::gateway_package::of_word("deb/amd64") };
+        let deb = |v: &str| sentient_installer_core::releases::Asset { name: format!("sentient-gateway_{v}-1_amd64.deb"), browser_download_url: String::new(), size: 1, digest: None };
+        let o = |v: &str, package: bool, image: bool| Offer { page: "https://example.com".into(), packages: package.then(|| deb(v)).into_iter().collect(), image_missing: !image, ..offer(v, true) };
+        let all = [o("4.19.1", true, false), o("4.18.7", true, true), o("4.13.0", false, true)];
+        let list = |windows, way| installable(&all, windows, way, &can).into_iter().map(|o| o.version).collect::<Vec<_>>();
+        assert_eq!(list(false, Some(RunsAs::Native)), ["4.19.1", "4.18.7"]);
+        assert_eq!(list(false, Some(RunsAs::Docker)), ["4.18.7", "4.13.0"]);
+        assert_eq!(list(true, None).len(), 3);
+    }
+
+    #[test]
+    fn a_version_older_than_sentient_needs_is_marked() {
+        let c = sentient_installer_core::compatibility::Compatibility::carried();
+        let need = needed(&c, "4.4.3.27", "127.0.0.1");
+        assert!(version_label(&offer("4.18.7", true), need.as_ref()).contains("older than SENTIENT 4.4.3.27 needs"));
+        assert_eq!(version_label(&offer("4.19.0", true), need.as_ref()), "4.19.0 · 2026-11-17");
+        // Another computer's SENTIENT, or none here: nothing is claimed.
+        assert_eq!(needed(&c, "4.4.3.27", "10.0.0.5"), None);
+        assert_eq!(needed(&c, "", "localhost"), None);
+    }
+
+    #[test]
+    fn a_compose_file_says_what_is_still_to_type() {
+        let full = Connection { host: Some("a.example".into()), port: Some(1883), token: Some("Q1w2E3r4".into()), docker_host: false, version: None };
+        let note = |c: Connection| import_note("docker-compose.yml", &Ok(Some(c)));
+        let (tone, m) = note(full.clone());
+        assert!(tone == Tone::Good && m == "Filled in from docker-compose.yml." && !m.contains("Q1w2"), "{m}");
+        let (tone, m) = note(Connection { host: None, docker_host: true, token: None, ..full });
+        assert!(tone == Tone::Warn && m.contains("check SENTIENT host") && m.contains("no access token"), "{m}");
+        assert!(import_note("x.yml", &Ok(None)).0 == Tone::Bad);
+        assert!(import_note("x.yml", &Err("gone".into())).1.contains("gone"));
     }
 
     /// An image not on Docker Hub holds back the container only; a release

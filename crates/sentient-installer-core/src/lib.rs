@@ -20,6 +20,8 @@ pub mod fetch_cache;
 pub mod stack;
 pub mod stack_order;
 pub mod gateway;
+pub mod compatibility;
+pub mod gateway_compose;
 pub mod gateway_package;
 pub mod gateway_settings;
 /// Whether a native SENTIENT runs on this Linux's C library (glibc).

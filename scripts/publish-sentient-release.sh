@@ -48,6 +48,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 here=$(cd "$(dirname "$0")" && pwd)
+# Which gateway this SENTIENT needs is said before it is released.
+"$here/compatibility.py" check "$version"
 body_notes=""
 if [ -n "$changelog" ]; then
   python3 "$here/release-notes.py" check "$changelog" "$version" || exit 1
@@ -286,3 +288,5 @@ for f in "${files[@]}" manifest.json.minisig manifest.json; do
   curl -fsS "${auth[@]}" -H "Content-Type: application/octet-stream" --data-binary "@$dir/$f" "$upload?name=$f" >/dev/null
 done
 echo "published: https://github.com/$repo/releases/tag/$version"
+# The Downloads table, and the compatibility list with this release in it.
+"$here/update-sentient-release-readme.sh"

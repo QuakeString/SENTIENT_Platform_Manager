@@ -155,7 +155,7 @@ fn request(repo: &str) -> Result<Vec<Release>, crate::fetch_cache::Failure> {
         let body = std::fs::read_to_string(&feed).map_err(|e| Failure::Other(format!("the test release list {} could not be read: {e}", feed.to_string_lossy())))?;
         return serde_json::from_str(&body).map_err(|e| Failure::Other(format!("the test release list is not valid JSON: {e}")));
     }
-    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=50");
+    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=100");
     let body = crate::net::agent()
         .get(&url)
         .set("Accept", "application/vnd.github+json")
