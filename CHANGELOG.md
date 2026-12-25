@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.32] - 2026-12-25
+
+Several gateways on one computer or server: add, update and manage each one on its own.
+
 ### Added
 - Several gateways on one computer or server (Linux). "Add gateway" installs
   another one beside those there, with a name, its own container, volumes and
