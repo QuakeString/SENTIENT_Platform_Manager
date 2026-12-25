@@ -16,6 +16,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use sentient_installer_core::compatibility::Need;
 use sentient_installer_core::gateway::{self, Offer, Settings, Status};
 use sentient_installer_core::gateway_compose::Connection;
 use sentient_installer_core::gateway_package::{self, NoPackage, Package, RunsAs};
@@ -35,6 +36,9 @@ pub struct GatewayPage {
     status: Option<Status>,
     /// None installed: what an install could use here.
     can: CanRun,
+    /// The SENTIENT on this computer ("" when there is none or its version
+    /// is not known).
+    sentient: String,
     /// The gateway the Platform Manager was asked to manage (crate::gateway_record).
     record: Option<GatewayRecord>,
     /// The job that runs now: shown under the buttons when it ends.
@@ -113,12 +117,13 @@ impl GatewayPage {
         let poll = cx.spawn(async move |this, cx| loop {
             // Hidden (another page, or a server open): no reading.
             super::until_shown(super::Page::Gateway, cx).await;
-            let (status, can, record) = cx.background_executor().spawn(async { read_local() }).await;
+            let (status, can, sentient, record) = cx.background_executor().spawn(async { read_local() }).await;
             if this.update(cx, |p, cx| {
                 let first = p.status.is_none();
                 p.read_settings_if_due(&status, cx);
                 p.status = Some(status);
                 p.can = can;
+                p.sentient = sentient;
                 p.record = record;
                 // Screens: the removal dialog open (SPM_DEBUG_GATEWAY_REMOVE=1).
                 if first && cfg!(debug_assertions) && std::env::var_os("SPM_DEBUG_GATEWAY_REMOVE").is_some() && p.status.as_ref().is_some_and(|s| s.installed) {
@@ -138,6 +143,7 @@ impl GatewayPage {
         Self {
             status: None,
             can: CanRun::default(),
+            sentient: String::new(),
             record: None,
             action: None,
             updates,
@@ -158,11 +164,12 @@ impl GatewayPage {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let (status, can, record) = cx.background_executor().spawn(async { read_local() }).await;
+            let (status, can, sentient, record) = cx.background_executor().spawn(async { read_local() }).await;
             this.update(cx, |p, cx| {
                 p.read_settings_if_due(&status, cx);
                 p.status = Some(status);
                 p.can = can;
+                p.sentient = sentient;
                 p.record = record;
                 cx.notify();
             })
@@ -848,6 +855,10 @@ impl Render for GatewayPage {
                 )
                 .children(legacy)
                 .child(ui::fact(&theme, t!("Version"), status.version.clone().unwrap_or_else(|| t!("unknown").into())))
+                .children({
+                    let need = self.updates.read(cx).found.as_ref().and_then(|f| needed(&f.compatibility, &self.sentient, status.host.as_deref().unwrap_or_default()));
+                    status.version.as_deref().and_then(|v| older_note(&theme, need.as_ref(), v))
+                })
                 .child(match (&status.host, status.port) {
                     (Some(h), Some(p)) => ui::fact(&theme, t!("Sends to"), format!("{h}:{p}")),
                     (Some(h), None) => ui::fact(&theme, t!("Sends to"), h.clone()),
@@ -979,6 +990,7 @@ impl Render for GatewayPage {
             let way = runs.as_ref().ok().and_then(|c| self.form.way(c));
             let versions = self.updates.read(cx).found.as_ref().map(|f| installable(&f.gateway_versions, cfg!(windows), way, &self.can)).unwrap_or_default();
             let o = self.form.version(&versions).or(o);
+            let need = self.updates.read(cx).found.as_ref().and_then(|f| needed(&f.compatibility, &self.sentient, &self.form.host_now(cx)));
             let blocker = install_blocker(cfg!(windows), &runs, way, &self.can, o.as_ref(), t!("this computer"));
             let me = cx.entity().downgrade();
             ui::panel(&theme)
@@ -992,6 +1004,7 @@ impl Render for GatewayPage {
                     None,
                     runs.ok(),
                     &versions,
+                    need,
                     std::rc::Rc::new(move |c, cx: &mut App| {
                         me.update(cx, |p, cx| {
                             p.form.change(c);
@@ -1154,6 +1167,10 @@ impl InstallForm {
         }
     }
 
+    pub fn host_now(&self, cx: &App) -> String {
+        Self::value(&self.host, cx)
+    }
+
     /// Every input, for the page's subscriptions.
     pub fn inputs(&self) -> [&Entity<InputState>; 5] {
         [&self.host, &self.port, &self.token, &self.password, &self.password2]
@@ -1217,9 +1234,10 @@ impl InstallForm {
     /// port on one line, the token, the page's password (`page_password`),
     /// "Runs as" with what the computer can run (`runs_as`): a choice when
     /// there are two ways, else the one; and the version, one of `versions`
-    /// ([`installable`]). `token_help`: the token's (i).
+    /// ([`installable`]), against what the SENTIENT it goes to needs
+    /// (`need`). `token_help`: the token's (i).
     #[allow(clippy::too_many_arguments)]
-    pub fn fields(&self, theme: &gpui_kit::component::Theme, page_password: bool, token_help: Option<&'static str>, runs_as: Option<InstallRunsAs>, versions: &[Offer], on_change: OnChange) -> Div {
+    pub fn fields(&self, theme: &gpui_kit::component::Theme, page_password: bool, token_help: Option<&'static str>, runs_as: Option<InstallRunsAs>, versions: &[Offer], need: Option<Need>, on_change: OnChange) -> Div {
         let label = |text: &'static str, help: Option<(&'static str, String)>| {
             h_flex()
                 .gap_1()
@@ -1273,15 +1291,17 @@ impl InstallForm {
                 p.child(field(label(t!("Runs as"), Some(("gw-runs-help", runs.help))), value))
             })
             .when_some(self.version(versions), |p, chosen| {
-                let items: Vec<(String, String, bool)> = versions.iter().map(|o| (o.version.clone(), version_label(o), o.version == chosen.version)).collect();
+                let need = need.clone();
+                let items: Vec<(String, String, bool)> = versions.iter().map(|o| (o.version.clone(), version_label(o, need.as_ref()), o.version == chosen.version)).collect();
                 let menu = ui::fitted_dropdown("gw-version", crate::ui::button("gw-version").outline().label(format!("{} ▾", chosen.version)), move |menu, _, _| {
                     items.iter().fold(menu, |menu, (v, label, checked)| {
                         let (v, on_change) = (v.clone(), on_change.clone());
                         menu.item(PopupMenuItem::new(label.clone()).checked(*checked).on_click(move |_, _, cx| on_change(FormChange::Version(v.clone()), cx)))
                     })
                 });
-                p.child(field(label(t!("Version"), None), menu))
+                p.child(field(label(t!("Version"), need.map(|n| ("gw-version-help", need_text(&n)))), menu))
             }))
+            .children(self.version(versions).and_then(|o| older_note(theme, need.as_ref(), &o.version)))
     }
 }
 
@@ -1364,9 +1384,29 @@ pub(crate) fn installable(all: &[Offer], windows: bool, way: Option<RunsAs>, can
         .collect()
 }
 
-/// `4.19.1 · 2026-12-23`.
-fn version_label(o: &Offer) -> String {
-    if o.date.is_empty() { o.version.clone() } else { format!("{} · {}", o.version, o.date) }
+/// `4.19.1 · 2026-12-23`, or that SENTIENT needs a newer one.
+fn version_label(o: &Offer, need: Option<&Need>) -> String {
+    match need.filter(|n| n.is_older(&o.version)) {
+        Some(n) => t!("{version} · older than SENTIENT {sentient} needs", version = o.version, sentient = n.sentient),
+        None if o.date.is_empty() => o.version.clone(),
+        None => format!("{} · {}", o.version, o.date),
+    }
+}
+
+/// What the SENTIENT a gateway sends to needs, when that is the one beside
+/// it (`host` is the same computer) of a known version (`sentient`).
+pub(crate) fn needed(all: &sentient_installer_core::compatibility::Compatibility, sentient: &str, host: &str) -> Option<Need> {
+    sentient_installer_core::distro::gateway_docker::is_loopback(host).then(|| all.need(sentient)).flatten()
+}
+
+fn need_text(n: &Need) -> String {
+    t!("SENTIENT {sentient} needs gateway {version} or later. An older one connects, but some of SENTIENT's gateway features do not work with it.", sentient = n.sentient, version = n.gateway)
+}
+
+/// The note under a gateway (to install, or installed) older than SENTIENT
+/// needs.
+pub(crate) fn older_note(theme: &gpui_kit::component::Theme, need: Option<&Need>, gateway: &str) -> Option<Div> {
+    need.filter(|n| n.is_older(gateway)).map(|n| ui::outcome(theme, Tone::Warn, need_text(n)))
 }
 
 /// What an install could use on a computer without a gateway.
@@ -1829,10 +1869,21 @@ pub(crate) fn local_status() -> Status {
 
 /// The gateway here, what an install could use when there is none, and the
 /// record.
-fn read_local() -> (Status, CanRun, Option<GatewayRecord>) {
+fn read_local() -> (Status, CanRun, String, Option<GatewayRecord>) {
     let status = local_status();
     let can = if status.installed || cfg!(windows) { CanRun::default() } else { local_can_run() };
-    (status, can, crate::gateway_record::load())
+    (status, can, local_sentient(), crate::gateway_record::load())
+}
+
+/// The version of the SENTIENT on this computer: its record's, or what runs
+/// when that is a tag like `latest`.
+fn local_sentient() -> String {
+    // Screens: a SENTIENT of this version here.
+    if let Some(v) = std::env::var("SPM_DEBUG_GATEWAY_SENTIENT").ok().filter(|_| cfg!(debug_assertions)) {
+        return v;
+    }
+    let Some(r) = InstallationRecord::load() else { return String::new() };
+    if r.sentient_version.starts_with(|c: char| c.is_ascii_digit()) { r.sentient_version } else { sentient_installer_core::distro::idle::reading(|| crate::installation::running_version(&r)).unwrap_or_default() }
 }
 
 fn local_can_run() -> CanRun {
@@ -1950,7 +2001,7 @@ pub(crate) fn status_of(get: &dyn Fn(&str) -> String) -> Status {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` attribute would shadow the standard one.
-    use super::{cleared_values, clears_form, import_note, install_blocker, install_runs_as, installable, job_clears_form, Connection, Tone, CanRun, RunsAs, JobState, ADMIN_READ, AdminRead, Offer, Status, gateway_summary, gateway_update, update_plan, legacy_update_help, legacy_version, page_off_help, status_of_line, with_admin_read};
+    use super::{cleared_values, clears_form, import_note, needed, version_label, install_blocker, install_runs_as, installable, job_clears_form, Connection, Tone, CanRun, RunsAs, JobState, ADMIN_READ, AdminRead, Offer, Status, gateway_summary, gateway_update, update_plan, legacy_update_help, legacy_version, page_off_help, status_of_line, with_admin_read};
 
     #[test]
     fn a_status_line_round_trips() {
@@ -2051,6 +2102,17 @@ mod tests {
         assert_eq!(list(false, Some(RunsAs::Native)), ["4.19.1", "4.18.7"]);
         assert_eq!(list(false, Some(RunsAs::Docker)), ["4.18.7", "4.13.0"]);
         assert_eq!(list(true, None).len(), 3);
+    }
+
+    #[test]
+    fn a_version_older_than_sentient_needs_is_marked() {
+        let c = sentient_installer_core::compatibility::Compatibility::carried();
+        let need = needed(&c, "4.4.3.27", "127.0.0.1");
+        assert!(version_label(&offer("4.18.7", true), need.as_ref()).contains("older than SENTIENT 4.4.3.27 needs"));
+        assert_eq!(version_label(&offer("4.19.0", true), need.as_ref()), "4.19.0 · 2026-11-17");
+        // Another computer's SENTIENT, or none here: nothing is claimed.
+        assert_eq!(needed(&c, "4.4.3.27", "10.0.0.5"), None);
+        assert_eq!(needed(&c, "", "localhost"), None);
     }
 
     #[test]

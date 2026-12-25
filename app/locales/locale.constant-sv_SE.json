@@ -1714,6 +1714,8 @@
  "8cca98f633111a68": "Ifyllt från {file}.",
  "013fcf2719c6e081": "Filen anger inte adressen till SENTIENT: kontrollera SENTIENT-värd.",
  "e5e47c0d35da90c4": "Filen har ingen användbar åtkomsttoken: ange den nedan.",
+ "5bb41e22e1bbd5f4": "{version} · äldre än SENTIENT {sentient} behöver",
+ "19d12191efdf5926": "SENTIENT {sentient} behöver gateway {version} eller nyare. En äldre ansluter, men vissa av SENTIENTs gatewayfunktioner fungerar inte med den.",
  "7c0aa35c861a8940": "Endast det som {place} kan köra\n\nPå Windows körs gatewayen som tjänsten SentientGateway, från dess installationsprogram.",
  "59fa8d93d755fd25": "En inbyggd tjänst erbjuds inte: den behöver systemd och ett paket för denna Linux och processor.",
  "ba3fc14105eee700": "Inbyggd tjänst: gatewayens eget paket, som körs av systemd. Konfiguration i /etc/sentient-gateway, data och loggar i /var/lib/sentient-gateway.",

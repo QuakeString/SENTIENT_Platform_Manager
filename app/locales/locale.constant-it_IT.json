@@ -1714,6 +1714,8 @@
  "8cca98f633111a68": "Compilato da {file}.",
  "013fcf2719c6e081": "Il file non indica l'indirizzo di SENTIENT: controllare Host di SENTIENT.",
  "e5e47c0d35da90c4": "Il file non ha un token di accesso utilizzabile: inserirlo qui sotto.",
+ "5bb41e22e1bbd5f4": "{version} · precedente a quanto richiede SENTIENT {sentient}",
+ "19d12191efdf5926": "SENTIENT {sentient} richiede il gateway {version} o successivo. Uno precedente si connette, ma alcune funzioni gateway di SENTIENT non funzionano con esso.",
  "7c0aa35c861a8940": "Solo ciò che {place} può eseguire\n\nSu Windows il gateway viene eseguito come servizio SentientGateway, dal suo programma di installazione.",
  "59fa8d93d755fd25": "Un servizio nativo non è disponibile: richiede systemd e un pacchetto per questo Linux e processore.",
  "ba3fc14105eee700": "Servizio nativo: il pacchetto del gateway, eseguito da systemd. Configurazione in /etc/sentient-gateway, dati e log in /var/lib/sentient-gateway.",

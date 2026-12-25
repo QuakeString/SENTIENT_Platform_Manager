@@ -1714,6 +1714,8 @@
  "8cca98f633111a68": "Kitöltve innen: {file}.",
  "013fcf2719c6e081": "A fájl nem adja meg a SENTIENT címét: ellenőrizze ezt: SENTIENT-gép.",
  "e5e47c0d35da90c4": "A fájlban nincs használható hozzáférési token: adja meg lent.",
+ "5bb41e22e1bbd5f4": "{version} · régebbi, mint amit a SENTIENT {sentient} igényel",
+ "19d12191efdf5926": "A SENTIENT {sentient} {version} vagy újabb átjárót igényel. A régebbi is csatlakozik, de a SENTIENT egyes átjárófunkciói nem működnek vele.",
  "7c0aa35c861a8940": "Csak ami itt futtatható: {place}\n\nWindowson az átjáró SentientGateway szolgáltatásként fut, a telepítőjéből.",
  "59fa8d93d755fd25": "Natív szolgáltatás nem választható: systemd és ehhez a Linuxhoz és processzorhoz való csomag kell hozzá.",
  "ba3fc14105eee700": "Natív szolgáltatás: az átjáró saját csomagja, a systemd futtatja. Konfiguráció: /etc/sentient-gateway, adatok és naplók: /var/lib/sentient-gateway.",

@@ -1714,6 +1714,8 @@
  "8cca98f633111a68": "{file} dosyasından dolduruldu.",
  "013fcf2719c6e081": "Dosya SENTIENT'in adresini vermiyor: SENTIENT ana bilgisayarı alanını denetleyin.",
  "e5e47c0d35da90c4": "Dosyada kullanılabilir bir erişim belirteci yok: aşağıya girin.",
+ "5bb41e22e1bbd5f4": "{version} · SENTIENT {sentient} için gerekenden eski",
+ "19d12191efdf5926": "SENTIENT {sentient}, ağ geçidi {version} veya daha yenisini gerektirir. Daha eskisi bağlanır, ancak SENTIENT'in bazı ağ geçidi özellikleri onunla çalışmaz.",
  "7c0aa35c861a8940": "Yalnızca {place} üzerinde çalışabilenler\n\nWindows'ta ağ geçidi, yükleyicisinden SentientGateway hizmeti olarak çalışır.",
  "59fa8d93d755fd25": "Yerel hizmet sunulmuyor: systemd ile bu Linux ve işlemci için bir paket gerektirir.",
  "ba3fc14105eee700": "Yerel hizmet: ağ geçidinin kendi paketi, systemd tarafından çalıştırılır. Yapılandırma /etc/sentient-gateway içinde, veriler ve günlükler /var/lib/sentient-gateway içinde.",

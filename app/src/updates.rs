@@ -278,6 +278,8 @@ pub struct Found {
     /// Every gateway version on the channel, newest first, for a new
     /// install's choice (empty: the list could not be had).
     pub gateway_versions: Vec<gateway::Offer>,
+    /// Which gateway each SENTIENT needs.
+    pub compatibility: sentient_installer_core::compatibility::Compatibility,
     pub gateway_installed: Option<String>,
     /// Only the older Python gateway is here: any release is its update.
     pub gateway_older: bool,
@@ -321,6 +323,7 @@ pub fn check_with(channel: Channel, installed: Option<String>, native: bool, for
             manager_candidate: None,
             gateway: Ok(None),
             gateway_versions: Vec::new(),
+            compatibility: Default::default(),
             gateway_installed: None,
             gateway_older: false,
             stale: None,
@@ -387,6 +390,7 @@ pub fn check_with(channel: Channel, installed: Option<String>, native: bool, for
         manager_candidate,
         gateway: gateway_offer,
         gateway_versions,
+        compatibility: sentient_installer_core::compatibility::Compatibility::current(force),
         gateway_older: !here.installed && here.legacy.is_some() && !cfg!(windows),
         gateway_installed: here.installed.then(|| here.version.unwrap_or_default()),
         stale,

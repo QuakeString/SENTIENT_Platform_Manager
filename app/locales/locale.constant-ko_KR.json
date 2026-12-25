@@ -1714,6 +1714,8 @@
  "8cca98f633111a68": "{file}에서 채웠습니다.",
  "013fcf2719c6e081": "파일에 SENTIENT 주소가 없습니다. SENTIENT 호스트을(를) 확인하세요.",
  "e5e47c0d35da90c4": "파일에 사용할 수 있는 액세스 토큰이 없습니다. 아래에 입력하세요.",
+ "5bb41e22e1bbd5f4": "{version} · SENTIENT {sentient}에 필요한 버전보다 오래됨",
+ "19d12191efdf5926": "SENTIENT {sentient}에는 게이트웨이 {version} 이상이 필요합니다. 이전 버전도 연결되지만 SENTIENT의 일부 게이트웨이 기능이 작동하지 않습니다.",
  "7c0aa35c861a8940": "{place}에서 실행할 수 있는 것만\n\nWindows에서 게이트웨이는 설치 프로그램으로 설치되어 SentientGateway 서비스로 실행됩니다.",
  "59fa8d93d755fd25": "네이티브 서비스는 선택할 수 없습니다: systemd와 이 Linux 및 프로세서용 패키지가 필요합니다.",
  "ba3fc14105eee700": "네이티브 서비스: 게이트웨이 자체 패키지를 systemd가 실행합니다. 구성은 /etc/sentient-gateway, 데이터와 로그는 /var/lib/sentient-gateway에 있습니다.",

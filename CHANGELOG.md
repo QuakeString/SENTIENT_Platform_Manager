@@ -25,6 +25,12 @@ Installing the gateway: choose its version, and fill the form from SENTIENT's do
   the file SENTIENT makes for the gateway (its Launch command). It says what
   the file leaves out, such as SENTIENT's address when it is
   `host.docker.internal`. How the gateway runs is still chosen in the form.
+- Which gateway each SENTIENT needs is defined in one file,
+  `packaging/compatibility.json`. Beside a SENTIENT on the same computer or
+  server, the version list marks older gateways, and the Gateway page says
+  when the gateway chosen or installed is older than SENTIENT needs.
+  Publishing a SENTIENT release is refused until the file covers it, and puts
+  the list on the releases page, where installed Platform Managers read it.
 
 ### Changed
 - The release list reads the last 100 releases (it was 50), so the gateway's

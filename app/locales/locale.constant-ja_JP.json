@@ -1714,6 +1714,8 @@
  "8cca98f633111a68": "{file} から入力しました。",
  "013fcf2719c6e081": "ファイルに SENTIENT のアドレスがありません。SENTIENT ホスト を確認してください。",
  "e5e47c0d35da90c4": "ファイルに使用できるアクセストークンがありません。下に入力してください。",
+ "5bb41e22e1bbd5f4": "{version} · SENTIENT {sentient} が必要とする版より古い",
+ "19d12191efdf5926": "SENTIENT {sentient} にはゲートウェイ {version} 以降が必要です。古いゲートウェイも接続できますが、SENTIENT の一部のゲートウェイ機能は動作しません。",
  "7c0aa35c861a8940": "{place} で実行できるもののみ\n\nWindows では、ゲートウェイはインストーラーからサービス SentientGateway として実行されます。",
  "59fa8d93d755fd25": "ネイティブサービスは選択できません：systemd と、この Linux とプロセッサー用のパッケージが必要です。",
  "ba3fc14105eee700": "ネイティブサービス：ゲートウェイ自身のパッケージを systemd で実行します。構成は /etc/sentient-gateway、データとログは /var/lib/sentient-gateway にあります。",
