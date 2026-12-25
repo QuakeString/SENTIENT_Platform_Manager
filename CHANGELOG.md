@@ -15,7 +15,9 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
-Installing the gateway: choose its version, and fill the form from SENTIENT's docker-compose.yml.
+## [0.9.31] - 2026-12-25
+
+Installing the gateway: choose its version, see which one your SENTIENT needs, and fill the form from SENTIENT's docker-compose.yml.
 
 ### Added
 - Installing the gateway, on this computer and on a server, offers "Version":
@@ -24,8 +26,7 @@ Installing the gateway: choose its version, and fill the form from SENTIENT's do
 - "Import docker-compose.yml" fills in the host, port and access token from
   the file SENTIENT makes for the gateway (its Launch command), and
   picks the gateway version its image names. It says when a value is
-  missing, such as SENTIENT's address when it is
-  `host.docker.internal`. How the gateway runs is still chosen in the form.
+  missing, such as SENTIENT's address when it is `host.docker.internal`. How the gateway runs is still chosen in the form.
 - Which gateway each SENTIENT needs is defined in one file,
   `packaging/compatibility.json`. Beside a SENTIENT on the same computer or
   server, the version list marks older gateways, and the Gateway page says
