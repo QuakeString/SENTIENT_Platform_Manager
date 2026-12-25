@@ -149,6 +149,20 @@ GATEWAY_FIXTURES=${GATEWAY_FIXTURES-"docker compose native native-unreadable nat
 for g in $GATEWAY_FIXTURES; do for w in $WIDTHS; do for s in $SCALES; do for t in $THEMES; do list+=("local gateway $w $s $t SPM_DEBUG_GATEWAY=$g+SPM_DEBUG_GATEWAY_OFFER=4.16.3"); done; done; done; done
 # The Update page's gateway line: ours in Docker, a package service (off,
 # with its reason) and the older Python gateway (with its (i)).
+# Several gateways (fixtures/gateways-several.json): the list, one opened, the
+# Add gateway form, and Update and Status with a row for each; the same on the
+# server.
+SEVERAL_OPEN=${SEVERAL_OPEN-"list sentient-gateway-oven-line st-gateway-7f3a21 add"}
+SEV=$HERE/fixtures/gateways-several.json
+for g in $SEVERAL_OPEN; do for w in $WIDTHS; do for s in $SCALES; do for t in $THEMES; do
+  e="SPM_DEBUG_GATEWAY_OPEN=$g+SPM_DEBUG_GATEWAY_OFFER=4.19.1"; [ "$g" = list ] && e="SPM_DEBUG_GATEWAY_OFFER=4.19.1"
+  list+=("local gateway $w $s $t SPM_DEBUG_GATEWAYS=$SEV+$e")
+  [ -n "${INSTANCE:-}" ] && list+=("remote gateway $w $s $t SPM_DEBUG_REMOTE_GATEWAYS=$SEV+$e")
+  if [ "$g" = list ]; then for p in update status repair; do
+    list+=("local $p $w $s $t SPM_DEBUG_GATEWAYS=$SEV+$e")
+    [ -n "${INSTANCE:-}" ] && list+=("remote $p $w $s $t SPM_DEBUG_REMOTE_GATEWAYS=$SEV+$e")
+  done; fi
+done; done; done; done
 for g in ${UPDATE_GATEWAY_FIXTURES-docker native legacy}; do for w in $WIDTHS; do for s in $SCALES; do for t in $THEMES; do list+=("local update $w $s $t SPM_DEBUG_GATEWAY=$g+SPM_DEBUG_GATEWAY_OFFER=4.16.3"); done; done; done; done
 # Setup's update tick boxes with the gateway's line: beside a newer Platform
 # Manager (record-docker), and alone (record-docker-same: this version,

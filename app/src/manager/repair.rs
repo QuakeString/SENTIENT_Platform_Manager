@@ -27,7 +27,7 @@ enum Action {
 pub struct RepairPage {
     record: Option<InstallationRecord>,
     /// The Sentient Gateway here (its removal is offered too).
-    gateway: Option<sentient_installer_core::gateway::Status>,
+    gateway: Option<crate::gateways::List>,
     gateway_record: Option<crate::gateway_record::GatewayRecord>,
     _gateway_poll: Task<()>,
     keep_data: bool,
@@ -52,7 +52,7 @@ impl RepairPage {
         });
         let _gateway_poll = cx.spawn(async move |this, cx| loop {
             super::until_shown(super::Page::Repair, cx).await;
-            let (status, rec) = cx.background_executor().spawn(async { (crate::manager::gateway::local_status(), crate::gateway_record::load()) }).await;
+            let (status, rec) = cx.background_executor().spawn(async { (crate::manager::gateway::local_brief(), crate::gateway_record::load()) }).await;
             if this.update(cx, |p, cx| { p.gateway = Some(status); p.gateway_record = rec; cx.notify(); }).is_err() {
                 break;
             }
@@ -61,14 +61,19 @@ impl RepairPage {
         Self { record, gateway: None, gateway_record: None, _gateway_poll, keep_data: true, running: None, job, _observe }
     }
 
-    /// The Gateway choice, when there is a gateway here.
-    fn gateway_panel(&self, theme: &gpui_kit::component::Theme, busy: bool, cx: &mut Context<Self>) -> Option<Div> {
-        let g = self.gateway.clone().filter(|g| g.installed)?;
-        let target = crate::manager::gateway::RemoveTarget::of(&g, None);
+    /// The Gateway choices, one for each gateway here.
+    fn gateway_panel(&self, theme: &gpui_kit::component::Theme, busy: bool, cx: &mut Context<Self>) -> Vec<Div> {
+        let Some(l) = self.gateway.clone() else { return Vec::new() };
+        l.items.iter().enumerate().map(|(n, i)| self.one_gateway_panel(theme, &l, n, i, busy, cx)).collect()
+    }
+
+    fn one_gateway_panel(&self, theme: &gpui_kit::component::Theme, l: &crate::gateways::List, n: usize, i: &crate::gateways::Item, busy: bool, cx: &mut Context<Self>) -> Div {
+        let (g, name) = (i.status.clone(), i.name.clone());
+        let target = crate::manager::gateway::RemoveTarget::of(&g, None).beside(Some(l));
         let recorded = self.gateway_record.as_ref().is_some_and(|r| r.is(&g));
         let line = crate::manager::gateway::runs_as(g.kind(), &target.name, g.managed, recorded);
-        let has_record = self.gateway_record.is_some();
-        let button = crate::ui::button("repair-gw-remove")
+        let has_record = recorded;
+        let button = crate::ui::button(("repair-gw-remove", n))
             .danger()
             .label(t!("Remove the Gateway"))
             .disabled(busy)
@@ -86,11 +91,12 @@ impl RepairPage {
                 let _ = this;
             }))
             .into_any_element();
-        Some(crate::manager::gateway::remove_panel(theme, "repair-gw", line, button))
+        crate::manager::gateway::remove_panel(theme, format!("repair-gw-{n}"), name, line, button)
     }
 
     fn remove_gateway(&mut self, g: sentient_installer_core::gateway::Status, has_record: bool, keep: bool, image: bool, cx: &mut Context<Self>) {
         self.running = Some(Action::RemoveGateway);
+        let id = g.id();
         let as_root = cfg!(target_os = "linux") && !crate::rootjob::is_root() && (g.container.is_none() || has_record);
         self.job.update(cx, |job, cx| {
             // jobview: short (the gateway's removal, its result in its panel).
@@ -104,10 +110,9 @@ impl RepairPage {
                         if image {
                             args.push("--remove-image".into());
                         }
-                        crate::rootjob::run(&args, &sink).map(|_| ())
+                        crate::rootjob::run(&crate::gateways::one(Some(&id), args), &sink).map(|_| ())
                     } else {
-                        let msg = sentient_installer_core::gateway::remove(&sink, keep, image)?;
-                        let _ = crate::gateway_record::save(None);
+                        let msg = sentient_installer_core::gateway_many::on(Some(&id), || crate::gateways::remove(&sink, keep, image))?;
                         sink(sentient_installer_core::progress::Progress::Done { message: msg });
                         Ok(())
                     }

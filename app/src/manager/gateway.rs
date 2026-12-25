@@ -1,7 +1,9 @@
 // Copyright © 2016-2026 The SENTIENT Authors
 
-//! Gateway: the Sentient Gateway on this computer (crate::gateway in the
-//! installer core). Shows what is installed and whether it runs; installs it
+//! Gateway: the Sentient Gateways on this computer (crate::gateway in the
+//! installer core). With more than one the page opens with their list
+//! (crate::manager::gateway_list), and each opens from it; one alone is
+//! shown at once. Shows what is installed and whether it runs; installs it
 //! when there is none, updates it to the newest gateway release on the
 //! update channel, starts, stops and restarts it, and opens its local page.
 
@@ -24,6 +26,9 @@ use sentient_installer_core::gateway_package::{self, NoPackage, Package, RunsAs}
 use sentient_installer_core::gateway_settings::{self as gs, GwSettings};
 
 use crate::gateway_record::GatewayRecord;
+use crate::gateways::{self, List};
+use crate::manager::gateway_list::{self, Act};
+use sentient_installer_core::gateway_many as many;
 use crate::manager::gateway_settings::{GatewaySettingsCard, Work};
 use crate::installation::InstallationRecord;
 use crate::jobs::{Job, JobState};
@@ -33,6 +38,13 @@ use crate::updates::UpdateState;
 const REFRESH: Duration = Duration::from_secs(5);
 
 pub struct GatewayPage {
+    /// The gateways here (None while looking), the one opened from the list
+    /// (its id), and the Add gateway form open.
+    list: Option<List>,
+    open: Option<String>,
+    adding: bool,
+    /// The one shown: the only one, or the one opened. Not installed: none
+    /// here, or the list shows.
     status: Option<Status>,
     /// None installed: what an install could use here.
     can: CanRun,
@@ -117,14 +129,13 @@ impl GatewayPage {
         let poll = cx.spawn(async move |this, cx| loop {
             // Hidden (another page, or a server open): no reading.
             super::until_shown(super::Page::Gateway, cx).await;
-            let (status, can, sentient, record) = cx.background_executor().spawn(async { read_local() }).await;
+            let (list, can, sentient, record) = cx.background_executor().spawn(async { read_local() }).await;
             if this.update(cx, |p, cx| {
                 let first = p.status.is_none();
-                p.read_settings_if_due(&status, cx);
-                p.status = Some(status);
                 p.can = can;
                 p.sentient = sentient;
                 p.record = record;
+                p.show(list, cx);
                 // Screens: the removal dialog open (SPM_DEBUG_GATEWAY_REMOVE=1).
                 if first && cfg!(debug_assertions) && std::env::var_os("SPM_DEBUG_GATEWAY_REMOVE").is_some() && p.status.as_ref().is_some_and(|s| s.installed) {
                     p.open_remove(cx);
@@ -141,6 +152,10 @@ impl GatewayPage {
             }
         });
         Self {
+            list: None,
+            // Screens: a gateway opened, or the Add form (SPM_DEBUG_GATEWAY_OPEN=<id>|add).
+            open: debug_open().filter(|o| o != "add"),
+            adding: debug_open().is_some_and(|o| o == "add"),
             status: None,
             can: CanRun::default(),
             sentient: String::new(),
@@ -162,15 +177,108 @@ impl GatewayPage {
         }
     }
 
+    /// The gateways read again: which one shows, and its settings.
+    fn show(&mut self, list: List, cx: &mut Context<Self>) {
+        if self.open.as_ref().is_some_and(|id| list.get(id).is_none()) {
+            self.open = None;
+        }
+        if self.adding || list.items.is_empty() {
+            self.form.prepare(&list);
+        }
+        let one = match &self.open {
+            Some(id) => list.get(id),
+            None if list.items.len() == 1 => list.items.first(),
+            None => None,
+        };
+        let status = Status { legacy: list.legacy.clone(), legacy_image: list.legacy_image.clone(), ..one.map(|i| i.status.clone()).unwrap_or_default() };
+        self.list = Some(list);
+        self.read_settings_if_due(&status, cx);
+        self.status = Some(status);
+    }
+
+    /// Open one from the list, go back to it, or the Add form.
+    fn go(&mut self, open: Option<String>, adding: bool, cx: &mut Context<Self>) {
+        self.open = open;
+        self.adding = adding;
+        self.problem = None;
+        self.action = None;
+        self.settings = None;
+        self.settings_read = None;
+        self.shown = None;
+        self.card.update(cx, |c, _| c.reset());
+        if adding {
+            self.form.unprepare();
+        }
+        if let Some(l) = self.list.clone() {
+            self.show(l, cx);
+        }
+        cx.notify();
+    }
+
+    /// The gateway shown, for its jobs: they act on that one only.
+    fn id(&self) -> Option<String> {
+        self.status.as_ref().filter(|s| s.installed).map(Status::id)
+    }
+
+    /// What a row of the list asks for.
+    fn act(&mut self, a: Act, cx: &mut Context<Self>) {
+        let busy = self.job.read(cx).is_running();
+        match a {
+            Act::Open(id) => self.go(Some(id), false, cx),
+            Act::Logs(id) => {
+                crate::logsource::request_gateway(Some(id));
+                cx.refresh_windows();
+            }
+            _ if busy => {}
+            Act::Control(id, action) => self.control(Some(id), action, cx),
+            Act::Update(id) => {
+                if let Some(o) = self.offer(cx) {
+                    self.update_to(Some(id), o, cx);
+                }
+            }
+            Act::UpdateAll(ids) => {
+                if let Some(o) = self.offer(cx) {
+                    self.action = Some("update");
+                    self.job.update(cx, |job, cx| job.start("Updating the gateway", move |sink| update_all_here(&sink, &o, &ids), cx));
+                }
+            }
+        }
+    }
+
+    fn offer(&self, cx: &App) -> Option<Offer> {
+        self.updates.read(cx).found.as_ref().and_then(|f| f.gateway.as_ref().ok().cloned().flatten())
+    }
+
+    fn open_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(l), Some(id)) = (self.list.clone(), self.id()) else { return };
+        let Some(item) = l.get(&id).cloned() else { return };
+        let this = cx.entity().downgrade();
+        gateway_list::open_rename(
+            &l,
+            &item,
+            std::rc::Rc::new(move |name, cx: &mut App| {
+                let id = id.clone();
+                this.update(cx, |p, cx| {
+                    p.action = Some("rename");
+                    p.job.update(cx, |job, cx| {
+                        job.start("Renaming the gateway", move |sink| gateways::rename(&id, &name).map(|m| sink(sentient_installer_core::progress::Progress::Done { message: m })), cx)
+                    });
+                })
+                .ok();
+            }),
+            window,
+            cx,
+        );
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let (status, can, sentient, record) = cx.background_executor().spawn(async { read_local() }).await;
+            let (list, can, sentient, record) = cx.background_executor().spawn(async { read_local() }).await;
             this.update(cx, |p, cx| {
-                p.read_settings_if_due(&status, cx);
-                p.status = Some(status);
                 p.can = can;
                 p.sentient = sentient;
                 p.record = record;
+                p.show(list, cx);
                 cx.notify();
             })
             .ok();
@@ -214,6 +322,7 @@ impl GatewayPage {
     /// on the card. A native gateway's run as root (crate::rootjob).
     fn run_work(&mut self, work: Work, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(status) = self.status.clone() else { return };
+        let id = self.id();
         let as_root = status.kind() == "service" && cfg!(target_os = "linux") && !crate::rootjob::is_root();
         // Screens: a canned gateway is never changed; the job says so.
         let canned = cfg!(debug_assertions) && std::env::var_os("SPM_DEBUG_GATEWAY").is_some();
@@ -281,20 +390,20 @@ impl GatewayPage {
                                 let text = serde_json::to_string(&plan).map_err(|e| e.to_string())?;
                                 let _ = std::fs::create_dir_all(crate::updates::prefs_dir());
                                 std::fs::write(&path, text).map_err(|e| t!("write {path}: {error}", path = path.display(), error = e))?;
-                                let r = crate::rootjob::run(&["gateway-apply".to_string(), path.display().to_string()], &sink).map(|_| ());
+                                let r = crate::rootjob::run(&gateways::one(id.as_deref(), vec!["gateway-apply".to_string(), path.display().to_string()]), &sink).map(|_| ());
                                 let _ = std::fs::remove_file(&path);
                                 r
                             } else {
-                                gs::apply(&sink, &status, &plan)
+                                many::on(id.as_deref(), || gs::apply(&sink, &status, &plan))
                             };
                             applied?;
                             // The page's own password, then a real sign-in with it.
                             if let Some(pw) = page_pw {
                                 sink(sentient_installer_core::progress::Progress::Step { name: "Setting the page's password".into() });
                                 let m = if as_root {
-                                    crate::rootjob::run_with_input(&["gateway-ui-password".to_string()], Some(format!("{pw}\n").as_str()), &sink).map(|_| t!("The web page's password is set.").to_string())?
+                                    crate::rootjob::run_with_input(&gateways::one(id.as_deref(), vec!["gateway-ui-password".to_string()]), Some(format!("{pw}\n").as_str()), &sink).map(|_| t!("The web page's password is set.").to_string())?
                                 } else {
-                                    gs::set_password(&sentient_installer_core::gateway::status(), &pw)?
+                                    many::on(id.as_deref(), || gs::set_password(&sentient_installer_core::gateway::status(), &pw))?
                                 };
                                 sink(sentient_installer_core::progress::Progress::Done { message: m });
                             }
@@ -321,9 +430,9 @@ impl GatewayPage {
                                 return Ok(());
                             }
                             if as_root {
-                                crate::rootjob::run_with_input(&["gateway-ui-password".to_string()], Some(format!("{pw}\n").as_str()), &sink).map(|_| ())
+                                crate::rootjob::run_with_input(&gateways::one(id.as_deref(), vec!["gateway-ui-password".to_string()]), Some(format!("{pw}\n").as_str()), &sink).map(|_| ())
                             } else {
-                                gs::set_password(&status, &pw).map(|m| sink(sentient_installer_core::progress::Progress::Done { message: m }))
+                                many::on(id.as_deref(), || gs::set_password(&status, &pw)).map(|m| sink(sentient_installer_core::progress::Progress::Done { message: m }))
                             }
                         },
                         cx,
@@ -353,7 +462,7 @@ impl GatewayPage {
         });
         // SENTIENT kept its own saved connection: offer to save the typed one there.
         let update = crate::manager::sentient_connection::offer_of(job.warning()).map(|offer| {
-            crate::manager::sentient_connection::button("gw-sc-update", crate::licence::Target::Local(crate::installation::InstallationRecord::load()), t!("this computer").into(), crate::manager::sentient_connection::GatewayAt::Local, offer)
+            crate::manager::sentient_connection::button("gw-sc-update", crate::licence::Target::Local(crate::installation::InstallationRecord::load()), t!("this computer").into(), crate::manager::sentient_connection::GatewayAt::Local(self.id()), offer)
         });
         Some(crate::manager::jobview::JobView::new("gw-set-job", title, &self.settings_job).actions(std::iter::once(back).chain(update)).render(cx))
     }
@@ -367,29 +476,32 @@ impl GatewayPage {
             }
         };
         // Windows has its service only.
-        let way = install_runs_as(cfg!(windows), &self.can, t!("this computer")).ok().and_then(|c| self.form.way(&c)).unwrap_or(RunsAs::Docker);
+        self.adding = false;
+        let way = install_runs_as(cfg!(windows), &self.can, native_name(self.list.as_ref()).as_deref(), t!("this computer")).ok().and_then(|c| self.form.way(&c)).unwrap_or(RunsAs::Docker);
         self.problem = None;
         self.action = Some("install");
         self.clear_armed = true;
         self.job.update(cx, |job, cx| job.start("Installing the gateway", move |sink| install_here(&sink, &offer, &settings, way), cx));
     }
 
-    fn update_to(&mut self, offer: Offer, cx: &mut Context<Self>) {
-        self.job.update(cx, |job, cx| job.start("Updating the gateway", move |sink| update_here(&sink, &offer), cx));
+    fn update_to(&mut self, id: Option<String>, offer: Offer, cx: &mut Context<Self>) {
+        self.action = Some("update");
+        self.job.update(cx, |job, cx| job.start("Updating the gateway", move |sink| update_here(&sink, &offer, id.as_deref()), cx));
     }
 
-    fn control(&mut self, action: &'static str, cx: &mut Context<Self>) {
+    fn control(&mut self, id: Option<String>, action: &'static str, cx: &mut Context<Self>) {
         self.action = Some(action);
-        self.job.update(cx, |job, cx| job.start(match action { "start" => "Starting the gateway", "stop" => "Stopping the gateway", "restart" => "Restarting the gateway", _ => "Changing the gateway" }, move |sink| gateway::control(&sink, action), cx));
+        self.job.update(cx, |job, cx| job.start(match action { "start" => "Starting the gateway", "stop" => "Stopping the gateway", "restart" => "Restarting the gateway", _ => "Changing the gateway" }, move |sink| control_here(&sink, id.as_deref(), action), cx));
     }
 
     /// "Manage it here": record the gateway as it is (nothing about it changes).
     fn adopt(&mut self, cx: &mut Context<Self>) {
+        let id = self.id();
         self.action = Some("adopt");
         self.job.update(cx, |job, cx| {
             job.start("Taking over the gateway",
                 move |sink| {
-                    crate::gateway_record::adopt().map(|m| sink(sentient_installer_core::progress::Progress::Done { message: m }))
+                    many::on(id.as_deref(), crate::gateway_record::adopt).map(|m| sink(sentient_installer_core::progress::Progress::Done { message: m }))
                 },
                 cx,
             )
@@ -400,11 +512,12 @@ impl GatewayPage {
     /// account, so an administrator reads them (one password prompt; the
     /// root helper then serves the page's later reads for a while).
     fn read_as_admin(&mut self, cx: &mut Context<Self>) {
+        let id = self.id();
         self.action = Some("read");
         self.job.update(cx, |job, cx| {
             job.start("Reading the gateway's settings",
                 move |sink| {
-                    let s = admin_read()?;
+                    let s = admin_read(id.as_deref())?;
                     sink(sentient_installer_core::progress::Progress::Done {
                         message: match (&s.host, s.port) {
                             (Some(h), Some(p)) => t!("Read as administrator: it sends to {host}:{port}.", host = h, port = p),
@@ -420,11 +533,12 @@ impl GatewayPage {
 
     fn remove(&mut self, keep: bool, image: bool, cx: &mut Context<Self>) {
         let Some(status) = self.status.clone() else { return };
+        let id = self.id();
         self.action = Some("remove");
         self.clear_armed = true;
         // One password prompt for all of it on Linux: a service, or a record
         // to clear, needs root.
-        let as_root = cfg!(target_os = "linux") && !crate::rootjob::is_root() && (status.container.is_none() || self.record.is_some());
+        let as_root = cfg!(target_os = "linux") && !crate::rootjob::is_root() && (status.container.is_none() || self.record.as_ref().is_some_and(|r| r.is(&status)));
         self.job.update(cx, |job, cx| {
             job.start("Removing the gateway",
                 move |sink| {
@@ -436,10 +550,9 @@ impl GatewayPage {
                         if image {
                             args.push("--remove-image".into());
                         }
-                        crate::rootjob::run(&args, &sink).map(|_| ())
+                        crate::rootjob::run(&gateways::one(id.as_deref(), args), &sink).map(|_| ())
                     } else {
-                        let msg = gateway::remove(&sink, keep, image)?;
-                        let _ = crate::gateway_record::save(None);
+                        let msg = many::on(id.as_deref(), || gateways::remove(&sink, keep, image))?;
                         sink(sentient_installer_core::progress::Progress::Done { message: msg });
                         Ok(())
                     }
@@ -466,7 +579,7 @@ impl GatewayPage {
                     } else {
                         use sentient_installer_core::distro::gateway_docker::{take_over, ComposeChoice};
                         let msg = take_over(&sink, if comment { ComposeChoice::CommentOut } else { ComposeChoice::WarnOnly }, Some(&name))?;
-                        let _ = crate::gateway_record::save(None);
+                        gateways::moved(&name);
                         sink(sentient_installer_core::progress::Progress::Done { message: msg });
                         Ok(())
                     }
@@ -495,12 +608,65 @@ impl GatewayPage {
         let Some(status) = self.status.clone() else { return };
         let this = cx.entity().downgrade();
         open_remove_dialog(
-            RemoveTarget::of(&status, None),
+            RemoveTarget::of(&status, None).beside(self.list.as_ref()),
             std::rc::Rc::new(move |keep, image, cx: &mut App| {
                 this.update(cx, |p, cx| p.remove(keep, image, cx)).ok();
             }),
             cx,
         );
+    }
+}
+
+impl GatewayPage {
+    /// The list shows: more than one, none opened, not adding.
+    fn lists(&self) -> bool {
+        !self.adding && self.open.is_none() && self.list.as_ref().is_some_and(|l| l.items.len() > 1)
+    }
+
+    /// The page's title row: Add gateway where one can be added, and the
+    /// way back from one of several, or from the form.
+    fn head(&self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> ui::ScrollPage {
+        let one = t!("The Sentient Gateway on this computer: it collects data from the plant's devices and sends it to SENTIENT.");
+        let l = self.list.clone().unwrap_or_default();
+        let busy = self.job.read(cx).is_running();
+        if l.items.is_empty() {
+            return ui::page(theme, t!("Gateway"), one);
+        }
+        if self.adding || self.open.is_some() {
+            let (title, sub) = match self.open.as_ref().and_then(|id| l.get(id)).filter(|_| !self.adding) {
+                Some(i) => (i.name.clone(), gateway_list::kind_text(i).to_string()),
+                None => (t!("Add gateway").to_string(), t!("The other gateways keep running.").to_string()),
+            };
+            return ui::page_headed(theme, ui::back_title(theme, "gw-back", title, sub, false, cx.listener(|p, _, _, cx| p.go(None, false, cx))));
+        }
+        // Windows runs one, as its service.
+        if cfg!(windows) {
+            return ui::page(theme, t!("Gateway"), one);
+        }
+        let add = gateway_list::add_button("gw-add", busy, cx.listener(|p, _, _, cx| p.go(None, true, cx)));
+        if l.items.len() > 1 {
+            ui::page_with(theme, t!("Gateways"), t!("They collect data from the plant's devices and send it to SENTIENT."), add)
+        } else {
+            ui::page_with(theme, t!("Gateway"), one, add)
+        }
+    }
+
+    fn list_view(&self, page: ui::ScrollPage, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> ui::ScrollPage {
+        let Some(l) = &self.list else { return page };
+        let job = self.job.read(cx);
+        let outcome = match (self.action, job.state()) {
+            (Some(_), JobState::Done(m)) => Some((Tone::Good, m.clone())),
+            (Some(_), JobState::Failed(m)) => Some((Tone::Bad, m.clone())),
+            _ => None,
+        };
+        let this = cx.entity().downgrade();
+        let act: gateway_list::OnAct = std::rc::Rc::new(move |a, _, cx| {
+            this.update(cx, |p, cx| p.act(a, cx)).ok();
+        });
+        let offer = self.offer(cx);
+        page.child(gateway_list::card(theme, l, offer.as_ref(), cfg!(windows), job.is_running(), act).flex_shrink_0())
+            .children(outcome.map(|(tone, m)| ui::outcome(theme, tone, m)))
+            .children(l.legacy.as_ref().map(|n| div().text_sm().text_color(theme.muted_foreground).child(legacy_line(n, t!("this computer")))))
     }
 }
 
@@ -515,6 +681,11 @@ pub(crate) struct RemoveTarget {
     pub package: Option<String>,
     /// The server's name; None: this computer.
     pub server: Option<String>,
+    /// Its name in the list, and how many others there are (they stay);
+    /// whether another one runs the same image.
+    pub title: Option<String>,
+    pub others: usize,
+    pub image_shared: bool,
 }
 
 impl RemoveTarget {
@@ -526,7 +697,19 @@ impl RemoveTarget {
             volumes: s.volumes.clone(),
             package: s.package.clone(),
             server,
+            title: None,
+            others: 0,
+            image_shared: false,
         }
+    }
+
+    /// Among the gateways there are.
+    pub fn beside(mut self, l: Option<&List>) -> Self {
+        let Some(l) = l.filter(|l| l.items.len() > 1) else { return self };
+        self.others = l.items.len() - 1;
+        self.title = l.get(&self.name).map(|i| i.name.clone());
+        self.image_shared = self.image.is_some() && l.items.iter().any(|i| i.id() != self.name && i.status.image == self.image);
+        self
     }
 
     /// From a server's `gateway-status` line.
@@ -546,6 +729,9 @@ impl RemoveTarget {
             volumes: get("volumes").split(',').filter(|v| !v.is_empty()).map(str::to_string).collect(),
             package: some(get("package")),
             server: Some(server),
+            title: None,
+            others: 0,
+            image_shared: false,
         }
     }
 
@@ -582,8 +768,12 @@ impl RemoveTarget {
 /// "Remove the Gateway…": what goes, the "Keep its configuration and data"
 /// switch (on), and for a container the image too (off). `on_ok(keep, image)`.
 pub(crate) fn open_remove_dialog(target: RemoveTarget, on_ok: std::rc::Rc<dyn Fn(bool, bool, &mut App)>, cx: &mut App) {
+    let title = match &target.title {
+        Some(n) => t!("Remove {name}?", name = n),
+        None => t!("Remove the Sentient Gateway?").to_string(),
+    };
     let view = cx.new(|_| RemoveDialog { target, keep: true, image: false, on_ok });
-    crate::modal::open(crate::modal::Modal { title: t!("Remove the Sentient Gateway?").into(), body: view.into(), width: 520., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 520., icon: None, on_close: None }, cx);
 }
 
 struct RemoveDialog {
@@ -605,6 +795,7 @@ impl Render for RemoveDialog {
         v_flex()
             .gap_4()
             .child(div().text_sm().text_color(theme.muted_foreground).child(t.what()))
+            .when(t.others > 0, |b| b.child(div().text_sm().text_color(theme.muted_foreground).child(format!("{} {}", t!("The other gateways keep running."), t!("Its device in SENTIENT stays.")))))
             .child(
                 h_flex()
                     .gap_3()
@@ -623,7 +814,7 @@ impl Render for RemoveDialog {
                         cx.notify();
                     }))),
             )
-            .when(docker && t.image.is_some(), |b| {
+            .when(docker && t.image.is_some() && !t.image_shared, |b| {
                 b.child(
                     Checkbox::new("gw-remove-image")
                         .label(t!("Also remove the image {image}", image = t.image.clone().unwrap_or_default()))
@@ -748,7 +939,7 @@ impl Render for GatewayPage {
             static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
             if let Some(offer) = crate::manager::sentient_connection::offer_of(self.settings_job.read(cx).warning()) {
                 if !OPENED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                    crate::manager::sentient_connection::open(crate::licence::Target::Local(None), t!("this computer").into(), crate::manager::sentient_connection::GatewayAt::Local, offer, window, cx);
+                    crate::manager::sentient_connection::open(crate::licence::Target::Local(None), t!("this computer").into(), crate::manager::sentient_connection::GatewayAt::Local(None), offer, window, cx);
                 }
             }
         }
@@ -763,11 +954,7 @@ impl Render for GatewayPage {
             }
         }
         let theme = cx.theme().clone();
-        let page = ui::page(
-            &theme,
-            t!("Gateway"),
-            t!("The Sentient Gateway on this computer: it collects data from the plant's devices and sends it to SENTIENT."),
-        );
+        let page = self.head(&theme, cx);
         let u = self.updates.read(cx);
         let newest = u.found.as_ref().map(|f| f.gateway.clone());
         // The offer is from an old release list (GitHub refused): said quietly.
@@ -776,6 +963,9 @@ impl Render for GatewayPage {
         let job = self.job.read(cx);
         let busy = job.is_running();
 
+        if self.lists() {
+            return self.list_view(page, &theme, cx);
+        }
         let Some(status) = self.status.clone() else {
             return page.child(ui::panel(&theme).child(div().text_sm().text_color(theme.muted_foreground).child(t!("Looking for the gateway…"))));
         };
@@ -798,13 +988,13 @@ impl Render for GatewayPage {
         let take_over = !cfg!(windows) && status.kind() == "docker" && !status.managed;
         let controllable = status.kind() != "process";
         let outcome = match (self.action, job.state()) {
-            (Some("adopt" | "remove" | "read" | "update"), JobState::Done(m)) => Some((Tone::Good, m.clone())),
+            (Some("adopt" | "remove" | "read" | "update" | "rename"), JobState::Done(m)) => Some((Tone::Good, m.clone())),
             (Some(_), JobState::Failed(m)) => Some((Tone::Bad, m.clone())),
             _ => None,
         };
         // The older Python gateway beside the Rust one: one line.
         let legacy = status.legacy.clone().filter(|_| status.installed).map(|n| div().text_sm().text_color(theme.muted_foreground).child(legacy_line(&n, t!("this computer"))));
-        let body = if !status.installed && status.legacy.is_some() {
+        let body = if !status.installed && status.legacy.is_some() && !self.adding {
             // The older Python gateway alone: offered as an update.
             let o = offer.clone();
             let why = o.as_ref().and_then(|o| gateway::offer_blocker(&status, o, cfg!(windows)));
@@ -827,15 +1017,15 @@ impl Render for GatewayPage {
                 std::rc::Rc::new(move |_, cx: &mut App| {
                     if let Some(o) = o2.clone() {
                         this.update(cx, |p, cx| {
-                            p.action = Some("update");
-                            p.update_to(o, cx)
+                            p.update_to(None, o, cx)
                         })
                         .ok();
                     }
                 }),
             )
             .children(outcome.clone().map(|(tone, m)| ui::outcome(&theme, tone, m)))
-        } else if status.installed {
+        } else if status.installed && !self.adding {
+            let item = self.id().and_then(|id| self.list.as_ref().and_then(|l| l.get(&id).cloned()));
             let (pill, tone) = if status.running { (t!("Gateway is running"), Tone::Good) } else { (t!("Gateway is stopped"), Tone::Bad) };
             ui::panel(&theme)
                 .child(
@@ -845,7 +1035,7 @@ impl Render for GatewayPage {
                         .flex_wrap()
                         .items_center()
                         .child(ui::product_logo(ui::Product::Gateway, 28.))
-                        .child(div().font_weight(FontWeight::MEDIUM).child("Sentient Gateway"))
+                        .child(div().font_weight(FontWeight::MEDIUM).child(item.as_ref().map(|i| i.name.clone()).unwrap_or_else(|| "Sentient Gateway".into())))
                         .child(ui::pill(&theme, tone, pill))
                         .children(crate::manager::gateway_settings::connected_pill(&theme, self.settings.as_ref(), status.running))
                         .child(div().flex_1())
@@ -854,6 +1044,11 @@ impl Render for GatewayPage {
                         }),
                 )
                 .children(legacy)
+                .children(item.map(|i| {
+                    h_flex().gap_3().items_center().child(ui::fact(&theme, t!("Name"), i.name).flex_1().min_w_0()).child(ui::probed(
+                        crate::ui::button("gw-rename").outline().label(t!("Rename")).disabled(busy).on_click(cx.listener(|p, _, window, cx| p.open_rename(window, cx))),
+                    ))
+                }))
                 .child(ui::fact(&theme, t!("Version"), status.version.clone().unwrap_or_else(|| t!("unknown").into())))
                 .children({
                     let need = self.updates.read(cx).found.as_ref().and_then(|f| needed(&f.compatibility, &self.sentient, status.host.as_deref().unwrap_or_default()));
@@ -885,10 +1080,11 @@ impl Render for GatewayPage {
                 })
                 .children({
                     let this = cx.entity().downgrade();
+                    let log_id = self.id();
                     let act = |action: &'static str| -> std::rc::Rc<dyn Fn(&mut Window, &mut App)> {
                         let this = this.clone();
                         std::rc::Rc::new(move |_, cx| {
-                            this.update(cx, |p, cx| p.control(action, cx)).ok();
+                            this.update(cx, |p, cx| p.control(p.id(), action, cx)).ok();
                         })
                     };
                     let running = Some(crate::manager::status::Running { serving: status.running, any_up: status.running });
@@ -927,8 +1123,8 @@ impl Render for GatewayPage {
                                     )),
                                 ))
                             })
-                            .child(crate::ui::probed(crate::manager::status::logs_button("gw-", |_, _, cx| {
-                                crate::logsource::request(crate::logsource::Source::Gateway);
+                            .child(crate::ui::probed(crate::manager::status::logs_button("gw-", move |_, _, cx| {
+                                crate::logsource::request_gateway(log_id.clone());
                                 cx.refresh_windows();
                             })))
                             .children(services.into_iter().map(crate::ui::probed)),
@@ -947,7 +1143,7 @@ impl Render for GatewayPage {
                                     .child({
                                         let why = gateway::offer_blocker(&status, o, cfg!(windows)).unwrap_or_default();
                                         let blocked = !why.is_empty();
-                                        let button = crate::ui::button("gw-update").primary().label(t!("Update to {version}", version = o.version)).disabled(busy || blocked).on_click(cx.listener(move |p, _, _, cx| p.update_to(o2.clone(), cx)));
+                                        let button = crate::ui::button("gw-update").primary().label(t!("Update to {version}", version = o.version)).disabled(busy || blocked).on_click(cx.listener(move |p, _, _, cx| p.update_to(p.id(), o2.clone(), cx)));
                                         // A disabled button carries its reason as a tooltip.
                                         if blocked {
                                             div().id("gw-update-why").child(button).tooltip(crate::ui::tooltip(why.clone())).into_any_element()
@@ -986,15 +1182,18 @@ impl Render for GatewayPage {
                 .children(stale.clone().map(|n| div().text_size(px(13.)).text_color(theme.muted_foreground).child(n)))
         } else {
             let o = offer.clone();
-            let runs = install_runs_as(cfg!(windows), &self.can, t!("this computer"));
+            let list = self.list.clone().unwrap_or_default();
+            let more = !list.items.is_empty();
+            let runs = install_runs_as(cfg!(windows), &self.can, native_name(self.list.as_ref()).as_deref(), t!("this computer"));
             let way = runs.as_ref().ok().and_then(|c| self.form.way(c));
             let versions = self.updates.read(cx).found.as_ref().map(|f| installable(&f.gateway_versions, cfg!(windows), way, &self.can)).unwrap_or_default();
             let o = self.form.version(&versions).or(o);
             let need = self.updates.read(cx).found.as_ref().and_then(|f| needed(&f.compatibility, &self.sentient, &self.form.host_now(cx)));
             let blocker = install_blocker(cfg!(windows), &runs, way, &self.can, o.as_ref(), t!("this computer"));
             let me = cx.entity().downgrade();
+            let ready = self.form.ready(&list, way, cx);
             ui::panel(&theme)
-                .child(h_flex().gap_3().items_center().child(ui::product_logo(ui::Product::Gateway, 28.)).child(div().font_weight(FontWeight::MEDIUM).child(t!("No gateway on this computer"))))
+                .child(h_flex().gap_3().items_center().child(ui::product_logo(ui::Product::Gateway, 28.)).child(div().font_weight(FontWeight::MEDIUM).child(if more { "Sentient Gateway" } else { t!("No gateway on this computer") })))
                 .child(div().text_sm().text_color(theme.muted_foreground).child(
                     t!("The gateway reads devices next to this computer. In SENTIENT, add a gateway device and copy its access token (Manage credentials)."),
                 ))
@@ -1005,6 +1204,8 @@ impl Render for GatewayPage {
                     runs.ok(),
                     &versions,
                     need,
+                    &list,
+                    cx,
                     std::rc::Rc::new(move |c, cx: &mut App| {
                         me.update(cx, |p, cx| {
                             p.form.change(c);
@@ -1020,14 +1221,15 @@ impl Render for GatewayPage {
                         let label = t!("Install Sentient Gateway {version}", version = o.version);
                         let about = install_about(cfg!(windows), way, &o.version);
                         h_flex()
-                            .gap_3()
+                            .gap(crate::ui::button_gap())
                             .flex_wrap()
                             .items_center()
+                            .when(more, |r| r.child(crate::ui::probed(crate::ui::button("gw-add-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|p, _, _, cx| p.go(None, false, cx))))))
                             .child(
                                 crate::ui::button("gw-install")
                                     .primary()
                                     .label(label)
-                                    .disabled(busy || blocker.is_some())
+                                    .disabled(busy || blocker.is_some() || !ready)
                                     .on_click(cx.listener(move |p, _, _, cx| p.install(o.clone(), cx))),
                             )
                             // Why Install is off, else what it installs.
@@ -1047,7 +1249,7 @@ impl Render for GatewayPage {
                 })
         };
 
-        let below = if status.installed {
+        let below = if status.installed && !self.adding {
             match self.settings_job_view(cx) {
                 Some(v) => Some(v.into_any_element()),
                 None => {
@@ -1077,6 +1279,12 @@ pub(crate) struct InstallForm {
     pub token: Entity<InputState>,
     pub password: Entity<InputState>,
     pub password2: Entity<InputState>,
+    /// Its name among the gateways there, and its local page's port (Linux).
+    pub name: Entity<InputState>,
+    pub page: Entity<InputState>,
+    /// The name and port to put in at the next draw ([`InstallForm::prepare`]).
+    prepared: bool,
+    names: Option<(String, u16)>,
     default_host: String,
     default_port: String,
     /// "Runs as" as picked (None: the first one offered).
@@ -1107,7 +1315,7 @@ pub(crate) fn clears_form(clearing: bool, state: &JobState) -> bool {
 /// A server's job that clears its install form when it went through
 /// ([`clears_form`]): the gateway's removal or install.
 pub(crate) fn job_clears_form(args: &[String]) -> bool {
-    matches!(args.first().map(String::as_str), Some("gateway-remove" | "gateway-install" | "gateway-install-native"))
+    matches!(gateways::inner(args).first().map(String::as_str), Some("gateway-remove" | "gateway-install" | "gateway-install-native" | "gateway-add"))
 }
 
 /// The (i) beside "Take it over", in the language shown.
@@ -1141,7 +1349,9 @@ impl InstallForm {
         let token = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("From SENTIENT: the gateway device, Manage credentials")));
         let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("8 characters or more")));
         let password2 = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("Again")));
-        Self { host: host_input, port: port_input, token, password, password2, default_host: host.to_string(), default_port: port.to_string(), pick: None, version: None, import: None, imported: None, clear_pending: false }
+        let name = cx.new(|cx| InputState::new(window, cx));
+        let page = cx.new(|cx| InputState::new(window, cx));
+        Self { name, page, prepared: false, names: None, host: host_input, port: port_input, token, password, password2, default_host: host.to_string(), default_port: port.to_string(), pick: None, version: None, import: None, imported: None, clear_pending: false }
     }
 
     /// How the install runs the gateway: as picked, while it is still
@@ -1176,8 +1386,45 @@ impl InstallForm {
     }
 
     /// Every input, for the page's subscriptions.
-    pub fn inputs(&self) -> [&Entity<InputState>; 5] {
-        [&self.host, &self.port, &self.token, &self.password, &self.password2]
+    pub fn inputs(&self) -> [&Entity<InputState>; 7] {
+        [&self.host, &self.port, &self.token, &self.password, &self.password2, &self.name, &self.page]
+    }
+
+    /// The name and the page port to start with, once: a first gateway is
+    /// "Sentient Gateway", a further one is named by the person; the port
+    /// is the next free one there.
+    pub fn prepare(&mut self, list: &List) {
+        if !std::mem::replace(&mut self.prepared, true) {
+            self.names = Some((if list.items.is_empty() { "Sentient Gateway".into() } else { String::new() }, if list.next_port == 0 { gateway::UI_PORT } else { list.next_port }));
+        }
+    }
+
+    /// Ready for another gateway ([`InstallForm::prepare`] again).
+    pub fn unprepare(&mut self) {
+        self.prepared = false;
+    }
+
+    /// What the form has that a gateway in `list` has already: about its
+    /// name, its token, its page's port.
+    fn clashes(&self, list: &List, way: Option<RunsAs>, cx: &App) -> [Option<String>; 3] {
+        let name = Self::value(&self.name, cx);
+        let taken = way.is_some() && !name.is_empty() && list.name_taken(&name, None);
+        let token = Self::value(&self.token, cx);
+        let hash = (!token.is_empty()).then(|| gs::sha256_hex(&token));
+        let same = list.items.iter().find(|i| hash.is_some() && i.more.token_sha256 == hash);
+        let port = Self::value(&self.page, cx).parse::<u16>().ok();
+        let on = way.and(list.items.iter().find(|i| port.is_some() && i.status.page_port() == port));
+        [
+            taken.then(|| t!("A gateway here already has this name.").to_string()),
+            same.map(|i| t!("{name} already uses this access token. Use the token of another gateway device.", name = i.name)),
+            on.map(|i| t!("{name} already uses this port. {port} is free.", name = i.name, port = list.next_port)),
+        ]
+    }
+
+    /// Everything is filled in and nothing clashes.
+    pub fn ready(&self, list: &List, way: Option<RunsAs>, cx: &App) -> bool {
+        // Windows, or nothing to install with: as before.
+        way.is_none() || (self.clashes(list, way, cx).iter().all(Option::is_none) && (1..=60).contains(&Self::value(&self.name, cx).chars().count()) && !Self::value(&self.token, cx).is_empty() && Self::value(&self.page, cx).parse::<u16>().is_ok_and(|p| p > 0))
     }
 
     fn value(state: &Entity<InputState>, cx: &App) -> String {
@@ -1205,7 +1452,9 @@ impl InstallForm {
                 return Err(t!("The two passwords differ.").into());
             }
         }
-        Ok(Settings { host, port, token, ui_password: if page_password { p1 } else { String::new() } })
+        let name = Self::value(&self.name, cx);
+        let page_port = Self::value(&self.page, cx).parse::<u16>().ok().filter(|p| *p > 0 && !page_password);
+        Ok(Settings { host, port, token, ui_password: if page_password { p1 } else { String::new() }, name, page_port })
     }
 
     /// Empty the token and the passwords and put the platform back to its
@@ -1224,10 +1473,14 @@ impl InstallForm {
                 }
             }
         }
+        if let Some((name, port)) = self.names.take() {
+            self.name.update(cx, |s, cx| s.set_value(name, window, cx));
+            self.page.update(cx, |s, cx| s.set_value(port.to_string(), window, cx));
+        }
         if !std::mem::take(&mut self.clear_pending) {
             return;
         }
-        (self.version, self.imported) = (None, None);
+        (self.version, self.imported, self.prepared) = (None, None, false);
         let values = cleared_values(&self.default_host, &self.default_port);
         for (input, (_, v)) in self.inputs().into_iter().zip(values) {
             input.update(cx, |s, cx| s.set_value(v, window, cx));
@@ -1241,7 +1494,7 @@ impl InstallForm {
     /// ([`installable`]), against what the SENTIENT it goes to needs
     /// (`need`). `token_help`: the token's (i).
     #[allow(clippy::too_many_arguments)]
-    pub fn fields(&self, theme: &gpui_kit::component::Theme, page_password: bool, token_help: Option<&'static str>, runs_as: Option<InstallRunsAs>, versions: &[Offer], need: Option<Need>, on_change: OnChange) -> Div {
+    pub fn fields(&self, theme: &gpui_kit::component::Theme, page_password: bool, token_help: Option<&'static str>, runs_as: Option<InstallRunsAs>, versions: &[Offer], need: Option<Need>, list: &List, cx: &App, on_change: OnChange) -> Div {
         let label = |text: &'static str, help: Option<(&'static str, String)>| {
             h_flex()
                 .gap_1()
@@ -1252,6 +1505,14 @@ impl InstallForm {
         };
         let field = |l: Div, input: AnyElement| v_flex().gap_1p5().child(l).child(input);
         let import = on_change.clone();
+        let way = runs_as.as_ref().and_then(|r| self.way(r));
+        let [name_taken, token_taken, port_taken] = self.clashes(list, way, cx);
+        let bad = |m: Option<String>| m.map(|m| ui::outcome(theme, Tone::Bad, m));
+        let runs_name = match way {
+            Some(RunsAs::Native) => Some(t!("Service {name}", name = many::NATIVE_ID)),
+            Some(RunsAs::Docker) => Some(t!("Docker container {name}", name = many::container_for(&Self::value(&self.name, cx)))),
+            None => None,
+        };
         v_flex()
             .gap_3()
             .child(
@@ -1262,6 +1523,9 @@ impl InstallForm {
                     .child(ui::info("gw-compose-help".into(), t!("The file from the gateway's Launch command in SENTIENT (Gateways). Its host, port and access token are filled in here; nothing is installed until you press Install.").into())),
             )
             .children(self.imported.clone().map(|(tone, m)| ui::outcome(theme, tone, m)))
+            .when_some(runs_name, |p, runs| {
+                p.child(field(label(t!("Name"), None), ui::probed_input(Input::new(&self.name)).into_any_element()).child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(if Self::value(&self.name, cx).is_empty() { t!("Give the gateway a name of up to 60 characters.").to_string() } else { runs.to_string() }))).children(bad(name_taken))
+            })
             .child(
                 h_flex()
                     .gap_3()
@@ -1269,6 +1533,7 @@ impl InstallForm {
                     .child(field(label(t!("MQTT port"), None), ui::probed_input(Input::new(&self.port)).into_any_element()).w_24()),
             )
             .child(field(label(t!("Device access token"), token_help.map(|h| ("gw-token-help", h.to_string()))), ui::probed_input(Input::new(&self.token).mask_toggle()).into_any_element()))
+            .children(bad(token_taken))
             .when(page_password, |p| {
                 p.child(
                     h_flex()
@@ -1278,7 +1543,12 @@ impl InstallForm {
                 )
             })
             .child(h_flex().gap_4().flex_wrap().items_start().when_some(runs_as, |p, runs| {
-                let value = if runs.ways.len() > 1 {
+                let value = if let Some(why) = runs.native_off.clone() {
+                    // One is native already: shown, and why it is off.
+                    h_flex()
+                        .child(ui::seg_track(theme).child(ui::seg_item_off(theme, "gw-runs-native", t!("Native service"), ui::info("gw-runs-native-why".into(), why.into()))).child(ui::seg_item(theme, "gw-runs-docker", t!("Docker container"), true)))
+                        .into_any_element()
+                } else if runs.ways.len() > 1 {
                     let now = self.way(&runs);
                     let track = runs.ways.iter().fold(ui::seg_track(theme), |t, w| {
                         let (w, on_change) = (*w, on_change.clone());
@@ -1304,7 +1574,11 @@ impl InstallForm {
                     })
                 });
                 p.child(field(label(t!("Version"), need.map(|n| ("gw-version-help", need_text(&n)))), menu))
+            })
+            .when(way.is_some(), |p| {
+                p.child(field(label(t!("Local page port"), Some(("gw-page-port-help", t!("The port of the gateway's own web page.").to_string()))), ui::probed_input(Input::new(&self.page)).into_any_element()).w(px(150.)))
             }))
+            .children(bad(port_taken))
             .children(self.version(versions).and_then(|o| older_note(theme, need.as_ref(), &o.version)))
     }
 }
@@ -1423,6 +1697,11 @@ pub(crate) struct CanRun {
 }
 
 impl CanRun {
+    /// From the list of gateways there.
+    pub fn of_list(l: &List) -> Self {
+        CanRun { docker: Some(l.docker), native: gateway_package::of_word(&l.native) }
+    }
+
     /// From a server's `gateway-status` line; `detected`: os-release's ID
     /// and the processor its first connection found, for an agent too old
     /// to say `native=`.
@@ -1446,20 +1725,25 @@ pub(crate) struct InstallRunsAs {
     pub value: String,
     /// The (i): what each way is, and why one is not offered.
     pub help: String,
+    /// Native is taken by another gateway there: why it is off.
+    pub native_off: Option<String>,
 }
 
-/// What "Runs as" offers on `place`. Err: nothing it can run (its reason,
+/// What "Runs as" offers on `place`. `native_is`: the gateway that is
+/// native there already (its package installs one service). Err: nothing it can run (its reason,
 /// for the disabled Install).
-pub(crate) fn install_runs_as(windows: bool, can: &CanRun, place: &str) -> Result<InstallRunsAs, String> {
+pub(crate) fn install_runs_as(windows: bool, can: &CanRun, native_is: Option<&str>, place: &str) -> Result<InstallRunsAs, String> {
     if windows {
         return Ok(InstallRunsAs {
             ways: Vec::new(),
             value: t!("Windows service SentientGateway").into(),
             help: t!("Only what {place} can run\n\nOn Windows the gateway runs as the service SentientGateway, from its installer.", place = place),
+            native_off: None,
         });
     }
     let no_native = matches!(can.native, Some(Err(_))).then(|| t!("A native service is not offered: it needs systemd and a package for this Linux and processor.").to_string());
-    let native = matches!(can.native, Some(Ok(_)));
+    let native_off = native_is.map(|n| t!("{name} is the native gateway, and there can be one. A further gateway runs in Docker.", name = n));
+    let native = matches!(can.native, Some(Ok(_))) && native_off.is_none();
     let docker = can.docker != Some(false);
     let mut ways = Vec::new();
     let mut help = Vec::new();
@@ -1473,14 +1757,14 @@ pub(crate) fn install_runs_as(windows: bool, can: &CanRun, place: &str) -> Resul
     }
     if ways.is_empty() {
         let docker = t!("Docker is not on {place}. Install Docker Engine there and refresh: the Platform Manager runs the gateway on Linux as a Docker container.", place = place);
-        return Err(no_native.into_iter().chain([docker]).collect::<Vec<_>>().join("\n\n"));
+        return Err(native_off.or(no_native).into_iter().chain([docker]).collect::<Vec<_>>().join("\n\n"));
     }
-    help.extend(no_native);
+    help.extend(no_native.filter(|_| native_off.is_none()));
     if !docker {
         help.push(t!("A Docker container is not offered: Docker is not on {place}.", place = place));
     }
     let value = if native { t!("Service {name}", name = "sentient-gateway.service") } else { t!("Docker container {name}", name = gateway::CONTAINER) };
-    Ok(InstallRunsAs { ways, value, help: help.join("\n\n") })
+    Ok(InstallRunsAs { ways, value, help: help.join("\n\n"), native_off })
 }
 
 /// Why Install cannot run (its reason), or None: nothing `place` can run
@@ -1520,9 +1804,9 @@ fn install_here(sink: &sentient_installer_core::progress::ProgressFn, offer: &Of
     if way == RunsAs::Docker || cfg!(windows) {
         return gateway::install(sink, offer, settings, way);
     }
-    let secrets = crate::remote::GatewaySecrets { token: settings.token.clone(), ui_password: String::new() };
+    let secrets = crate::remote::GatewaySecrets { token: settings.token.clone(), name: settings.name.clone(), page_port: settings.page_port, ..Default::default() };
     let line = serde_json::to_string(&secrets).map_err(|e| e.to_string())?;
-    let mut args = crate::remote::gateway_install_args(&settings.host, settings.port, &offer.version, true);
+    let mut args = crate::remote::gateway_install_args(&settings.host, settings.port, &offer.version, crate::remote::GatewayInstall::Native);
     args.retain(|a| a != "--staged");
     args.push("--secrets-stdin".into());
     crate::rootjob::run_with_input(&args, Some(format!("{line}\n").as_str()), sink).map(|_| ())
@@ -1530,17 +1814,54 @@ fn install_here(sink: &sentient_installer_core::progress::ProgressFn, offer: &Of
 
 /// Update the gateway on this computer: a native one's package as
 /// administrator (crate::rootjob), any other in this process.
-pub(crate) fn update_here(sink: &sentient_installer_core::progress::ProgressFn, offer: &Offer) -> Result<(), String> {
-    if cfg!(target_os = "linux") && !crate::rootjob::is_root() && gateway::packaged_service(&gateway::status()) {
-        return crate::rootjob::run(&["gateway-update".to_string(), offer.version.clone()], sink).map(|_| ());
+pub(crate) fn update_here(sink: &sentient_installer_core::progress::ProgressFn, offer: &Offer, id: Option<&str>) -> Result<(), String> {
+    if needs_root(id) {
+        return crate::rootjob::run(&gateways::one(id, vec!["gateway-update".to_string(), offer.version.clone()]), sink).map(|_| ());
     }
-    gateway::update(sink, offer)
+    gateway::update_one(sink, offer, id)
+}
+
+/// A native gateway's package and service are the administrator's.
+fn needs_root(id: Option<&str>) -> bool {
+    cfg!(target_os = "linux") && !crate::rootjob::is_root() && gateway::packaged_service(&many::on(id, gateway::status))
+}
+
+/// Update several, one after the other (crate::gateways::update_each); one
+/// that fails does not keep the next from its update.
+pub(crate) fn update_all_here(sink: &sentient_installer_core::progress::ProgressFn, offer: &Offer, ids: &[String]) -> Result<(), String> {
+    let (root, own): (Vec<String>, Vec<String>) = ids.iter().cloned().partition(|id| needs_root(Some(id)));
+    let mut failed = Vec::new();
+    for id in &root {
+        if let Err(e) = update_here(sink, offer, Some(id)) {
+            failed.push(format!("{id}: {e}"));
+        }
+    }
+    if !own.is_empty() {
+        if let Err(e) = gateways::update_each(sink, offer, &own) {
+            failed.push(e);
+        }
+    }
+    if !failed.is_empty() {
+        return Err(failed.join("\n"));
+    }
+    sink(sentient_installer_core::progress::Progress::Done { message: t!("{version} installed. Up to date.", version = offer.version) });
+    Ok(())
+}
+
+/// Start, stop or restart one gateway.
+pub(crate) fn control_here(sink: &sentient_installer_core::progress::ProgressFn, id: Option<&str>, action: &str) -> Result<(), String> {
+    many::on(id, || gateway::control(sink, action))
+}
+
+/// The name of the gateway that is native here.
+pub(crate) fn native_name(l: Option<&List>) -> Option<String> {
+    l.and_then(|l| l.native()).map(|i| i.name.clone())
 }
 
 /// Repair and uninstall's Gateway choice: the gateway found, and its removal.
-pub(crate) fn remove_panel(theme: &gpui_kit::component::Theme, id: &'static str, runs_as: String, button: AnyElement) -> Div {
+pub(crate) fn remove_panel(theme: &gpui_kit::component::Theme, id: impl std::fmt::Display, name: String, runs_as: String, button: AnyElement) -> Div {
     ui::panel(theme)
-        .child(h_flex().gap_2().items_center().child(ui::product_logo(ui::Product::Gateway, 24.)).child(div().font_weight(FontWeight::MEDIUM).child("Sentient Gateway")))
+        .child(h_flex().gap_2().items_center().child(ui::product_logo(ui::Product::Gateway, 24.)).child(div().font_weight(FontWeight::MEDIUM).child(name)))
         .child(
             h_flex()
                 .gap_1()
@@ -1693,8 +2014,9 @@ pub(crate) fn gateway_update(s: &Status, offer: Option<&Offer>, windows: bool) -
 
 /// The line's "Update to <v>": off with its reason as a tooltip, and for
 /// the older gateway an (i) with what does not carry over.
-pub(crate) fn update_button(_theme: &gpui_kit::component::Theme, id: &'static str, u: &GatewayUpdate, busy: bool, on_click: std::rc::Rc<dyn Fn(&mut Window, &mut App)>) -> Div {
-    let button = crate::ui::button(id).primary().label(t!("Update to {version}", version = u.version)).disabled(busy || u.why.is_some()).on_click(move |_, w, cx| on_click(w, cx));
+pub(crate) fn update_button(_theme: &gpui_kit::component::Theme, id: impl Into<SharedString>, u: &GatewayUpdate, busy: bool, on_click: std::rc::Rc<dyn Fn(&mut Window, &mut App)>) -> Div {
+    let id: SharedString = id.into();
+    let button = crate::ui::button(id.clone()).primary().label(t!("Update to {version}", version = u.version)).disabled(busy || u.why.is_some()).on_click(move |_, w, cx| on_click(w, cx));
     let button = match &u.why {
         Some(w) => div().id(SharedString::from(format!("{id}-why"))).child(button).tooltip(crate::ui::tooltip(w.clone())).into_any_element(),
         None => button.into_any_element(),
@@ -1808,7 +2130,7 @@ fn native_key(s: &Status) -> String {
 /// carries no secret: no token, no password) and keep its values for the
 /// page. Asks for the password only inside a user action
 /// (sentient_installer_core::elevation::may_prompt).
-fn admin_read() -> Result<Status, String> {
+fn admin_read(id: Option<&str>) -> Result<Status, String> {
     // The jobs print their answer as a plain line, which only the sink gets
     // (crate::rootjob::run returns the jobs' log lines).
     let answer = |job: &str| -> Result<Vec<String>, String> {
@@ -1821,7 +2143,7 @@ fn admin_read() -> Result<Status, String> {
                 }
             }
         });
-        crate::rootjob::run(&[job.to_string()], &sink)?;
+        crate::rootjob::run(&gateways::one(id, vec![job.to_string()]), &sink)?;
         let got = lines.lock().map(|v| v.clone()).unwrap_or_default();
         Ok(got)
     };
@@ -1844,7 +2166,7 @@ fn with_admin_read(mut s: Status) -> Status {
     let due = ADMIN_READ.lock().ok().is_none_or(|g| g.as_ref().is_none_or(|r| r.of != native_key(&s) || r.at.elapsed() > ADMIN_REREAD));
     // Only while the root helper lives (no prompt from a page's poll).
     if due && sentient_installer_core::elevation::alive() {
-        let _ = admin_read();
+        let _ = admin_read(Some(&s.id()));
     }
     if let Ok(g) = ADMIN_READ.lock() {
         if let Some(r) = g.as_ref().filter(|r| r.of == native_key(&s)) {
@@ -1857,26 +2179,12 @@ fn with_admin_read(mut s: Status) -> Status {
     s
 }
 
-/// The gateway on this computer (gateway::status). Screens: SPM_DEBUG_GATEWAY
-/// holds a canned `gateway-status` line (`none` for no gateway), or the
-/// name of one of debug_fixture's.
-pub(crate) fn local_status() -> Status {
-    sentient_installer_core::distro::gateway_docker::set_cache_dir(crate::updates::prefs_dir());
-    #[cfg(debug_assertions)]
-    if let Ok(t) = std::env::var("SPM_DEBUG_GATEWAY") {
-        let t = debug_fixture(&t).map(str::to_string).unwrap_or(t);
-        return status_of_line(&t);
-    }
-    // A read: SENTIENT's stopped WSL distro stays stopped (Windows).
-    with_admin_read(sentient_installer_core::distro::idle::reading(gateway::status))
-}
-
 /// The gateway here, what an install could use when there is none, and the
 /// record.
-fn read_local() -> (Status, CanRun, String, Option<GatewayRecord>) {
-    let status = local_status();
-    let can = if status.installed || cfg!(windows) { CanRun::default() } else { local_can_run() };
-    (status, can, local_sentient(), crate::gateway_record::load())
+fn read_local() -> (List, CanRun, String, Option<GatewayRecord>) {
+    let list = local_list();
+    let can = if cfg!(windows) { CanRun::default() } else { CanRun::of_list(&list) };
+    (list, can, local_sentient(), crate::gateway_record::load())
 }
 
 /// The version of the SENTIENT on this computer: its record's, or what runs
@@ -1890,16 +2198,67 @@ fn local_sentient() -> String {
     if r.sentient_version.starts_with(|c: char| c.is_ascii_digit()) { r.sentient_version } else { sentient_installer_core::distro::idle::reading(|| crate::installation::running_version(&r)).unwrap_or_default() }
 }
 
-fn local_can_run() -> CanRun {
-    // Screens: the canned line's docker= and native=.
+/// Every gateway on this computer. Screens: SPM_DEBUG_GATEWAYS names a file
+/// with a canned list (crate::gateways::List as JSON), SPM_DEBUG_GATEWAY one
+/// canned gateway.
+pub(crate) fn local_list() -> List {
+    read_list(|| gateways::list(&more_now))
+}
+
+/// The same without their settings and what an install could use (Status,
+/// Update).
+pub(crate) fn local_brief() -> List {
+    read_list(gateways::brief)
+}
+
+fn read_list(read: impl FnOnce() -> List) -> List {
     #[cfg(debug_assertions)]
-    if let Ok(t) = std::env::var("SPM_DEBUG_GATEWAY") {
-        let t = debug_fixture(&t).map(str::to_string).unwrap_or(t);
-        let kv: std::collections::HashMap<&str, &str> = t.split([' ', '+']).filter_map(|kv| kv.split_once('=')).collect();
-        return CanRun::of_line(&|k| kv.get(k).map(|v| v.to_string()).unwrap_or_default(), None);
+    {
+        if let Some(l) = std::env::var_os("SPM_DEBUG_GATEWAYS").and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()) {
+            return l;
+        }
+        if let Ok(t) = std::env::var("SPM_DEBUG_GATEWAY") {
+            let t = debug_fixture(&t).map(str::to_string).unwrap_or(t);
+            let kv: std::collections::HashMap<&str, String> = t.split([' ', '+']).filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k, v.replace("%20", " ").replace("%25", "%"))).collect();
+            return List::of_line(&|k| kv.get(k).cloned().unwrap_or_default());
+        }
     }
-    let c = gateway::can_run();
-    CanRun { docker: Some(c.docker), native: Some(c.native) }
+    // A read: SENTIENT's stopped WSL distro stays stopped (Windows).
+    let mut l = sentient_installer_core::distro::idle::reading(read);
+    for i in &mut l.items {
+        i.status = with_admin_read(i.status.clone());
+    }
+    l
+}
+
+/// The first gateway here, or none (pages that ask only whether there is
+/// one, and which version).
+pub(crate) fn local_status() -> Status {
+    let l = local_brief();
+    Status { legacy: l.legacy.clone(), legacy_image: l.legacy_image.clone(), ..l.items.into_iter().next().map(|i| i.status).unwrap_or_default() }
+}
+
+/// A gateway's settings in short, read again after MORE_REREAD or when it
+/// was started or stopped: the list itself is read every few seconds.
+fn more_now(s: &Status) -> many::More {
+    static READ: std::sync::Mutex<Option<std::collections::HashMap<String, (std::time::Instant, bool, many::More)>>> = std::sync::Mutex::new(None);
+    let id = s.id();
+    if let Some((at, running, m)) = READ.lock().ok().and_then(|g| g.as_ref().and_then(|m| m.get(&id).cloned())) {
+        if running == s.running && at.elapsed() < MORE_REREAD {
+            return m;
+        }
+    }
+    let m = local_settings(&with_admin_read(s.clone())).map(|g| many::More::of(&g)).unwrap_or_default();
+    if let Ok(mut g) = READ.lock() {
+        g.get_or_insert_with(Default::default).insert(id, (std::time::Instant::now(), s.running, m.clone()));
+    }
+    m
+}
+
+const MORE_REREAD: Duration = Duration::from_secs(15);
+
+fn debug_open() -> Option<String> {
+    std::env::var("SPM_DEBUG_GATEWAY_OPEN").ok().filter(|_| cfg!(debug_assertions))
 }
 
 /// The card's settings of the gateway on this computer: read here (Docker,
@@ -1921,13 +2280,13 @@ pub(crate) fn local_settings(status: &Status) -> Result<GwSettings, String> {
             return Err(t!("readable by an administrator only. Read its settings (above) reads them, once with your password.").into());
         }
     }
-    Ok(gs::read(status))
+    Ok(many::on(Some(&status.id()), || gs::read(status)))
 }
 
 /// Test connection on this computer (as root for a native gateway).
 fn test_here(status: &Status, as_root: bool) -> Result<String, String> {
     if !as_root {
-        return gs::test_connection(status);
+        return many::on(Some(&status.id()), || gs::test_connection(status));
     }
     let done = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
     let d2 = done.clone();
@@ -1938,7 +2297,7 @@ fn test_here(status: &Status, as_root: bool) -> Result<String, String> {
             }
         }
     });
-    crate::rootjob::run(&["gateway-test".to_string()], &sink)?;
+    crate::rootjob::run(&gateways::one(Some(&status.id()), vec!["gateway-test".to_string()]), &sink)?;
     let m = done.lock().ok().and_then(|g| g.clone());
     m.ok_or_else(|| t!("The test gave no answer.").to_string())
 }
@@ -1975,37 +2334,26 @@ pub(crate) fn status_of_line(line: &str) -> Status {
     status_of(&|k| kv.get(k).cloned().unwrap_or_default())
 }
 
-/// A Status from a `gateway-status` line's values.
-pub(crate) fn status_of(get: &dyn Fn(&str) -> String) -> Status {
-    let some = |k: &str| Some(get(k)).filter(|v| !v.is_empty());
-    let kind = get("kind");
-    Status {
-        installed: get("installed") == "true",
-        version: some("version"),
-        running: get("running") == "true",
-        host: some("host"),
-        port: get("port").parse().ok(),
-        page_url: some("page").filter(|p| p != "off"),
-        container: some("container").filter(|_| kind == "docker"),
-        managed: get("managed") == "true",
-        service: some("service"),
-        process: some("process"),
-        image: some("image"),
-        compose_project: some("project"),
-        compose_dir: some("compose"),
-        volumes: get("volumes").split(',').filter(|v| !v.is_empty()).map(str::to_string).collect(),
-        program: some("program"),
-        package: some("package"),
-        config_unreadable: get("unreadable") == "true",
-        legacy: some("legacy"),
-        legacy_image: some("legacy_image"),
-    }
-}
+pub(crate) use crate::gateways::status_of;
 
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` attribute would shadow the standard one.
     use super::{cleared_values, clears_form, import_note, needed, version_label, install_blocker, install_runs_as, installable, job_clears_form, Connection, Tone, CanRun, RunsAs, JobState, ADMIN_READ, AdminRead, Offer, Status, gateway_summary, gateway_update, update_plan, legacy_update_help, legacy_version, page_off_help, status_of_line, with_admin_read};
+
+    /// A removal of one of several says so, and keeps a shared image.
+    #[test]
+    fn removing_one_of_several() {
+        use crate::gateways::List;
+        let item = |n: &str, image: &str| crate::gateways::Item { name: n.to_uppercase(), status: Status { installed: true, container: Some(n.into()), managed: true, image: Some(image.into()), ..Status::default() }, ..Default::default() };
+        let l = List { items: vec![item("a", "gw:1"), item("b", "gw:1"), item("c", "gw:2")], ..List::default() };
+        let of = |n: usize| super::RemoveTarget::of(&l.items[n].status, None).beside(Some(&l));
+        assert_eq!((of(0).others, of(0).title.as_deref(), of(0).image_shared), (2, Some("A"), true));
+        assert!(!of(2).image_shared);
+        let alone = List { items: vec![item("a", "gw:1")], ..List::default() };
+        let t = super::RemoveTarget::of(&l.items[0].status, None).beside(Some(&alone));
+        assert_eq!((t.others, t.title, t.image_shared), (0, None, false));
+    }
 
     #[test]
     fn a_status_line_round_trips() {
@@ -2077,22 +2425,27 @@ mod tests {
             CanRun::of_line(&|k| kv.get(k).cloned().unwrap_or_default(), detected)
         };
         // Both: a choice, native first.
-        let both = install_runs_as(false, &can("docker=true native=deb/amd64", None), "PLANT_B").unwrap();
+        let both = install_runs_as(false, &can("docker=true native=deb/amd64", None), None, "PLANT_B").unwrap();
         assert_eq!(both.ways, vec![RunsAs::Native, RunsAs::Docker]);
         // One: named, and the (i) says why not the other.
-        let native = install_runs_as(false, &can("docker=false native=arch/x86_64", None), "PLANT_B").unwrap();
+        let native = install_runs_as(false, &can("docker=false native=arch/x86_64", None), None, "PLANT_B").unwrap();
         assert_eq!(native.ways, vec![RunsAs::Native]);
         assert!(native.value.contains("sentient-gateway.service") && native.help.contains("Docker is not on PLANT_B"), "{native:?}");
-        let docker = install_runs_as(false, &can("docker=true native=no/systemd", None), "PLANT_B").unwrap();
+        let docker = install_runs_as(false, &can("docker=true native=no/systemd", None), None, "PLANT_B").unwrap();
         assert_eq!(docker.ways, vec![RunsAs::Docker]);
         assert!(docker.value.starts_with("Docker container") && docker.help.contains("it needs systemd"), "{docker:?}");
         // Neither: why, for the disabled Install.
-        let none = install_runs_as(false, &can("docker=false native=no/distro", None), "PLANT_B").unwrap_err();
+        let none = install_runs_as(false, &can("docker=false native=no/distro", None), None, "PLANT_B").unwrap_err();
         assert!(none.contains("a package for this Linux") && none.contains("Docker is not on PLANT_B"), "{none}");
         // An older agent says nothing of packages: the server's system does.
-        assert_eq!(install_runs_as(false, &can("docker=true", Some(("ubuntu", "x86_64"))), "B").unwrap().ways, vec![RunsAs::Native, RunsAs::Docker]);
-        assert_eq!(install_runs_as(false, &can("", None), "B").unwrap().ways, vec![RunsAs::Docker]);
-        let win = install_runs_as(true, &can("docker=false", None), "PLANT_B").unwrap();
+        assert_eq!(install_runs_as(false, &can("docker=true", Some(("ubuntu", "x86_64"))), None, "B").unwrap().ways, vec![RunsAs::Native, RunsAs::Docker]);
+        assert_eq!(install_runs_as(false, &can("", None), None, "B").unwrap().ways, vec![RunsAs::Docker]);
+        // One native there already: a further one runs in Docker, with why.
+        let second = install_runs_as(false, &can("docker=true native=deb/amd64", None), Some("Line 1"), "PLANT_B").unwrap();
+        assert_eq!(second.ways, vec![RunsAs::Docker]);
+        assert!(second.native_off.unwrap().contains("Line 1"));
+        assert!(install_runs_as(false, &can("docker=false native=deb/amd64", None), Some("Line 1"), "PLANT_B").unwrap_err().contains("Line 1"));
+        let win = install_runs_as(true, &can("docker=false", None), None, "PLANT_B").unwrap();
         assert!(win.ways.is_empty() && win.value.starts_with("Windows service"));
     }
 
@@ -2136,7 +2489,7 @@ mod tests {
     #[test]
     fn each_way_is_blocked_by_its_own_file() {
         let can = CanRun { docker: Some(true), native: sentient_installer_core::gateway_package::of_word("deb/arm64") };
-        let runs = install_runs_as(false, &can, "PLANT_B");
+        let runs = install_runs_as(false, &can, None, "PLANT_B");
         let asset = |name: &str| sentient_installer_core::releases::Asset { name: name.into(), browser_download_url: String::new(), size: 1, digest: None };
         let mut o = Offer { packages: vec![asset("sentient-gateway_4.19.1-1_arm64.deb")], image_missing: true, ..offer("4.19.1", false) };
         assert_eq!(install_blocker(false, &runs, Some(RunsAs::Native), &can, Some(&o), "PLANT_B"), None);

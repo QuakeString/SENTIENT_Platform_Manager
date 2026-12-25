@@ -15,6 +15,26 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Added
+- Several gateways on one computer or server (Linux). "Add gateway" installs
+  another one beside those there, with a name, its own container, volumes and
+  local page port. A name, access token or port that a gateway there already
+  uses is refused before anything is installed.
+- With more than one, the Gateway page opens with their list: each one's
+  version, address, whether it runs and is connected, and its own Update, Stop
+  or Start, Restart and Logs. "Update all" updates them one after the other;
+  one that fails does not hold up the rest, and a stopped one stays stopped.
+- Rename a gateway: only the name shown changes.
+- Gateways started outside the Platform Manager are listed too, and can be
+  taken over.
+- Logs have a choice of gateway; Status, Update and Repair show every one.
+
+### Changed
+- One native gateway a computer (the package installs one service); further
+  ones run in Docker. Windows keeps one gateway.
+- A Docker gateway that does not say whether it is connected is read from its
+  log.
+
 ## [0.9.31] - 2026-12-25
 
 Installing the gateway: choose its version, see which one your SENTIENT needs, and fill the form from SENTIENT's docker-compose.yml.

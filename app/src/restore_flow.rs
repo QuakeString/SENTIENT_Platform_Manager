@@ -137,16 +137,18 @@ fn tls_of(cert: &Path) -> TlsInfo {
     }
 }
 
-/// The gateway on this machine and where it sends.
+/// The gateways on this machine and where they send.
 fn gateways() -> Vec<String> {
-    let s = sentient_installer_core::gateway::status();
-    if !s.installed {
-        return Vec::new();
+    let mut v = Vec::new();
+    for s in sentient_installer_core::gateway_many::all() {
+        if let (Some(h), Some(p)) = (s.host, s.port) {
+            let line = format!("This server's gateway → {h}:{p}");
+            if !v.contains(&line) {
+                v.push(line);
+            }
+        }
     }
-    match (s.host, s.port) {
-        (Some(h), Some(p)) => vec![format!("This server's gateway → {h}:{p}")],
-        _ => Vec::new(),
-    }
+    v
 }
 
 // ---------------------------------------------------------------------------

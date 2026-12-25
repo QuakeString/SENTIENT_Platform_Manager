@@ -59,15 +59,16 @@ pub fn offer_of(warning: Option<&(SharedString, Option<String>)>) -> Option<Sent
 /// Where the gateway's own settings are read after the update.
 #[derive(Clone)]
 pub enum GatewayAt {
-    Local,
-    Remote(crate::remote::Instance),
+    /// The gateway (its id; None: the only one).
+    Local(Option<String>),
+    Remote(crate::remote::Instance, Option<String>),
 }
 
 impl GatewayAt {
     fn host_port(&self) -> Result<(Option<String>, Option<u16>), String> {
         let s = match self {
-            GatewayAt::Local => sentient_installer_core::gateway_settings::read(&sentient_installer_core::gateway::status()),
-            GatewayAt::Remote(inst) => crate::remote::gateway_settings(inst)?,
+            GatewayAt::Local(id) => sentient_installer_core::gateway_many::on(id.as_deref(), || sentient_installer_core::gateway_settings::read(&sentient_installer_core::gateway::status())),
+            GatewayAt::Remote(inst, id) => crate::remote::gateway_settings(inst, id.as_deref())?,
         };
         Ok((s.conn.host, s.conn.port))
     }
@@ -366,7 +367,7 @@ pub fn debug_run(offer: &str) -> i32 {
     rec.stack.http_port = port;
     let target = Target::Local(Some(rec));
     let creds = Credentials::new(std::env::var("SPM_SC_EMAIL").unwrap_or_default(), std::env::var("SPM_SC_PASSWORD").unwrap_or_default());
-    let got = target.sign_in_with(creds).map_err(|e| format!("{e} Nothing was changed.")).and_then(|t| update(&target, &t, &GatewayAt::Local, &offer).map_err(|f| f.words()));
+    let got = target.sign_in_with(creds).map_err(|e| format!("{e} Nothing was changed.")).and_then(|t| update(&target, &t, &GatewayAt::Local(None), &offer).map_err(|f| f.words()));
     match got {
         Ok(m) => {
             println!("OK {m}");

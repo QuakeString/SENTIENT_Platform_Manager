@@ -41,6 +41,7 @@ mod diagnosis;
 mod earlier;
 mod elevate;
 mod gateway_record;
+mod gateways;
 mod headless;
 mod installation;
 mod jobplan;

@@ -169,6 +169,9 @@ pub struct Facts {
     /// The other databases in PostgreSQL: None while being listed.
     pub pg_others: Option<Result<Vec<String>, String>>,
     pub gateway: bool,
+    /// The gateways that go with it ([`crate::gateways::to_uninstall`]).
+    #[serde(default)]
+    pub gateway_names: Vec<String>,
     /// Other WSL distributions of this account.
     pub other_distros: Vec<String>,
     pub sizes: Sizes,
@@ -425,7 +428,7 @@ pub fn rows(f: &Facts) -> Vec<Row> {
         out.push(files);
     }
     if f.gateway {
-        let mut g = row(Key::Gateway, None, t!("Gateway"), t!("The Sentient Gateway on this computer").into(), None, false, t!("Gateway"));
+        let mut g = row(Key::Gateway, None, t!("Gateway"), if f.gateway_names.len() > 1 { f.gateway_names.join(", ") } else { t!("The Sentient Gateway on this computer").into() }, None, false, t!("Gateway"));
         g.help = Some(t!("Its service or container and its program go; its settings stay for a new install.").into());
         out.push(g);
     }
@@ -676,6 +679,7 @@ pub fn facts_quick(record: &InstallationRecord) -> Facts {
     if linux_native && ch_origin == Origin::Unknown && Path::new("/usr/lib/systemd/system/clickhouse-server.service").exists() {
         ch_origin = Origin::Before;
     }
+    let gateways: Vec<String> = crate::gateways::to_uninstall().into_iter().map(|g| g.name).collect();
     let st = &record.stack;
     let n = st.names();
     let names = Names {
@@ -711,7 +715,8 @@ pub fn facts_quick(record: &InstallationRecord) -> Facts {
         ch_origin,
         wsl_origin: origin_of(record, |i| i.wsl),
         pg_others: Some(Ok(Vec::new())),
-        gateway: sentient_installer_core::gateway::status().installed,
+        gateway: !gateways.is_empty(),
+        gateway_names: gateways,
         other_distros: if ch_in_wsl { sentient_installer_core::wsl::other_distros() } else { Vec::new() },
         sizes: Sizes::default(),
         names,
@@ -985,11 +990,10 @@ pub fn run(record: InstallationRecord, c: Choice, facts: Facts, sink: ProgressFn
 
     if e.has(Key::Gateway) {
         step(&sink, "Removing the Gateway");
-        let r = sentient_installer_core::gateway::remove(&nested, true, true).map(|msg| {
-            let _ = crate::gateway_record::save(None);
-            log(&sink, msg);
-        });
-        note(r, "The Gateway");
+        for g in crate::gateways::to_uninstall() {
+            let r = sentient_installer_core::gateway_many::on(Some(&g.id()), || crate::gateways::remove(&nested, true, true)).map(|msg| log(&sink, msg));
+            note(r, "The Gateway");
+        }
     }
 
     if e.has(Key::Sentient) {
@@ -1129,7 +1133,7 @@ pub fn run(record: InstallationRecord, c: Choice, facts: Facts, sink: ProgressFn
     let expect = expect(&record, &e, &facts, pg, ch, &images);
     let mut checks = removal::verify(&expect, &removal::system_runner, &|p: &Path| p.exists());
     if e.has(Key::Gateway) {
-        let left = sentient_installer_core::gateway::status().installed;
+        let left = !crate::gateways::to_uninstall().is_empty();
         checks.push(Check {
             what: if left { "The Gateway is still installed".into() } else { "No Gateway".into() },
             ok: !left,
@@ -1337,6 +1341,7 @@ pub fn fixture(name: &str) -> Option<Facts> {
         wsl_origin: Origin::Unknown,
         pg_others: Some(Ok(Vec::new())),
         gateway: false,
+        gateway_names: Vec::new(),
         other_distros: Vec::new(),
         sizes: Sizes { sentient: mb(420), files: mb(5100), pg_program: mb(160), pg_data: mb(38200), ch_program: mb(610), ch_data: mb(94100), distro: mb(1900), manager: mb(48) },
         store: false,

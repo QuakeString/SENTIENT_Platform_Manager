@@ -66,7 +66,7 @@ use crate::installation::InstallationRecord;
 const USAGE: &str = "usage: --job install <plan.json> [--staged] | install-secrets (one JSON line on stdin) | install-facts-json [<port>:<name>,…] | diagnose-fix <fix json> | install-manager [--no-shortcuts] | remove-manager | migrate <stock|timescaledb|clickhouse> | resume-migration | migrate-preflight | movedata-json | movedata-check <store> <folder> | movedata-estimate <store=folder,…> | move-data <store=folder,…> | move-data-remove-old <folder> | move-data-cancel | \
 update [<package folder> | --latest | --version <release>] [--accept-breaking] | rollback | rollback-info | backup <file> | restore <file> <database> [<key file>] | \
 use-restored <database> | restore-inspect <backup> [--passphrase-file <file> | --passphrase-stdin] | restore-precheck <request.json> [--passphrase-file <file>] | restore-run <request.json> [--passphrase-file <file> | --passphrase-stdin] | restore-history-json | restore-log <id> | restore-cancel | restore-remove-db <name> | backup-list <folder> | find-existing | add-if-one [--pg-admin-password-stdin] | add-existing [<n> | --native] [--pg-admin-password-stdin] | take-over-compose [--compose <file>] [--db-password-file <file>] [--ch-password-file <file>] | takeover-plan [--compose <file>] | takeover-check-password [--clickhouse] --db-password-file <file> | open-at-signin <kiosk|window|off> | auto-signin <account|off> | repair | control <start|stop|restart> [--stop-shared-pg] | service <start|stop|restart> <name> | uninstall [--delete-data] | uninstall --parts <sentient,postgres,pg-database,clickhouse,ch-database,gateway,shortcuts,wsl-distro,wsl,manager> [--keep-files] [--keep-pg-data] [--keep-ch-data] [--wsl-distro] [--wsl] | uninstall-facts-json | apply-settings <file.json> | apply-changes | scheduled-backup | backup-schedule | backup-auto <off|HH:MM> <keep> <everything|last90|configuration> | backup-verify <backup> | backup-delete <backup> | backup-folder <folder> <move|leave> | dir-list <folder> | dir-mkdir <folder> <name> | dir-make-writable <folder> [<uid>] | licence-api --request-stdin | --request-file <file> | admin <sentient-admin args> | replace <backup> [--delete-old] [--passphrase-stdin] | status-json | monitor-json | stats-live [system|services|db] | stats-sample | stats-history <seconds> | stats-install | server-info-json | server-boot-json | server-power <reboot|poweroff> | docker-restart | system-updates | services-json | dbstatus-json | backups-json | backup-details <file> | settings-json | logs [<lines>] | kept | remove-kept <name> | agent-info | agents | serve | pg-others-json | \
-gateway-status | gateway-install-secrets (one JSON line on stdin) | gateway-install <host> <port> [--version <release>] [--staged] | gateway-install-native <host> <port> [--version <release>] [--staged | --secrets-stdin] | gateway-update [<version>] | gateway-control <start|stop|restart> | gateway-remove [--delete-data] [--remove-image] | gateway-adopt | gateway-take-over [--warn-only] [--container <name>] | gateway-settings-json | gateway-apply <plan.json> | gateway-ui-password (the password on stdin) | gateway-test
+gateway-status | gateway-install-secrets (one JSON line on stdin) | gateway-install <host> <port> [--version <release>] [--staged] | gateway-install-native <host> <port> [--version <release>] [--staged | --secrets-stdin] | gateway-add <host> <port> [--native] [--version <release>] [--staged | --secrets-stdin] | gateway-list-json | gateway-one <id> <gateway job> | gateway-update-each <version> <id>... | gateway-rename (the name on stdin) | gateway-update [<version>] | gateway-control <start|stop|restart> | gateway-remove [--delete-data] [--remove-image] | gateway-adopt | gateway-take-over [--warn-only] [--container <name>] | gateway-settings-json | gateway-apply <plan.json> | gateway-ui-password (the password on stdin) | gateway-test
 
 Administrator password (native Linux): a job typed in a terminal may ask for it, once for the
 whole job. Started without a terminal (a script, a timer, a service), a job never asks: a step
@@ -205,6 +205,8 @@ fn print_plain(p: Progress) {
 
 /// The start of `gateway-settings-json`'s one line (the JSON follows).
 pub const GW_SETTINGS_LINE: &str = "@@GW-SETTINGS ";
+/// The same for `gateway-list-json` (crate::gateways::List).
+pub const GW_LIST_LINE: &str = "@@GW-LIST ";
 
 /// The error a job ended with, as it was told on standard error (for the
 /// --json answer when the job printed none on standard output).
@@ -260,8 +262,8 @@ pub fn run(args: &[String]) -> i32 {
 fn reading_job(args: &[String]) -> bool {
     let args = if args.first().is_some_and(|a| a == "--json") { &args[1..] } else { args };
     matches!(
-        args.first().map(String::as_str),
-        Some("status-json" | "monitor-json" | "stats-live" | "stats-sample" | "services-json" | "dbstatus-json" | "gateway-status" | "gateway-settings-json" | "server-info-json")
+        crate::gateways::inner(args).first().map(String::as_str),
+        Some("status-json" | "monitor-json" | "stats-live" | "stats-sample" | "services-json" | "dbstatus-json" | "gateway-status" | "gateway-settings-json" | "gateway-list-json" | "server-info-json")
     )
 }
 
@@ -272,6 +274,26 @@ fn run_job(args: &[String]) -> i32 {
     }
     let json = args.first().is_some_and(|a| a == "--json");
     let args = if json { &args[1..] } else { args };
+    // One of several gateways here: `gateway-one <id> <job>…`, and a log's
+    // `--gateway <id>`. That one or none, never another
+    // (sentient_installer_core::gateway_many).
+    let id = if args.first().is_some_and(|a| a == "gateway-one") {
+        args.get(1)
+    } else if args.first().is_some_and(|a| a.starts_with("logs")) {
+        args.windows(2).find(|w| w[0] == "--gateway").map(|w| &w[1])
+    } else {
+        None
+    };
+    let named = args.first().is_some_and(|a| a == "gateway-one").then(|| id.cloned().unwrap_or_default());
+    let _gateway = id.map(|id| sentient_installer_core::gateway_many::enter(Some(id)));
+    let args = crate::gateways::inner(args);
+    if let Some(id) = named {
+        if !sentient_installer_core::gateway_many::all().iter().any(|s| s.id() == id) {
+            let e = format!("There is no gateway {id} here any more.");
+            failed(e);
+            return 1;
+        }
+    }
     // Which Platform Manager this is (crate::remote::reuse): read-only, so
     // before the administrator check; any account may ask.
     if args.first().map(String::as_str) == Some("agent-info") {
@@ -482,12 +504,7 @@ fn run_job(args: &[String]) -> i32 {
             "gateway-remove" => {
                 let keep = !args.iter().any(|a| a == "--delete-data");
                 let image = args.iter().any(|a| a == "--remove-image");
-                gateway::remove(&sink, keep, image).map(|msg| {
-                    if let Err(e) = crate::gateway_record::save(None) {
-                        sink(sentient_installer_core::progress::Progress::Log { line: format!("The gateway's record was not cleared: {e}") });
-                    }
-                    sink(sentient_installer_core::progress::Progress::Done { message: msg });
-                })
+                crate::gateways::remove(&sink, keep, image).map(|msg| sink(sentient_installer_core::progress::Progress::Done { message: msg }))
             }
             "gateway-adopt" => crate::gateway_record::adopt().map(|msg| sink(sentient_installer_core::progress::Progress::Done { message: msg })),
             // A gateway container started outside the Platform Manager (a
@@ -500,7 +517,10 @@ fn run_job(args: &[String]) -> i32 {
                 let name = args.iter().position(|a| a == "--container").and_then(|i| args.get(i + 1)).cloned();
                 take_over(&sink, choice, name.as_deref()).map(|msg| {
                     // Managed now by its name: a record of the old container is stale.
-                    if crate::gateway_record::load().is_some() {
+                    if let Some(old) = &name {
+                        crate::gateways::moved(old);
+                    }
+                    if crate::gateway_record::load().is_some_and(|r| r.kind == "docker") {
                         if let Err(e) = crate::gateway_record::save(None) {
                             sink(sentient_installer_core::progress::Progress::Log { line: format!("The gateway's old record was not cleared: {e}") });
                         }
@@ -520,7 +540,29 @@ fn run_job(args: &[String]) -> i32 {
                     .and_then(|s| crate::gateway_record::stage_secrets(&s))
                     .map(|()| sink(sentient_installer_core::progress::Progress::Done { message: "The access token is on the server.".into() }))
             }
-            "gateway-install" | "gateway-install-native" => match (args.get(1), args.get(2).and_then(|p| p.parse().ok())) {
+            // Every gateway here with its state, as JSON (crate::gateways).
+            "gateway-list-json" => {
+                let l = crate::gateways::list(&sentient_installer_core::gateway_many::More::read);
+                println!("{}{}", GW_LIST_LINE, serde_json::to_string(&l).unwrap_or_default());
+                Ok(())
+            }
+            "gateway-rename" => {
+                let mut line = String::new();
+                let _ = std::io::stdin().read_line(&mut line);
+                match id {
+                    Some(id) => crate::gateways::rename(id, line.trim()).map(|m| sink(sentient_installer_core::progress::Progress::Done { message: m })),
+                    None => Err(USAGE.into()),
+                }
+            }
+            // Several, one after the other: gateway-update-each <version> <id>...
+            "gateway-update-each" => match args.get(1) {
+                Some(v) if args.len() > 2 => gateway::release(v).and_then(|o| crate::gateways::update_each(&sink, &o, &args[2..])),
+                _ => Err(USAGE.into()),
+            },
+            // gateway-add: a gateway beside others, with a name and a page port
+            // (in the secrets' line). A name of its own: an agent from before
+            // it would replace the gateway there.
+            "gateway-install" | "gateway-install-native" | "gateway-add" => match (args.get(1), args.get(2).and_then(|p| p.parse().ok())) {
                 (Some(host), Some(port)) => {
                     // --staged: what gateway-install-secrets kept (taken and
                     // removed first, whatever happens next); else the
@@ -535,6 +577,7 @@ fn run_job(args: &[String]) -> i32 {
                         Ok(crate::remote::GatewaySecrets {
                             token: std::env::var("SPM_GATEWAY_TOKEN").unwrap_or_default(),
                             ui_password: std::env::var("SPM_GATEWAY_PAGE_PASSWORD").unwrap_or_default(),
+                            ..Default::default()
                         })
                     };
                     let offer = match args.windows(2).find(|w| w[0] == "--version") {
@@ -543,13 +586,19 @@ fn run_job(args: &[String]) -> i32 {
                     };
                     secrets.and_then(|secrets| {
                         offer.and_then(|offer| {
-                            let settings = gateway::Settings { host: host.clone(), port, token: secrets.token, ui_password: secrets.ui_password };
-                            if job != "gateway-install-native" {
+                            let settings = gateway::Settings { host: host.clone(), port, token: secrets.token, ui_password: secrets.ui_password, name: secrets.name, page_port: secrets.page_port };
+                            if job != "gateway-install-native" && !args.iter().any(|a| a == "--native") {
                                 return gateway::install(&sink, &offer, &settings, sentient_installer_core::gateway_package::RunsAs::Docker);
                             }
                             gateway::install(&sink, &offer, &settings, sentient_installer_core::gateway_package::RunsAs::Native)?;
                             // Installed from here: managed here, as a container of ours is.
-                            if let Err(e) = crate::gateway_record::adopt() {
+                            let unit = sentient_installer_core::gateway_many::NATIVE_ID;
+                            if !settings.name.trim().is_empty() && settings.name.trim() != "Sentient Gateway" {
+                                if let Err(e) = crate::gateways::rename(unit, &settings.name) {
+                                    sink(sentient_installer_core::progress::Progress::Log { line: format!("The gateway's name was not kept: {e}") });
+                                }
+                            }
+                            if let Err(e) = sentient_installer_core::gateway_many::on(Some(unit), crate::gateway_record::adopt) {
                                 sink(sentient_installer_core::progress::Progress::Log { line: format!("The gateway was not recorded as managed here: {e}") });
                             }
                             Ok(())

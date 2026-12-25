@@ -54,7 +54,9 @@ pub struct UpdatePage {
     manager_job: Entity<Job>,
     /// The gateway on this computer (None while it is read), and its
     /// update (crate::manager::gateway::gateway_update).
-    gateway: Option<sentient_installer_core::gateway::Status>,
+    gateway: Option<crate::gateways::List>,
+    /// The one last updated, of several (its id): the progress is about it.
+    gateway_id: Option<String>,
     gateway_job: Entity<Job>,
     /// Applying the changes for this installation (crate::changes).
     changes_job: Entity<Job>,
@@ -153,6 +155,7 @@ impl UpdatePage {
             job,
             manager_job,
             gateway: None,
+            gateway_id: None,
             gateway_job,
             changes_job,
             changes_later: false,
@@ -259,7 +262,7 @@ impl UpdatePage {
     /// Read the gateway here (in the background).
     fn refresh_gateway(&mut self, cx: &mut Context<Self>) {
         self._tasks.push(cx.spawn(async move |this, cx| {
-            let s = cx.background_executor().spawn(async { crate::manager::gateway::local_status() }).await;
+            let s = cx.background_executor().spawn(async { crate::manager::gateway::local_brief() }).await;
             this.update(cx, |p, cx| {
                 p.gateway = Some(s);
                 cx.notify();
@@ -270,12 +273,15 @@ impl UpdatePage {
 
     /// Update the gateway to the offered release (gateway::update: the
     /// older Python gateway is carried to the Rust one the same way).
-    fn start_gateway_update(&mut self, cx: &mut Context<Self>) {
+    /// `id`: which one, of those here.
+    fn start_gateway_update(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         let Some(offer) = self.updates.read(cx).found.as_ref().and_then(|f| f.gateway.as_ref().ok().cloned().flatten()) else { return };
-        let (older, kind) = self.gateway.as_ref().map(|s| (!s.installed && s.legacy.is_some(), s.kind())).unwrap_or_default();
+        let one = id.as_ref().and_then(|id| self.gateway.as_ref().and_then(|l| l.get(id))).map(|i| i.status.clone());
+        let (older, kind) = (one.is_none(), one.map(|s| s.kind()).unwrap_or_default());
+        self.gateway_id = id.clone();
         let plan = crate::manager::gateway::update_plan(older, kind, &offer.version);
         self.gateway_job.update(cx, |job, _| job.set_plan(plan));
-        self.gateway_job.update(cx, |job, cx| job.start("Updating the gateway", move |sink| crate::manager::gateway::update_here(&sink, &offer), cx));
+        self.gateway_job.update(cx, |job, cx| job.start("Updating the gateway", move |sink| crate::manager::gateway::update_here(&sink, &offer, id.as_deref()), cx));
         cx.notify();
     }
 
@@ -990,43 +996,53 @@ impl UpdatePage {
         let gateway_offer = found.as_ref().and_then(|f| f.gateway.as_ref().ok().cloned().flatten());
         let gateway_checked = found.as_ref().map(|f| f.gateway.is_ok());
         let gw_busy = self.gateway_job.read(cx).is_running();
-        let gateway_row = self.gateway.as_ref().and_then(|s| {
+        // One row each; the older Python gateway only where it is alone.
+        let gateways: Vec<(Option<String>, String, sentient_installer_core::gateway::Status)> = match &self.gateway {
+            Some(l) if l.items.is_empty() => vec![(None, "Sentient Gateway".into(), sentient_installer_core::gateway::Status { legacy: l.legacy.clone(), legacy_image: l.legacy_image.clone(), ..Default::default() })],
+            Some(l) => l.items.iter().map(|i| (Some(i.id()), i.name.clone(), i.status.clone())).collect(),
+            None => Vec::new(),
+        };
+        let gateway_rows: Vec<Div> = gateways.iter().enumerate().filter_map(|(n, (id, name, s))| {
             let update = crate::manager::gateway::gateway_update(s, gateway_offer.as_ref(), cfg!(windows));
             let (sub, pill) = match &update {
                 Some(u) => (u.about.clone(), None),
                 None => crate::manager::gateway::gateway_summary(s, if checking && found.is_none() { None } else { gateway_checked.or(Some(false)) })?,
             };
-            let mut row = product_row(theme, update.as_ref().is_some_and(|u| u.why.is_none()), ui::Product::Gateway, "Sentient Gateway", sub);
+            let mut row = product_row(theme, update.as_ref().is_some_and(|u| u.why.is_none()), ui::Product::Gateway, name.clone(), sub);
             if let Some((tone, text)) = pill {
                 row = row.child(ui::pill(theme, tone, text));
             }
             if let Some(u) = update {
-                row = row.child(crate::manager::gateway::update_button(theme, "gateway-update", &u, gw_busy, std::rc::Rc::new({
-                    let this = cx.entity().downgrade();
+                row = row.child(crate::manager::gateway::update_button(theme, if n == 0 { "gateway-update".to_string() } else { format!("gateway-update-{n}") }, &u, gw_busy, std::rc::Rc::new({
+                    let (this, id) = (cx.entity().downgrade(), id.clone());
                     move |_, cx: &mut App| {
-                        this.update(cx, |p, cx| p.start_gateway_update(cx)).ok();
+                        this.update(cx, |p, cx| p.start_gateway_update(id.clone(), cx)).ok();
                     }
                 })));
             }
             if let Some(v) = s.version.clone() {
                 let target = gateway_offer.as_ref().map(|o| o.version.clone()).filter(|t| sentient_installer_core::releases::is_newer(t, &v, false));
                 row = row.child(crate::ui::probed(
-                    crate::ui::button("gateway-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| open_published_notes("Sentient Gateway", v.clone(), target.clone(), NotesOf::Gateway, cx)),
+                    crate::ui::button(("gateway-notes", n)).outline().label(t!("What's new")).on_click(move |_, _, cx| open_published_notes("Sentient Gateway", v.clone(), target.clone(), NotesOf::Gateway, cx)),
                 ));
             }
             Some(row)
-        });
+        }).collect();
         let gateway_progress = {
             let j = self.gateway_job.read(cx);
             let failed = matches!(j.state(), JobState::Failed(_));
             (j.is_running() || failed || matches!(j.state(), JobState::Done(_))).then(|| {
-                let title = t!("Updating the Sentient Gateway to {version}", version = gateway_offer.as_ref().map(|o| o.version.clone()).unwrap_or_default());
+                let version = gateway_offer.as_ref().map(|o| o.version.clone()).unwrap_or_default();
+                let title = match gateways.iter().find(|(id, ..)| gateways.len() > 1 && id.is_some() && *id == self.gateway_id) {
+                    Some((_, name, _)) => t!("Updating {parts}", parts = format!("{name} · {version}")),
+                    None => t!("Updating the Sentient Gateway to {version}", version = version),
+                };
                 let mut acts: Vec<AnyElement> = Vec::new();
                 if !j.is_running() {
                     acts.push(crate::ui::button("gateway-close").outline().label(t!("Close")).on_click(cx.listener(|this, _, _, cx| this.gateway_job.update(cx, |job, cx| job.reset(cx)))).into_any_element());
                 }
                 if failed {
-                    acts.push(crate::ui::button("gateway-retry").primary().label(t!("Try again")).on_click(cx.listener(|this, _, _, cx| this.start_gateway_update(cx))).into_any_element());
+                    acts.push(crate::ui::button("gateway-retry").primary().label(t!("Try again")).on_click(cx.listener(|this, _, _, cx| this.start_gateway_update(this.gateway_id.clone(), cx))).into_any_element());
                 }
                 crate::manager::jobview::JobView::new("gw-update", title, &self.gateway_job).actions(acts).render(cx)
             })
@@ -1089,7 +1105,7 @@ impl UpdatePage {
             .child(manager_row)
             .children(manager_progress)
             .children(sentient_row)
-            .children(gateway_row)
+            .children(gateway_rows)
             .children(gateway_progress)
             .when_some(hint, |p, h| p.child(div().px_3().py_2().rounded(theme.radius).bg(theme.accent).text_sm().child(h)))
             .child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(t!("{channel_note} Last checked: {when}.", channel_note = crate::i18n::tr_dyn(channel.about()), when = last)))
@@ -1340,13 +1356,13 @@ pub(crate) fn sentient_summary(installed: &str, state: Offered, manager_first: b
 
 /// A product line: logo, name, what is known; the caller adds its label and
 /// buttons on the right. Shared by this computer's and a server's Update.
-pub(crate) fn product_row(theme: &gpui_kit::component::Theme, highlight: bool, logo: ui::Product, title: &'static str, sub: String) -> Div {
+pub(crate) fn product_row(theme: &gpui_kit::component::Theme, highlight: bool, logo: ui::Product, title: impl Into<SharedString>, sub: String) -> Div {
     product_row_noted(theme, highlight, logo, title, sub, None)
 }
 
 /// [`product_row`] with a quiet line under what is known (the SENTIENT
 /// row's licence when no update is offered).
-pub(crate) fn product_row_noted(theme: &gpui_kit::component::Theme, highlight: bool, logo: ui::Product, title: &'static str, sub: String, note: Option<String>) -> Div {
+pub(crate) fn product_row_noted(theme: &gpui_kit::component::Theme, highlight: bool, logo: ui::Product, title: impl Into<SharedString>, sub: String, note: Option<String>) -> Div {
     h_flex()
         .flex_wrap()
         .gap(crate::ui::button_gap())
@@ -1362,7 +1378,7 @@ pub(crate) fn product_row_noted(theme: &gpui_kit::component::Theme, highlight: b
                 .flex_1()
                 .min_w(px(220.))
                 .gap_0p5()
-                .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                .child(div().font_weight(FontWeight::MEDIUM).child(title.into()))
                 .child(div().text_sm().text_color(theme.muted_foreground).child(sub))
                 .when_some(note, |c, n| c.child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(n))),
         )

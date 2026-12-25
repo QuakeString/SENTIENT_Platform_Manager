@@ -17,6 +17,8 @@ use gpui_kit::*;
 use crate::dbstatus::DbStatus;
 use crate::jobs::{Job, JobState};
 use sentient_installer_core::gateway_package::RunsAs;
+use crate::gateways::List;
+use crate::manager::gateway_list::{self, Act};
 use crate::remote::{self, Instance, RemoteBackups, RemoteService, RemoteStatus};
 use crate::ui::{self, Tone};
 
@@ -85,6 +87,19 @@ fn sentient_install_blocked(windows: bool, busy: bool) -> Option<&'static str> {
 /// another job (Linux and Windows servers alike).
 fn gateway_offer_blocked(_windows: bool, busy: bool) -> Option<&'static str> {
     busy.then(busy_text)
+}
+
+fn install_how(windows: bool, way: Option<RunsAs>) -> remote::GatewayInstall {
+    match way {
+        _ if windows => remote::GatewayInstall::Windows,
+        Some(RunsAs::Native) => remote::GatewayInstall::Native,
+        _ => remote::GatewayInstall::Docker,
+    }
+}
+
+/// Screens: a gateway opened, or the Add form (SPM_DEBUG_GATEWAY_OPEN=<id>|add).
+fn gw_debug_open() -> Option<String> {
+    std::env::var("SPM_DEBUG_GATEWAY_OPEN").ok().filter(|_| cfg!(debug_assertions))
 }
 
 /// The steps a remote gateway install shows, after connecting and the token:
@@ -375,7 +390,9 @@ struct Kept {
     db: Read<DbStatus>,
     backups: Read<RemoteBackups>,
     settings: Read<std::collections::HashMap<String, String>>,
-    gateway: Read<std::collections::HashMap<String, String>>,
+    /// The gateways there, and whether the agent knows several
+    /// (remote::gateways).
+    gateway: Read<(List, bool)>,
     gw_settings: Read<sentient_installer_core::gateway_settings::GwSettings>,
     offer: Read<Option<crate::updates::Offer>>,
     versions: Read<Vec<crate::online::Version>>,
@@ -461,11 +478,17 @@ pub struct RemotePages {
     settings: Read<std::collections::HashMap<String, String>>,
     /// One input per catalog setting, made once the values are read.
     inputs: Vec<(String, Entity<InputState>)>,
-    gateway: Read<std::collections::HashMap<String, String>>,
+    /// The gateways there, and whether the agent knows several
+    /// (remote::gateways).
+    gateway: Read<(List, bool)>,
     /// The Gateway page's settings card (crate::manager::gateway_settings)
     /// and what it shows (the agent's gateway-settings-json).
     gw_settings: Read<sentient_installer_core::gateway_settings::GwSettings>,
     gw_card: Entity<crate::manager::gateway_settings::GatewaySettingsCard>,
+    /// The gateway opened from the list (its id), and the Add gateway form
+    /// open.
+    gw_open: Option<String>,
+    gw_adding: bool,
     /// "Install the gateway" on a server without one: the form (shared with
     /// this computer's page) and what is wrong in it.
     gw_form: crate::manager::gateway::InstallForm,
@@ -677,6 +700,8 @@ impl RemotePages {
             gateway: Read::Loading,
             gw_settings: Read::Loading,
             gw_card,
+            gw_open: gw_debug_open().filter(|o| o != "add"),
+            gw_adding: gw_debug_open().is_some_and(|o| o == "add"),
             gw_form,
             gw_problem: None,
             last_args: Vec::new(),
@@ -1111,7 +1136,7 @@ impl RemotePages {
                 let i4 = inst.clone();
                 let sentient_there = matches!(remote::status_cache::view(&inst.id).status, Some(Ok(ref s)) if s.installed);
                 if !sentient_there {
-                    self.fetch(cx, move || remote::gateway(&i4), |p| &mut p.gateway);
+                    self.fetch(cx, move || remote::gateways(&i4), |p| &mut p.gateway);
                     let channel = crate::updates::Prefs::load().channel;
                     self.fetch(cx, move || crate::updates::newest_sentient_with(channel, force), |p| &mut p.newest);
                 }
@@ -1129,7 +1154,7 @@ impl RemotePages {
                 self.fetch(cx, move || remote::status(&i2), |p| &mut p.status);
                 // The server's gateway and the newest gateway release.
                 let i3 = inst.clone();
-                self.fetch(cx, move || remote::gateway(&i3), |p| &mut p.gateway);
+                self.fetch(cx, move || remote::gateways(&i3), |p| &mut p.gateway);
                 self.updates.update(cx, |u, cx| {
                     if !force && u.stale() {
                         u.check(cx);
@@ -1179,7 +1204,7 @@ impl RemotePages {
             Kind::Repair => {
                 let i2 = inst.clone();
                 self.fetch(cx, move || remote::status(&inst), |p| &mut p.status);
-                self.fetch(cx, move || remote::gateway(&i2), |p| &mut p.gateway);
+                self.fetch(cx, move || remote::gateways(&i2), |p| &mut p.gateway);
             }
             Kind::Gateway => {
                 // The newest gateway release, for "Update to <v>".
@@ -1188,10 +1213,10 @@ impl RemotePages {
                         u.check(cx);
                     }
                 });
-                let (i2, i3) = (inst.clone(), inst.clone());
+                let i3 = inst.clone();
                 self.gw_card.update(cx, |c, _| c.reset());
-                self.fetch(cx, move || remote::gateway(&inst), |p| &mut p.gateway);
-                self.fetch(cx, move || remote::gateway_settings(&i2), |p| &mut p.gw_settings);
+                self.fetch(cx, move || remote::gateways(&inst), |p| &mut p.gateway);
+                self.fetch_gw_settings(cx);
                 // SENTIENT's web port there, for the card's "Open in SENTIENT".
                 self.fetch(cx, move || remote::status(&i3), |p| &mut p.status)
             }
@@ -1201,6 +1226,138 @@ impl RemotePages {
     /// The newest SENTIENT on this computer's update channel that is newer
     /// than the server's (None: none newer), for Update and for Status's
     /// "available" pill.
+    /// The settings of the gateway shown. An answer about one shown before
+    /// is dropped: never one gateway's values on another's card.
+    fn fetch_gw_settings(&mut self, cx: &mut Context<Self>) {
+        let (inst, id) = (self.inst.clone(), self.gw_open.clone());
+        let of = id.clone();
+        self.fetch_raw(
+            cx,
+            move || remote::gateway_settings(&inst, id.as_deref()),
+            move |p, r| {
+                if p.gw_open != of {
+                    return;
+                }
+                match r {
+                    Read::Failed(e) if matches!(p.gw_settings, Read::Got(_)) && !definite(&e) => {}
+                    r => p.gw_settings = r,
+                }
+            },
+        );
+    }
+
+    /// The gateways there (empty while they are read).
+    fn gw_list(&self) -> List {
+        self.gateway.got().map(|(l, _)| l.clone()).unwrap_or_default()
+    }
+
+    /// The gateway shown: the one opened, or the only one.
+    fn gw_item(&self) -> Option<&crate::gateways::Item> {
+        let (l, _) = self.gateway.got()?;
+        match &self.gw_open {
+            Some(id) => l.get(id),
+            None => l.items.first().filter(|_| l.items.len() == 1),
+        }
+    }
+
+    /// Its values as the agent's `gateway-status` line has them.
+    fn gw_line(&self) -> Option<std::collections::HashMap<String, String>> {
+        self.gateway.got().map(|(l, _)| l.line_of(self.gw_item()))
+    }
+
+    /// `i` in a job's arguments: only for an agent that knows several.
+    fn gw_id_of(&self, i: &crate::gateways::Item) -> Option<String> {
+        self.gateway.got().filter(|(_, several)| *several).map(|_| i.id())
+    }
+
+    fn gw_id(&self) -> Option<String> {
+        self.gw_item().and_then(|i| self.gw_id_of(i))
+    }
+
+    /// `args` as a job for the gateway shown.
+    fn gw_args<const N: usize>(&self, args: [&str; N]) -> Vec<String> {
+        crate::gateways::one(self.gw_id().as_deref(), args.map(String::from).to_vec())
+    }
+
+    /// The list shows: more than one there, none opened, not adding.
+    fn gw_lists(&self) -> bool {
+        !self.gw_adding && self.gw_item().is_none() && self.gateway.got().is_some_and(|(l, _)| l.items.len() > 1)
+    }
+
+    /// Open one from the list, go back to it, or the Add form.
+    fn gw_go(&mut self, open: Option<String>, adding: bool, cx: &mut Context<Self>) {
+        self.gw_open = open;
+        self.gw_adding = adding;
+        self.gw_problem = None;
+        self.gw_settings = Read::Loading;
+        self.gw_card.update(cx, |c, _| c.reset());
+        if adding {
+            self.gw_form.unprepare();
+        } else if !self.gw_lists() {
+            self.fetch_gw_settings(cx);
+        }
+        cx.notify();
+    }
+
+    /// What a row of the list asks for.
+    fn gw_act(&mut self, a: Act, cx: &mut Context<Self>) {
+        let one = |id: String, args: &[&str]| crate::gateways::one(Some(&id), args.iter().map(|a| a.to_string()).collect());
+        let version = self.updates.read(cx).found.as_ref().and_then(|f| f.gateway.as_ref().ok().cloned().flatten()).map(|o| o.version);
+        match a {
+            Act::Open(id) => self.gw_go(Some(id), false, cx),
+            Act::Logs(id) => {
+                crate::logsource::request_gateway(Some(id));
+                cx.refresh_windows();
+            }
+            Act::Control(id, action) => self.run_job(t!("Gateway"), one(id, &["gateway-control", action]), cx),
+            Act::Update(id) => {
+                if let Some(v) = version {
+                    self.run_job(t!("Updating the gateway"), one(id, &["gateway-update", &v]), cx);
+                }
+            }
+            Act::UpdateAll(ids) => {
+                if let Some(v) = version {
+                    self.run_job(t!("Updating the gateway"), ["gateway-update-each".to_string(), v].into_iter().chain(ids).collect(), cx);
+                }
+            }
+        }
+    }
+
+    fn gw_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.gw_item().cloned() else { return };
+        let (inst, id, this) = (self.inst.clone(), item.id(), cx.entity().downgrade());
+        gateway_list::open_rename(
+            &self.gw_list(),
+            &item,
+            std::rc::Rc::new(move |name, cx: &mut App| {
+                let (inst, id) = (inst.clone(), id.clone());
+                let this2 = this.clone();
+                this.update(cx, |p, cx| {
+                    p.saving = Some("gateway");
+                    crate::manager::strip::quiet(true, cx);
+                    let task = cx.spawn(async move |_, cx| {
+                        let r = cx.background_executor().spawn(async move { remote::gateway_rename(&inst, &id, &name) }).await;
+                        this2
+                            .update(cx, |p, cx| {
+                                p.saving = None;
+                                crate::manager::strip::quiet(false, cx);
+                                match r {
+                                    Ok(_) => p.reload(cx),
+                                    Err(e) => ui::show_error(t!("Not renamed"), e, cx),
+                                }
+                                cx.notify();
+                            })
+                            .ok();
+                    });
+                    p._tasks.push(task);
+                })
+                .ok();
+            }),
+            window,
+            cx,
+        );
+    }
+
     fn fetch_offer(&mut self, force: bool, cx: &mut Context<Self>) {
         let inst = self.inst.clone();
         let native = inst.detected.as_ref().is_some_and(|d| d.install != "Docker");
@@ -1539,7 +1696,7 @@ impl RemotePages {
             .flatten()
             .map(|offer| {
                 let inst = self.inst.clone();
-                crate::manager::sentient_connection::button("rgw-sc-update", crate::licence::Target::Remote(inst.clone()), inst.name.clone(), crate::manager::sentient_connection::GatewayAt::Remote(inst), offer)
+                crate::manager::sentient_connection::button("rgw-sc-update", crate::licence::Target::Remote(inst.clone()), inst.name.clone(), crate::manager::sentient_connection::GatewayAt::Remote(inst, self.gw_id()), offer)
             });
         let mut view = crate::manager::jobview::JobView::new("rjob", title, &self.job).actions(std::iter::once(back).chain(retry).chain(update));
         // Cancel while the server is being reached (nothing changed there
@@ -1684,7 +1841,7 @@ impl RemotePages {
         let found = !(det.install.is_empty() || det.install.eq_ignore_ascii_case("none"));
         // The facts the agent already read: the system, Docker (the
         // gateway's reading says), the disk.
-        let docker = self.gateway.got().and_then(|g| g.get("docker").cloned());
+        let docker = self.gateway.got().map(|(l, _)| l.docker.to_string());
         let disk = self.status.got().and_then(|s| s.disk_free);
         let system = [det.os_name.clone(), if det.arch.is_empty() { String::new() } else { format!("({})", det.arch) }].iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>().join(" ");
         let found_line = h_flex()
@@ -1791,7 +1948,8 @@ impl RemotePages {
             .when(!system.is_empty(), |p| p.child(ui::fact(&theme, t!("System"), system.clone())))
             .when_some(s.disk_free, |p, free| p.child(ui::fact(&theme, t!("Disk"), t!("{size} free", size = crate::dbstatus::bytes_label(free)))))
             .when(!s.manager_version.is_empty(), |p| p.child(ui::fact(&theme, t!("Server agent"), s.manager_version.clone())));
-        let g = self.gateway.got().cloned().unwrap_or_default();
+        let l = self.gw_list();
+        let g = l.line_of(l.items.first());
         let get = |k: &str| g.get(k).cloned().unwrap_or_default();
         let running = get("running") == "true";
         let host = get("host");
@@ -1807,7 +1965,7 @@ impl RemotePages {
                 .items_center()
                 .min_h(px(44.))
                 .child(ui::product_logo(logo, 22.))
-                .child(div().w(px(150.)).flex_shrink_0().child(name))
+                .child(div().w(px(150.)).min_w(px(90.)).child(name))
                 .child(pill)
                 .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(detail))
                 .child(action)
@@ -1819,12 +1977,21 @@ impl RemotePages {
         } else {
             ui::pill(&theme, Tone::Bad, t!("Stopped"))
         };
+        // Several: their own card, as on this computer.
+        let several = (l.items.len() > 1).then(|| {
+            let this = cx.entity().downgrade();
+            let start: crate::manager::status::GatewayStart = std::rc::Rc::new(move |i: &crate::gateways::Item, _: &mut Window, cx: &mut App| {
+                let id = i.id();
+                this.update(cx, |p, cx| p.gw_act(Act::Control(id, "start"), cx)).ok();
+            });
+            let manage = crate::ui::button("r-st-gateway").outline().label(t!("Manage")).on_click(|_, _, cx| go_gateway(cx)).into_any_element();
+            crate::manager::status::gateways_card(&theme, &l, None, self.job.read(cx).is_running(), start, manage)
+        });
         let products = ui::panel(&theme)
             .gap_0()
-            .child(row(ui::Product::Gateway, t!("Sentient Gateway"), gw_pill.into_any_element(), detail, crate::ui::button("r-st-gateway").ghost().label(t!("Open")).on_click(|_, _, cx| go_gateway(cx)).into_any_element()))
-            .child(div().h(px(1.)).bg(theme.border))
+            .when(several.is_none(), |p| p.child(row(ui::Product::Gateway, t!("Sentient Gateway"), gw_pill.into_any_element(), detail, crate::ui::button("r-st-gateway").ghost().label(t!("Open")).on_click(|_, _, cx| go_gateway(cx)).into_any_element())).child(div().h(px(1.)).bg(theme.border)))
             .child(row(ui::Product::Sentient, "SENTIENT", ui::pill(&theme, Tone::Neutral, t!("Not installed")).into_any_element(), String::new(), self.install_sentient_button(false, cx)));
-        v_flex().gap(px(ui::GAP)).child(server).child(products)
+        v_flex().gap(px(ui::GAP)).child(server).children(several).child(products)
     }
 
     fn status_page(&self, cx: &mut Context<Self>) -> Div {
@@ -2233,8 +2400,14 @@ impl RemotePages {
         ));
         // The server's gateway: its update (the older Python one's too), run
         // there by the same gateway-update job.
-        let gateway_row = match &self.gateway {
-            Read::Got(g) => {
+        let l = self.gw_list();
+        // One row each; none there: the older Python gateway, or nothing.
+        let gateways: Vec<Option<&crate::gateways::Item>> = if l.items.is_empty() { vec![None; usize::from(self.gateway.got().is_some())] } else { l.items.iter().map(Some).collect() };
+        let gateway_rows: Vec<Div> = gateways
+            .into_iter()
+            .enumerate()
+            .filter_map(|(n, item)| {
+                let g = l.line_of(item);
                 let get = |k: &str| g.get(k).cloned().unwrap_or_default();
                 let status = crate::manager::gateway::status_of(&get);
                 let found = self.updates.read(cx).found.as_ref().map(|f| f.gateway.clone());
@@ -2245,29 +2418,28 @@ impl RemotePages {
                     None => crate::manager::gateway::gateway_summary(&status, found.as_ref().map(|r| r.is_ok())),
                 };
                 summary.map(|(sub, pill)| {
-                    let mut r = product_row(&theme, update.as_ref().is_some_and(|u| u.why.is_none()), ui::Product::Gateway, t!("Sentient Gateway"), sub);
+                    let mut r = product_row(&theme, update.as_ref().is_some_and(|u| u.why.is_none()), ui::Product::Gateway, item.map_or_else(|| t!("Sentient Gateway").to_string(), |i| i.name.clone()), sub);
                     if let Some((tone, text)) = pill {
                         r = r.child(ui::pill(&theme, tone, text));
                     }
                     if let Some(u) = update {
                         let this = cx.entity().downgrade();
-                        let v = u.version.clone();
-                        r = r.child(crate::manager::gateway::update_button(&theme, "r-gateway-update", &u, busy, std::rc::Rc::new(move |_, cx: &mut App| {
-                            let v = v.clone();
-                            this.update(cx, |p, cx| p.run_job(t!("Updating the gateway"), vec!["gateway-update".into(), v], cx)).ok();
+                        let args = crate::gateways::one(item.and_then(|i| self.gw_id_of(i)).as_deref(), vec!["gateway-update".into(), u.version.clone()]);
+                        r = r.child(crate::manager::gateway::update_button(&theme, if n == 0 { "r-gateway-update".to_string() } else { format!("r-gateway-update-{n}") }, &u, busy, std::rc::Rc::new(move |_, cx: &mut App| {
+                            let args = args.clone();
+                            this.update(cx, |p, cx| p.run_job(t!("Updating the gateway"), args, cx)).ok();
                         })));
                     }
                     if let Some(v) = status.version.clone() {
                         let target = gw_offer.as_ref().map(|o| o.version.clone()).filter(|t| sentient_installer_core::releases::is_newer(t, &v, false));
-                        r = r.child(crate::ui::button("r-gateway-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| {
+                        r = r.child(crate::ui::button(("r-gateway-notes", n)).outline().label(t!("What's new")).on_click(move |_, _, cx| {
                             crate::manager::update::open_published_notes("Sentient Gateway", v.clone(), target.clone(), crate::manager::update::NotesOf::Gateway, cx)
                         }));
                     }
                     r
                 })
-            }
-            _ => None,
-        };
+            })
+            .collect();
         let failed = match &self.offer {
             Read::Failed(e) => Some(e.clone()),
             _ => None,
@@ -2307,7 +2479,7 @@ impl RemotePages {
                 ))
             })
             .child(row)
-            .children(gateway_row)
+            .children(gateway_rows)
             .when_some(pick, |p, v| {
                 let v2 = v.clone();
                 p.child(
@@ -3132,19 +3304,22 @@ impl RemotePages {
                 )
                 .child(h_flex().child(self.take_over_button("r-take-over", busy, cx)))
         });
-        // The Gateway choice, when the server has one.
-        let gw = self.gateway.got().filter(|g| g.get("installed").is_some_and(|v| v == "true")).map(|g| {
+        // The Gateway choices, one for each the server has.
+        let l = self.gw_list();
+        let gw: Vec<Div> = l.items.iter().enumerate().map(|(n, item)| {
+            let g = l.line_of(Some(item));
+            let id = self.gw_id_of(item);
             let get = |k: &str| g.get(k).cloned().unwrap_or_default();
-            let target = crate::manager::gateway::RemoveTarget::of_remote(&get, self.inst.name.clone());
+            let target = crate::manager::gateway::RemoveTarget::of_remote(&get, self.inst.name.clone()).beside(Some(&l));
             let line = crate::manager::gateway::runs_as(&get("kind"), &target.name, get("managed") == "true", get("recorded") == "true");
-            let button = crate::ui::button("r-repair-gw-remove")
+            let button = crate::ui::button(("r-repair-gw-remove", n))
                 .danger()
                 .label(t!("Remove the Gateway"))
                 .disabled(busy)
-                .on_click(cx.listener(move |this, _, _, cx| this.open_gateway_remove(target.clone(), cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.open_gateway_remove(id.clone(), target.clone(), cx)))
                 .into_any_element();
-            crate::manager::gateway::remove_panel(&theme, "r-repair-gw", line, button)
-        });
+            crate::manager::gateway::remove_panel(&theme, format!("r-repair-gw-{n}"), item.name.clone(), line, button)
+        }).collect();
         v_flex().gap(px(ui::GAP)).children(take_over).child(ui::panel(&theme)
             .child(div().font_weight(FontWeight::MEDIUM).child(t!("Repair")))
             .child(div().text_sm().text_color(theme.muted_foreground).child(
@@ -3190,17 +3365,29 @@ impl RemotePages {
     fn gateway_page(&self, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme().clone();
         let busy = self.job.read(cx).is_running();
-        let g = match &self.gateway {
+        let list = match &self.gateway {
             Read::Loading => return self.skeleton(&theme),
             Read::Failed(e) => return Self::failed(&theme, e),
-            Read::Got(g) => g.clone(),
+            Read::Got((l, _)) => l.clone(),
         };
+        if self.gw_lists() {
+            let offer = self.updates.read(cx).found.as_ref().and_then(|f| f.gateway.as_ref().ok().cloned().flatten());
+            let this = cx.entity().downgrade();
+            let act: gateway_list::OnAct = std::rc::Rc::new(move |a, _, cx| {
+                this.update(cx, |p, cx| p.gw_act(a, cx)).ok();
+            });
+            let legacy = list.legacy.as_ref().map(|n| div().text_sm().text_color(theme.muted_foreground).child(crate::manager::gateway::legacy_line(n, t!("this server"))));
+            return v_flex().gap(px(ui::GAP)).child(gateway_list::card(&theme, &list, offer.as_ref(), remote::is_windows(&self.inst), busy, act)).children(legacy);
+        }
+        let item = self.gw_item().filter(|_| !self.gw_adding).cloned();
+        let connectors = item.as_ref().and_then(|i| i.more.connectors);
+        let g = list.line_of(item.as_ref());
         let get = |k: &str| g.get(k).cloned().unwrap_or_default();
         let installed = get("installed") == "true";
         let running = get("running") == "true";
         // The older Python gateway alone: offered as an update (the same
         // gateway-update job); beside the Rust one: one line.
-        if !installed && !get("legacy").is_empty() {
+        if !installed && !self.gw_adding && !get("legacy").is_empty() {
             let status = crate::manager::gateway::status_of(&get);
             let found = self.updates.read(cx).found.as_ref().map(|f| f.gateway.clone());
             let offer = found.clone().and_then(|r| r.ok()).flatten();
@@ -3235,7 +3422,7 @@ impl RemotePages {
                 .flex_wrap()
                 .items_center()
                 .child(ui::product_logo(ui::Product::Gateway, 24.))
-                .child(div().font_weight(FontWeight::MEDIUM).child(t!("Sentient Gateway")))
+                .child(div().font_weight(FontWeight::MEDIUM).child(item.as_ref().map_or_else(|| t!("Sentient Gateway").to_string(), |i| i.name.clone())))
                 .child(if !installed { ui::pill(&theme, Tone::Neutral, t!("Not installed")) } else if running { ui::pill(&theme, Tone::Good, t!("Gateway is running")) } else { ui::pill(&theme, Tone::Bad, t!("Gateway is stopped")) })
                 .children({
                     let s = match &self.gw_settings {
@@ -3246,12 +3433,13 @@ impl RemotePages {
                 }),
         );
         if !installed {
-            return self.gateway_install_panel(&get, busy, cx);
+            return self.gateway_install_panel(&list, busy, cx);
         }
         let kind = get("kind");
         let recorded = get("recorded") == "true";
         let managed = get("managed") == "true";
-        let target = crate::manager::gateway::RemoveTarget::of_remote(&get, self.inst.name.clone());
+        let target = crate::manager::gateway::RemoveTarget::of_remote(&get, self.inst.name.clone()).beside(Some(&list));
+        let id = self.gw_id();
         let runs_as = if kind.is_empty() { t!("Not known").to_string() } else { crate::manager::gateway::runs_as(&kind, &target.name, managed, recorded) };
         let outside = !managed && !recorded && kind != "windows-service" && !kind.is_empty();
         // A container started outside the Platform Manager (recorded or not),
@@ -3265,6 +3453,11 @@ impl RemotePages {
         let page = get("page");
         p = p
             .children(legacy)
+            .children(item.filter(|_| id.is_some()).map(|i| {
+                h_flex().gap_3().items_center().child(ui::fact(&theme, t!("Name"), i.name).flex_1().min_w_0()).child(ui::probed(
+                    crate::ui::button("r-gw-rename").outline().label(t!("Rename")).disabled(busy || self.saving.is_some()).on_click(cx.listener(|p, _, window, cx| p.gw_rename(window, cx))),
+                ))
+            }))
             .when(!version.is_empty(), |p| p.child(ui::fact(&theme, t!("Version"), version.clone())).children(crate::manager::gateway::older_note(&theme, self.gateway_need(&host, cx).as_ref(), &version)))
             .when(!kind.is_empty(), |p| p.child(ui::fact(&theme, t!("Runs as"), runs_as.clone())))
             .when(!host.is_empty(), |p| p.child(ui::fact(&theme, t!("Connects to"), format!("{host}:{}", get("port")))))
@@ -3273,6 +3466,7 @@ impl RemotePages {
                 p.child(ui::fact(&theme, t!("Compose"), if proj.is_empty() { compose.clone() } else { t!("{project}, in {file}", project = proj, file = compose) }))
             })
             .when(!volumes.is_empty(), |p| p.child(ui::fact(&theme, t!("Volumes"), volumes.replace(',', ", "))))
+            .children(connectors.map(|n| ui::fact(&theme, t!("Connectors"), n.to_string())))
             .when(!page.is_empty(), |p| {
                 p.child(if page == "off" {
                     ui::fact_help(&theme, t!("Web page"), t!("Off"), crate::manager::gateway::page_off_help(&kind))
@@ -3296,7 +3490,7 @@ impl RemotePages {
         let act = |action: &'static str| -> std::rc::Rc<dyn Fn(&mut Window, &mut App)> {
             let this = this.clone();
             std::rc::Rc::new(move |_, cx| {
-                this.update(cx, |p, cx| p.run_job(t!("Gateway"), vec!["gateway-control".into(), action.into()], cx)).ok();
+                this.update(cx, |p, cx| p.run_job(t!("Gateway"), p.gw_args(["gateway-control", action]), cx)).ok();
             })
         };
         let services = if controllable {
@@ -3314,6 +3508,7 @@ impl RemotePages {
         };
         self.gw_card.update(cx, |c, _| c.feed(settings, url, busy));
         let card = self.gw_card.clone();
+        let log_id = self.gw_id();
         let panel = p.children(ui::card_actions(
             &theme,
             h_flex()
@@ -3322,7 +3517,7 @@ impl RemotePages {
                 // A wrapped line ends at the right too.
                 .justify_end()
                 .items_center()
-                .child(crate::ui::probed(crate::ui::button("r-gw-remove").danger().label(t!("Remove the Gateway")).disabled(busy).on_click(cx.listener(move |this, _, _, cx| this.open_gateway_remove(target.clone(), cx)))))
+                .child(crate::ui::probed(crate::ui::button("r-gw-remove").danger().label(t!("Remove the Gateway")).disabled(busy).on_click(cx.listener(move |this, _, _, cx| this.open_gateway_remove(id.clone(), target.clone(), cx)))))
                 .when(take_over, |r| {
                     let (name, dir) = (get("container"), Some(compose.clone()).filter(|c| !c.is_empty()));
                     r.child(crate::ui::probed(
@@ -3352,14 +3547,14 @@ impl RemotePages {
                 })
                 .when(outside && !take_over, |r| {
                     r.child(crate::ui::probed(
-                        h_flex().gap_1().items_center().child(crate::ui::button("r-gw-adopt").outline().label(t!("Manage it here")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.run_job(t!("Recording the gateway"), vec!["gateway-adopt".into()], cx)))).child(ui::info(
+                        h_flex().gap_1().items_center().child(crate::ui::button("r-gw-adopt").outline().label(t!("Manage it here")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.run_job(t!("Recording the gateway"), this.gw_args(["gateway-adopt"]), cx)))).child(ui::info(
                             "r-gw-adopt-help".into(),
                             t!("Records this gateway as the one the Platform Manager manages on this server. Nothing about it changes: the container, its compose file and its volumes stay as they are.").into(),
                         )),
                     ))
                 })
-                .child(crate::ui::probed(crate::manager::status::logs_button("r-gw-", |_, _, cx| {
-                    crate::logsource::request(crate::logsource::Source::Gateway);
+                .child(crate::ui::probed(crate::manager::status::logs_button("r-gw-", move |_, _, cx| {
+                    crate::logsource::request_gateway(log_id.clone());
                     cx.refresh_windows();
                 })))
                 .children(services.into_iter().map(crate::ui::probed))
@@ -3369,7 +3564,7 @@ impl RemotePages {
                         .primary()
                         .label(t!("Update to {version}", version = o.version))
                         .disabled(busy || blocker.is_some())
-                        .on_click(cx.listener(move |this, _, _, cx| this.run_job(t!("Updating the gateway"), vec!["gateway-update".into(), v.clone()], cx)));
+                        .on_click(cx.listener(move |this, _, _, cx| this.run_job(t!("Updating the gateway"), this.gw_args(["gateway-update", &v]), cx)));
                     r.child(crate::ui::probed(match blocker.clone() {
                         // A disabled button carries its reason as a tooltip.
                         Some(why) => div().id("r-gw-update-why").child(button).tooltip(crate::ui::tooltip(why)).into_any_element(),
@@ -3389,12 +3584,13 @@ impl RemotePages {
         use crate::manager::gateway_settings::Work;
         use sentient_installer_core::progress::{PlanStep, Progress};
         let inst = self.inst.clone();
+        let id = self.gw_id();
         // Screens: a canned server gateway is never changed.
-        let canned = cfg!(debug_assertions) && (std::env::var_os("SPM_DEBUG_REMOTE_GATEWAY").is_some() || std::env::var_os("SPM_DEBUG_REMOTE_GATEWAY_SETTINGS").is_some());
+        let canned = cfg!(debug_assertions) && (std::env::var_os("SPM_DEBUG_REMOTE_GATEWAYS").is_some() || std::env::var_os("SPM_DEBUG_REMOTE_GATEWAY").is_some() || std::env::var_os("SPM_DEBUG_REMOTE_GATEWAY_SETTINGS").is_some());
         if let Work::Test = work {
             let card = self.gw_card.clone();
             cx.spawn(async move |_, cx| {
-                let r = if canned { Ok("Screens: a canned gateway; nothing was tested.".to_string()) } else { cx.background_executor().spawn(async move { remote::gateway_test(&inst) }).await };
+                let r = if canned { Ok("Screens: a canned gateway; nothing was tested.".to_string()) } else { cx.background_executor().spawn(async move { remote::gateway_test(&inst, id.as_deref()) }).await };
                 card.update(cx, |c, cx| c.set_test(Some(r), cx));
             })
             .detach();
@@ -3439,14 +3635,15 @@ impl RemotePages {
                             let file = format!("{}/.spm-gateway-apply.json", remote::home(&inst)?);
                             remote::put_text(&inst, &file, &serde_json::to_string(&plan).map_err(|e| e.to_string())?)?;
                             sink(Progress::Step { name: "Applying the settings".into() });
-                            let id = remote::start_job(&inst, &["gateway-apply", &file])?;
-                            let r = remote::follow(&inst, &id, &sink);
+                            let args = crate::gateways::one(id.as_deref(), vec!["gateway-apply".into(), file.clone()]);
+                            let job = remote::start_job(&inst, &args.iter().map(String::as_str).collect::<Vec<_>>())?;
+                            let r = remote::follow(&inst, &job, &sink);
                             remote::remove_file(&inst, &file);
                             r?;
                             // The page's own password, then a real sign-in with it (on the server).
                             if let Some(pw) = page_pw {
                                 sink(Progress::Step { name: "Setting the page's password".into() });
-                                let m = remote::gateway_ui_password(&inst, &pw)?;
+                                let m = remote::gateway_ui_password(&inst, id.as_deref(), &pw)?;
                                 sink(Progress::Done { message: m });
                             }
                             Ok(())
@@ -3474,7 +3671,7 @@ impl RemotePages {
                                 sink(Progress::Log { line: format!("The agent could not be updated: {}", remote::split_failure(&e).0) });
                             }
                             sink(Progress::Step { name: "Setting the password".into() });
-                            remote::gateway_ui_password(&inst, &pw).map(|m| sink(Progress::Done { message: m }))
+                            remote::gateway_ui_password(&inst, id.as_deref(), &pw).map(|m| sink(Progress::Done { message: m }))
                         },
                         cx,
                     )
@@ -3493,10 +3690,11 @@ impl RemotePages {
 
     /// What an install could use on the server, what "Runs as" offers of it,
     /// and the way chosen.
-    fn gateway_ways(&self, get: &dyn Fn(&str) -> String) -> (crate::manager::gateway::CanRun, Result<crate::manager::gateway::InstallRunsAs, String>, Option<RunsAs>) {
+    fn gateway_ways(&self, list: &List) -> (crate::manager::gateway::CanRun, Result<crate::manager::gateway::InstallRunsAs, String>, Option<RunsAs>) {
         let detected = self.inst.detected.as_ref().map(|d| (d.distro.as_str(), d.arch.as_str()));
-        let can = crate::manager::gateway::CanRun::of_line(get, detected);
-        let runs = crate::manager::gateway::install_runs_as(remote::is_windows(&self.inst), &can, &self.inst.name);
+        let line = list.line_of(None);
+        let can = crate::manager::gateway::CanRun::of_line(&|k| line.get(k).cloned().unwrap_or_default(), detected);
+        let runs = crate::manager::gateway::install_runs_as(remote::is_windows(&self.inst), &can, crate::manager::gateway::native_name(Some(list)).as_deref(), &self.inst.name);
         let way = runs.as_ref().ok().and_then(|r| self.gw_form.way(r));
         (can, runs, way)
     }
@@ -3504,36 +3702,39 @@ impl RemotePages {
     /// No gateway on the server: the install form (crate::manager::gateway::
     /// InstallForm, as on this computer's page), "Runs as" with only what
     /// the server can run, and Install.
-    fn gateway_install_panel(&self, get: &dyn Fn(&str) -> String, busy: bool, cx: &mut Context<Self>) -> Div {
+    fn gateway_install_panel(&self, list: &List, busy: bool, cx: &mut Context<Self>) -> Div {
         let theme = cx.theme().clone();
         let windows = remote::is_windows(&self.inst);
-        let (can, runs, way) = self.gateway_ways(get);
-        let native = way == Some(RunsAs::Native);
+        let (can, runs, way) = self.gateway_ways(list);
+        let more = !list.items.is_empty();
+        let ready = self.gw_form.ready(list, way, cx);
+        let how = install_how(windows, way);
         let found = self.updates.read(cx).found.as_ref().map(|f| f.gateway.clone());
         let versions = self.updates.read(cx).found.as_ref().map(|f| crate::manager::gateway::installable(&f.gateway_versions, windows, way, &can)).unwrap_or_default();
         let offer = self.gw_form.version(&versions).or_else(|| found.clone().and_then(|r| r.ok()).flatten());
         let need = self.gateway_need(&self.gw_form.host_now(cx), cx);
         // Why Install cannot run (its tooltip).
         let blocker = crate::manager::gateway::install_blocker(windows, &runs, way, &can, offer.as_ref(), &self.inst.name);
-        let runs_row = runs.unwrap_or_else(|why| crate::manager::gateway::InstallRunsAs { ways: Vec::new(), value: t!("Docker container (Docker is not on this server)").to_string(), help: why });
+        let runs_row = runs.unwrap_or_else(|why| crate::manager::gateway::InstallRunsAs { ways: Vec::new(), value: t!("Docker container (Docker is not on this server)").to_string(), help: why, native_off: None });
         let action = match offer {
             Some(o) => {
                 let v = o.version.clone();
                 let button = crate::ui::button("r-gw-install")
                     .primary()
                     .label(t!("Install the gateway"))
-                    .disabled(busy || blocker.is_some())
-                    .on_click(cx.listener(move |this, _, _, cx| this.start_gateway_install(v.clone(), native, cx)));
+                    .disabled(busy || blocker.is_some() || !ready)
+                    .on_click(cx.listener(move |this, _, _, cx| this.start_gateway_install(v.clone(), how, cx)));
                 // What is installed on the left, Install at the card's end.
                 h_flex()
                     .w_full()
-                    .gap_3()
+                    .gap(crate::ui::button_gap())
                     .items_center()
                     .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(crate::manager::gateway::install_about(windows, way, &o.version)))
+                    .when(more, |r| r.child(crate::ui::probed(crate::ui::button("r-gw-add-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|p, _, _, cx| p.gw_go(None, false, cx))))))
                     .child(match blocker.clone() {
                         // A disabled button carries its reason as a tooltip.
-                        Some(why) => div().id("r-gw-install-why").flex_shrink_0().child(button).tooltip(crate::ui::tooltip(why)).into_any_element(),
-                        None => div().flex_shrink_0().child(button).into_any_element(),
+                        Some(why) => div().id("r-gw-install-why").flex_shrink_0().child(ui::probed(button)).tooltip(crate::ui::tooltip(why)).into_any_element(),
+                        None => div().flex_shrink_0().child(ui::probed(button)).into_any_element(),
                     })
                     .into_any_element()
             }
@@ -3562,13 +3763,15 @@ impl RemotePages {
                     .items_center()
                     .child(ui::product_logo(ui::Product::Gateway, 24.))
                     .child(div().font_weight(FontWeight::MEDIUM).child(t!("Sentient Gateway")))
-                    .child(ui::pill(&theme, Tone::Neutral, t!("Not installed")))
-                    .child(ui::info("gw-not-installed".into(), t!("Looked for: {checks}", checks = sentient_installer_core::gateway::CHECKS).into())),
+                    .when(!more, |r| {
+                        r.child(ui::pill(&theme, Tone::Neutral, t!("Not installed")))
+                            .child(ui::info("gw-not-installed".into(), t!("Looked for: {checks}", checks = sentient_installer_core::gateway::CHECKS).into()))
+                    }),
             )
             .child(div().text_sm().text_color(theme.muted_foreground).child(
                 t!("The gateway reads devices next to this server. In SENTIENT, add a gateway device and copy its access token (Manage credentials)."),
             ))
-            .child(self.gw_form.fields(&theme, windows, Some(crate::manager::gateway::remote_token_help()), Some(runs_row), &versions, need, on_change))
+            .child(self.gw_form.fields(&theme, windows, Some(crate::manager::gateway::remote_token_help()), Some(runs_row), &versions, need, list, cx, on_change))
             .children(self.gw_problem.clone().map(|p| ui::outcome(&theme, Tone::Bad, p)))
             .children(ui::card_actions(&theme, action))
     }
@@ -3577,7 +3780,7 @@ impl RemotePages {
     /// the token and the page's password on its standard input
     /// (crate::remote::gateway_install), never on a command line, in a log
     /// or in this computer's profile.
-    fn start_gateway_install(&mut self, version: String, native: bool, cx: &mut Context<Self>) {
+    fn start_gateway_install(&mut self, version: String, how: remote::GatewayInstall, cx: &mut Context<Self>) {
         use sentient_installer_core::progress::{PlanStep, Progress};
         if self.job.read(cx).is_running() {
             let other = self.job_label.clone().map(|l| l.to_string()).unwrap_or_else(|| t!("another job").into());
@@ -3596,9 +3799,10 @@ impl RemotePages {
         self.gw_problem = None;
         let inst = self.inst.clone();
         // Screens: a canned server gateway is never changed.
-        let canned = cfg!(debug_assertions) && std::env::var_os("SPM_DEBUG_REMOTE_GATEWAY").is_some();
-        let args = remote::gateway_install_args(&settings.host, settings.port, &version, native);
+        let canned = cfg!(debug_assertions) && (std::env::var_os("SPM_DEBUG_REMOTE_GATEWAY").is_some() || std::env::var_os("SPM_DEBUG_REMOTE_GATEWAYS").is_some());
+        let args = remote::gateway_install_args(&settings.host, settings.port, &version, how);
         self.last_args = args;
+        self.gw_adding = false;
         self.shown_job = Some(Kind::Gateway);
         let label = t!("Installing the gateway on {server}", server = inst.name);
         self.job_args = Vec::new();
@@ -3606,7 +3810,7 @@ impl RemotePages {
         let me = cx.entity().downgrade();
         self.job.update(cx, |job, cx| {
             let mut plan = vec![crate::jobplan::connect(), PlanStep::new("Sending the access token")];
-            plan.extend(gateway_install_steps(windows, native, &version));
+            plan.extend(gateway_install_steps(windows, how == remote::GatewayInstall::Native, &version));
             job.set_plan(plan);
             job.set_label(label);
             job.set_on_page(true);
@@ -3616,6 +3820,7 @@ impl RemotePages {
             job.set_retry(std::rc::Rc::new(move |cx: &mut App| {
                 me.update(cx, |p, cx| {
                     p.shown_job = None;
+                    p.gw_adding = p.gateway.got().is_some_and(|(l, _)| !l.items.is_empty());
                     p.job.update(cx, |j, cx| j.reset(cx));
                     cx.notify();
                 })
@@ -3632,8 +3837,8 @@ impl RemotePages {
                         sink(Progress::Log { line: format!("The agent could not be updated: {}", remote::split_failure(&e).0) });
                     }
                     sink(Progress::Step { name: "Sending the access token".into() });
-                    let sentient_installer_core::gateway::Settings { host, port, token, ui_password } = settings;
-                    remote::gateway_install(&inst, &host, port, &version, native, remote::GatewaySecrets { token, ui_password }, &sink)
+                    let sentient_installer_core::gateway::Settings { host, port, token, ui_password, name, page_port } = settings;
+                    remote::gateway_install(&inst, &host, port, &version, how, remote::GatewaySecrets { token, ui_password, name, page_port }, &sink)
                 },
                 cx,
             )
@@ -3643,7 +3848,8 @@ impl RemotePages {
 
     /// "Remove the Gateway…" on the server: the same dialog as here, then
     /// the agent's gateway-remove job (it runs as root there).
-    pub(crate) fn open_gateway_remove(&mut self, target: crate::manager::gateway::RemoveTarget, cx: &mut Context<Self>) {
+    /// `id`: which one, for an agent that knows several.
+    pub(crate) fn open_gateway_remove(&mut self, id: Option<String>, target: crate::manager::gateway::RemoveTarget, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         crate::manager::gateway::open_remove_dialog(
             target,
@@ -3655,6 +3861,7 @@ impl RemotePages {
                 if image {
                     args.push("--remove-image".into());
                 }
+                let args = crate::gateways::one(id.as_deref(), args);
                 this.update(cx, |p, cx| p.run_job(t!("Removing the gateway"), args, cx)).ok();
             }),
             cx,
@@ -3742,6 +3949,13 @@ impl RemotePages {
 
 impl Render for RemotePages {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The opened one is gone (removed, taken over): the list again.
+        if self.gw_open.is_some() && self.gateway.got().is_some() && self.gw_item().is_none() {
+            self.gw_go(None, false, cx);
+        }
+        if let Some((l, _)) = self.gateway.got().filter(|(l, _)| self.gw_adding || l.items.is_empty()) {
+            self.gw_form.prepare(l);
+        }
         self.gw_form.apply_pending(window, cx);
         let theme = cx.theme().clone();
         let (title, summary) = match self.kind {
@@ -3752,6 +3966,7 @@ impl Render for RemotePages {
             Kind::Settings => (t!("Platform settings"), t!("SENTIENT's settings on this server.")),
             Kind::Migration => (t!("Migration"), ""),
             Kind::Repair => (t!("Repair and uninstall"), t!("Write the services and their configuration again on this server.")),
+            Kind::Gateway if self.gw_lists() => (t!("Gateways"), t!("They collect data from the plant's devices and send it to SENTIENT.")),
             Kind::Gateway => (t!("Gateway"), t!("The Sentient Gateway on this server.")),
         };
         let gateway_only = matches!(&self.status, Read::Got(s) if s.gateway_only());
@@ -3885,10 +4100,25 @@ impl Render for RemotePages {
             })
             .ok();
         });
-        let reload = h_flex().gap_3().items_center().min_h(px(32.)).children(self.stale_note(&theme, cx)).child(crate::ui::probed(reload));
+        // Gateway: Add gateway beside Refresh, and the way back from one of
+        // several or from the form. (Windows runs one, as its service.)
+        let there = self.gw_list();
+        let has = self.kind == Kind::Gateway && !there.items.is_empty() && !self.agent_old();
+        let inside = has && (self.gw_adding || self.gw_open.is_some());
+        let add = (has && !inside && !remote::is_windows(&self.inst)).then(|| gateway_list::add_button("r-gw-add", self.job.read(cx).is_running(), cx.listener(|p, _, _, cx| p.gw_go(None, true, cx))));
+        let reload = h_flex().gap(crate::ui::button_gap()).items_center().min_h(px(32.)).children(self.stale_note(&theme, cx)).child(crate::ui::probed(reload)).children(add);
         // Platform settings scroll inside their card (its Apply bar stays at
         // the card's bottom), not the page.
-        let page = ui::page_with(&theme, title, summary, reload);
+        let page = if inside {
+            let (title, sub) = match self.gw_item().filter(|_| !self.gw_adding) {
+                Some(i) => (i.name.clone(), gateway_list::kind_text(i).to_string()),
+                None => (t!("Add gateway").to_string(), t!("The other gateways keep running.").to_string()),
+            };
+            let back = ui::back_title(&theme, "r-gw-back", title, sub, false, cx.listener(|p, _, _, cx| p.gw_go(None, false, cx)));
+            ui::page_headed(&theme, h_flex().gap_3().items_start().child(back.flex_1().min_w_0()).child(reload))
+        } else {
+            ui::page_with(&theme, title, summary, reload)
+        };
         if fixed { page.overflow_y_hidden().child(body) } else { page.child(body) }.into_any_element()
     }
 }
@@ -4055,7 +4285,7 @@ mod windows_gateway_tests {
     #[test]
     fn the_gateway_install_on_windows_needs_only_its_installer() {
         let none = CanRun { docker: Some(false), native: None };
-        let blocker = |windows: bool, can: &CanRun, way: Option<RunsAs>, o: Option<&Offer>| install_blocker(windows, &install_runs_as(windows, can, "PLANT_A"), way, can, o, "PLANT_A");
+        let blocker = |windows: bool, can: &CanRun, way: Option<RunsAs>, o: Option<&Offer>| install_blocker(windows, &install_runs_as(windows, can, None, "PLANT_A"), way, can, o, "PLANT_A");
         assert_eq!(blocker(true, &none, None, Some(&offer(true, true))), None);
         assert_eq!(blocker(true, &none, None, None), None);
         assert_eq!(blocker(true, &none, None, Some(&offer(false, false))).as_deref(), Some("Gateway 4.16.3 has no Windows installer."));
