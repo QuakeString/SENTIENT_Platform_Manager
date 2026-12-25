@@ -2,8 +2,8 @@
 
 //! The platform connection in the docker-compose.yml SENTIENT makes for a
 //! gateway device (its Launch command): host, port and access token, for the
-//! gateway's install form. Nothing else of the file is used: how the gateway
-//! runs is chosen in the form. The names and the choice of service are the
+//! gateway's install form, and the gateway version its image names. Nothing
+//! else of the file is used: how the gateway runs is chosen in the form. The names and the choice of service are the
 //! gateway's own (`sentient-gateway --install --compose`).
 
 /// What the file says; a value it leaves out or that cannot be used as it
@@ -16,12 +16,15 @@ pub struct Connection {
     /// The host is `host.docker.internal`: SENTIENT's own computer, whose
     /// address SENTIENT did not know. `host` is None then.
     pub docker_host: bool,
+    /// The version in the gateway's image (`…/sentient-gateway-rs:4.19.1`);
+    /// None for `latest`, and for the older Python gateway's image.
+    pub version: Option<String>,
 }
 
 /// Never the token.
 impl std::fmt::Debug for Connection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Connection {{ host: {:?}, port: {:?}, token: {}, docker_host: {} }}", self.host, self.port, self.token.is_some(), self.docker_host)
+        write!(f, "Connection {{ host: {:?}, port: {:?}, token: {}, docker_host: {}, version: {:?} }}", self.host, self.port, self.token.is_some(), self.docker_host, self.version)
     }
 }
 
@@ -141,6 +144,7 @@ pub fn read(text: &str) -> Option<Connection> {
         port: value(&PORT).and_then(|p| p.parse().ok()).filter(|p| *p != 0),
         token: value(&TOKEN).filter(|t| token_type && t != "YOUR_ACCESS_TOKEN" && !t.contains(|c: char| c.is_whitespace() || c.is_control())),
         docker_host,
+        version: service.image.rsplit_once(':').filter(|(_, tag)| crate::gateway::is_gateway_image(&service.image) && crate::releases::is_numbered(tag)).map(|(_, tag)| tag.to_string()),
     })
 }
 
@@ -187,7 +191,7 @@ volumes:
     }
 
     fn want(host: Option<&str>, port: Option<u16>, token: Option<&str>, docker_host: bool) -> Option<Connection> {
-        Some(Connection { host: host.map(str::to_string), port, token: token.map(str::to_string), docker_host })
+        Some(Connection { host: host.map(str::to_string), port, token: token.map(str::to_string), docker_host, version: None })
     }
 
     #[test]
@@ -269,6 +273,9 @@ volumes:
     fn the_gateways_service_among_others() {
         let two = "services:\n  db:\n    image: postgres:18\n    environment:\n      - host=db\n  gw:\n    image: quakestring/sentient-gateway-rs:4.19.1\n    environment:\n      - host=10.0.0.5\n      - accessToken=tok\n";
         assert_eq!(read(two).unwrap().host.as_deref(), Some("10.0.0.5"));
+        // The version its image names; `latest` names none.
+        assert_eq!(read(two).unwrap().version.as_deref(), Some("4.19.1"));
+        assert_eq!(read(&two.replace(":4.19.1", ":latest")).unwrap().version, None);
         // Two that could be it, or none: not guessed.
         assert_eq!(read(&two.replace("postgres:18", "quakestring/sentient-gateway:latest")), None);
         assert_eq!(read("services:\n  db:\n    image: postgres:18\n    environment:\n      - POSTGRES_USER=x\n"), None);

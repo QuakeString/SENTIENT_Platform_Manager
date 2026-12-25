@@ -22,8 +22,9 @@ Installing the gateway: choose its version, and fill the form from SENTIENT's do
   every release that has this Linux's package, the Docker image or the
   Windows installer, whichever the install uses. The newest is picked.
 - "Import docker-compose.yml" fills in the host, port and access token from
-  the file SENTIENT makes for the gateway (its Launch command). It says what
-  the file leaves out, such as SENTIENT's address when it is
+  the file SENTIENT makes for the gateway (its Launch command), and
+  picks the gateway version its image names. It says when a value is
+  missing, such as SENTIENT's address when it is
   `host.docker.internal`. How the gateway runs is still chosen in the form.
 - Which gateway each SENTIENT needs is defined in one file,
   `packaging/compatibility.json`. Beside a SENTIENT on the same computer or

@@ -1163,6 +1163,10 @@ impl InstallForm {
             FormChange::Compose(name, read) => {
                 self.imported = Some(import_note(&name, &read));
                 self.import = read.ok().flatten();
+                // The version the file names, when it is one offered.
+                if let Some(v) = self.import.as_ref().and_then(|c| c.version.clone()) {
+                    self.version = Some(v);
+                }
             }
         }
     }
@@ -2117,7 +2121,7 @@ mod tests {
 
     #[test]
     fn a_compose_file_says_what_is_still_to_type() {
-        let full = Connection { host: Some("a.example".into()), port: Some(1883), token: Some("Q1w2E3r4".into()), docker_host: false };
+        let full = Connection { host: Some("a.example".into()), port: Some(1883), token: Some("Q1w2E3r4".into()), docker_host: false, version: None };
         let note = |c: Connection| import_note("docker-compose.yml", &Ok(Some(c)));
         let (tone, m) = note(full.clone());
         assert!(tone == Tone::Good && m == "Filled in from docker-compose.yml." && !m.contains("Q1w2"), "{m}");
