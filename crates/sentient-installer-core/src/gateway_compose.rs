@@ -203,6 +203,54 @@ volumes:
         assert!(!format!("{:?}", read(&text)).contains("Q1w2"));
     }
 
+    /// The file from SENTIENT 4.4.3.27 on: a project name first, the gateway's
+    /// own names, commented-out blocks; and an MQTT Basic login, which the
+    /// form does not take.
+    #[test]
+    fn the_file_sentient_makes_from_4_4_3_27() {
+        let file = |login: &str| {
+            format!(
+                r#"version: '3.4'
+name: st-gateway-1a2b3c4d
+services:
+  # SENTIENT IoT Gateway Service Configuration
+  st-gateway:
+    image: quakestring/sentient-gateway-rs:latest
+    container_name: st-gateway-1a2b3c4d
+    restart: always
+
+    ports:
+        - "5000:5000" # Comment if you don't use REST connector
+#        - "1052:1052" # BACnet connector
+
+#    devices:
+#      - /dev/ttyUSB0:/dev/ttyUSB0
+
+    # Necessary mapping for Linux
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    # Environment variables
+    environment:
+      - host=iiot.example
+      - port=1883
+{login}
+
+    # Volumes bind
+    volumes:
+      - st-gw-config:/sentient_gateway/config
+
+volumes:
+  st-gw-config:
+    name: st-gw-1a2b3c4d-config
+"#
+            )
+        };
+        assert_eq!(read(&file("      - accessToken=Q1w2E3r4")), want(Some("iiot.example"), Some(1883), Some("Q1w2E3r4"), false));
+        let basic = "      - \"type=usernamePassword\"\n      - \"clientId=gw1\"\n      - \"username=u\"\n      - \"password=p$$1\"";
+        assert_eq!(read(&file(basic)), want(Some("iiot.example"), Some(1883), None, false));
+    }
+
     #[test]
     fn other_ways_to_write_it() {
         let map = "services:\n  gw:\n    environment:\n      ST_GW_HOST: \"10.0.0.5\"   # the plant\n      host: older.example\n      ST_GW_PORT: 8883\n      accessToken: 'a#b$$c'\n    image: x\n";
