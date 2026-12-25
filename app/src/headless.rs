@@ -262,7 +262,7 @@ pub fn run(args: &[String]) -> i32 {
 fn reading_job(args: &[String]) -> bool {
     let args = if args.first().is_some_and(|a| a == "--json") { &args[1..] } else { args };
     matches!(
-        args.first().map(String::as_str),
+        crate::gateways::inner(args).first().map(String::as_str),
         Some("status-json" | "monitor-json" | "stats-live" | "stats-sample" | "services-json" | "dbstatus-json" | "gateway-status" | "gateway-settings-json" | "gateway-list-json" | "server-info-json")
     )
 }
@@ -284,8 +284,16 @@ fn run_job(args: &[String]) -> i32 {
     } else {
         None
     };
+    let named = args.first().is_some_and(|a| a == "gateway-one").then(|| id.cloned().unwrap_or_default());
     let _gateway = id.map(|id| sentient_installer_core::gateway_many::enter(Some(id)));
     let args = crate::gateways::inner(args);
+    if let Some(id) = named {
+        if !sentient_installer_core::gateway_many::all().iter().any(|s| s.id() == id) {
+            let e = format!("There is no gateway {id} here any more.");
+            failed(e);
+            return 1;
+        }
+    }
     // Which Platform Manager this is (crate::remote::reuse): read-only, so
     // before the administrator check; any account may ask.
     if args.first().map(String::as_str) == Some("agent-info") {

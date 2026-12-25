@@ -175,6 +175,10 @@ fn name_of(s: &Status, names: &BTreeMap<String, String>) -> String {
 
 /// `s` as the list has it (its settings read by `more`).
 fn item(s: Status, more: More, names: &BTreeMap<String, String>, record: Option<&crate::gateway_record::GatewayRecord>) -> Item {
+    let mut s = s;
+    if s.host.is_none() && more.host.is_some() {
+        (s.host, s.port) = (more.host.clone(), more.port);
+    }
     Item { name: name_of(&s, names), recorded: record.is_some_and(|r| r.is(&s)), more, status: s }
 }
 
@@ -220,7 +224,7 @@ pub fn rename(id: &str, name: &str) -> Result<String, String> {
     }
     let all = List { items: many::all().into_iter().map(|s| item(s, More::default(), &names(), None)).collect(), ..List::default() };
     if all.get(id).is_none() {
-        return Err(t!("There is no gateway {name} here any more.", name = id));
+        return Err(format!("There is no gateway {id} here any more."));
     }
     if all.name_taken(name, Some(id)) {
         return Err(t!("A gateway here already has this name.").into());
@@ -228,7 +232,7 @@ pub fn rename(id: &str, name: &str) -> Result<String, String> {
     let mut n = names();
     n.insert(id.to_string(), name.to_string());
     save_names(&n)?;
-    Ok(t!("The gateway is named {name} now.", name = name))
+    Ok(name.to_string())
 }
 
 /// After a removal: what was kept about that gateway goes (never another
@@ -276,7 +280,10 @@ pub fn update_each(sink: &ProgressFn, offer: &Offer, ids: &[String]) -> Result<(
             p => s2(p),
         });
         sink(Progress::Log { line: format!("Gateway {id}") });
-        if let Err(e) = gateway::update_one(&quiet, offer, Some(id)) {
+        // One that was stopped is stopped again on its new version.
+        let ran = many::on(Some(id), gateway::status).running;
+        let r = gateway::update_one(&quiet, offer, Some(id)).and_then(|_| if ran { Ok(()) } else { many::on(Some(id), || gateway::control(&quiet, "stop")) });
+        if let Err(e) = r {
             sink(Progress::Log { line: format!("{id}: {e}") });
             failed.push(format!("{id}: {e}"));
         }

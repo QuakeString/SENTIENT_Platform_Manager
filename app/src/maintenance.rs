@@ -471,7 +471,7 @@ fn gateways_update(l: &crate::gateways::List, o: sentient_installer_core::gatewa
     let s = sentient_installer_core::gateway::Status { legacy: l.legacy.clone().filter(|_| l.items.is_empty()), ..s };
     let mut u = gateway_update(&s, Some(&o), cfg!(windows))?;
     if old.len() > 1 {
-        u.about = t!("{n} gateways, one after the other: {names}", n = old.len(), names = old.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(", "));
+        u.about = old.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(", ");
     }
     let ids = old.iter().map(|i| i.id()).collect();
     Some(((u, o, s.version.clone()), ids))

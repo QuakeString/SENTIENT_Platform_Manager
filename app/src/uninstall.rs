@@ -428,7 +428,7 @@ pub fn rows(f: &Facts) -> Vec<Row> {
         out.push(files);
     }
     if f.gateway {
-        let mut g = row(Key::Gateway, None, t!("Gateway"), if f.gateway_names.len() > 1 { t!("The gateways on this computer: {names}", names = f.gateway_names.join(", ")) } else { t!("The Sentient Gateway on this computer").into() }, None, false, t!("Gateway"));
+        let mut g = row(Key::Gateway, None, t!("Gateway"), if f.gateway_names.len() > 1 { f.gateway_names.join(", ") } else { t!("The Sentient Gateway on this computer").into() }, None, false, t!("Gateway"));
         g.help = Some(t!("Its service or container and its program go; its settings stay for a new install.").into());
         out.push(g);
     }

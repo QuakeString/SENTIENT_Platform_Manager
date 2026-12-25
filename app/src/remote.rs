@@ -1678,10 +1678,16 @@ pub fn gateway_rename(inst: &Instance, id: &str, name: &str) -> Result<String, S
     job_answer(true, &out, "")
 }
 
+/// A container's or a unit's name as a word of a command line, in sh and in
+/// PowerShell (such names have nothing else in them).
+fn plain_id(id: &str) -> String {
+    id.chars().filter(|c| c.is_ascii_alphanumeric() || "_.-@:".contains(*c)).collect()
+}
+
 /// `job` for the gateway `id` as spm_job's command line has it.
 fn one_word(id: Option<&str>, job: &str) -> String {
     match id {
-        Some(id) => format!("gateway-one '{}' {job}", id.replace('\'', "")),
+        Some(id) => format!("gateway-one {} {job}", plain_id(id)),
         None => job.to_string(),
     }
 }
@@ -2169,7 +2175,7 @@ pub fn logs(inst: &Instance, lines: u32) -> Result<String, String> {
 /// does no harm.
 fn log_gateway(source: crate::logsource::Source, id: Option<&str>) -> String {
     match id.filter(|_| source == crate::logsource::Source::Gateway) {
-        Some(id) => format!(" --gateway '{}'", id.replace('\'', "")),
+        Some(id) => format!(" --gateway {}", plain_id(id)),
         None => String::new(),
     }
 }

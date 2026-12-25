@@ -158,7 +158,7 @@ for g in $SEVERAL_OPEN; do for w in $WIDTHS; do for s in $SCALES; do for t in $T
   e="SPM_DEBUG_GATEWAY_OPEN=$g+SPM_DEBUG_GATEWAY_OFFER=4.19.1"; [ "$g" = list ] && e="SPM_DEBUG_GATEWAY_OFFER=4.19.1"
   list+=("local gateway $w $s $t SPM_DEBUG_GATEWAYS=$SEV+$e")
   [ -n "${INSTANCE:-}" ] && list+=("remote gateway $w $s $t SPM_DEBUG_REMOTE_GATEWAYS=$SEV+$e")
-  if [ "$g" = list ]; then for p in update status; do
+  if [ "$g" = list ]; then for p in update status repair; do
     list+=("local $p $w $s $t SPM_DEBUG_GATEWAYS=$SEV+$e")
     [ -n "${INSTANCE:-}" ] && list+=("remote $p $w $s $t SPM_DEBUG_REMOTE_GATEWAYS=$SEV+$e")
   done; fi

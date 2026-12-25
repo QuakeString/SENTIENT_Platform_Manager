@@ -105,13 +105,18 @@ pub struct More {
     pub connectors: Option<usize>,
     /// SHA-256 of its access token.
     pub token_sha256: Option<String>,
+    /// Where it sends, as its settings say (a container's status knows only
+    /// some of the ways to set it).
+    pub host: Option<String>,
+    pub port: Option<u16>,
 }
 
 impl More {
     pub fn of(s: &crate::gateway_settings::GwSettings) -> Self {
-        // Nothing could be read: nothing is claimed.
-        let read = s.source != "none";
-        More { connected: s.connected, connectors: read.then_some(s.connectors.len()), token_sha256: s.conn.token_sha256.clone() }
+        // Nothing could be read: nothing is claimed (no settings file yet,
+        // but its folder read: no connectors).
+        let read = s.source != "none" || s.config_path.is_some();
+        More { connected: s.connected, connectors: read.then_some(s.connectors.len()), token_sha256: s.conn.token_sha256.clone(), host: s.conn.host.clone(), port: s.conn.port }
     }
 
     pub fn read(s: &Status) -> Self {

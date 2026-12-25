@@ -1034,7 +1034,7 @@ impl UpdatePage {
             (j.is_running() || failed || matches!(j.state(), JobState::Done(_))).then(|| {
                 let version = gateway_offer.as_ref().map(|o| o.version.clone()).unwrap_or_default();
                 let title = match gateways.iter().find(|(id, ..)| gateways.len() > 1 && id.is_some() && *id == self.gateway_id) {
-                    Some((_, name, _)) => t!("Updating {name} to {version}", name = name, version = version),
+                    Some((_, name, _)) => t!("Updating {parts}", parts = format!("{name} · {version}")),
                     None => t!("Updating the Sentient Gateway to {version}", version = version),
                 };
                 let mut acts: Vec<AnyElement> = Vec::new();

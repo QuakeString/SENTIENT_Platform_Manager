@@ -36,8 +36,7 @@ pub(crate) fn kind_text(i: &Item) -> &'static str {
         "docker" if i.is_managed() => t!("Docker container"),
         "docker" => t!("Docker, started outside"),
         "service" => t!("Native service"),
-        "windows-service" => t!("Windows service"),
-        _ => t!("Program"),
+        _ => t!("Native service"),
     }
 }
 
@@ -57,12 +56,12 @@ pub(crate) fn pills(theme: &gpui_kit::component::Theme, i: &Item) -> Vec<Div> {
 /// The second line's end: its connectors and its local page.
 fn about(i: &Item) -> String {
     let page = match i.status.page_port() {
-        Some(p) => t!("local page on port {port}", port = p),
-        None => t!("local page off").to_string(),
+        Some(p) => t!("port {port}", port = p),
+        None => t!("page off").to_string(),
     };
     match i.more.connectors {
-        Some(1) => t!("1 connector · {page}", page = page),
-        Some(n) => t!("{n} connectors · {page}", n = n, page = page),
+        Some(1) => t!("{path} · 1 connector", path = page),
+        Some(n) => t!("{path} · {n} connectors", path = page, n = n),
         None => page,
     }
 }
@@ -111,7 +110,7 @@ pub(crate) fn card(theme: &gpui_kit::component::Theme, l: &List, offer: Option<&
                 .child(div().when(strong, |d| d.font_weight(FontWeight::MEDIUM)).when(!strong, |d| d.text_sm()).child(a))
                 .child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(b))
         };
-        let version = i.status.version.clone().unwrap_or_else(|| t!("version not known").into());
+        let version = i.status.version.clone().unwrap_or_else(|| t!("(version unknown)").into());
         let open = act.clone();
         let id2 = id.clone();
         h_flex()
@@ -126,7 +125,8 @@ pub(crate) fn card(theme: &gpui_kit::component::Theme, l: &List, offer: Option<&
             .hover(|r| r.bg(theme.list_hover))
             .on_click(move |_, w, cx| open(Act::Open(id2.clone()), w, cx))
             .child(ui::product_logo(ui::Product::Gateway, 28.))
-            .child(two(i.name.clone(), format!("{} · {version}", kind_text(i)), true).flex_1().min_w(px(170.)))
+            // A width of its own, so the rows line up.
+            .child(two(i.name.clone(), format!("{} · {version}", kind_text(i)), true).flex_none().w(px(210.)))
             .child(two(to, about(i), false).flex_1().min_w(px(170.)))
             .child(h_flex().gap_1p5().flex_wrap().children(pills(theme, i)))
             .child(
@@ -144,9 +144,8 @@ pub(crate) fn card(theme: &gpui_kit::component::Theme, l: &List, offer: Option<&
     let old = offer.map(|o| l.updatable(o, windows)).unwrap_or_default();
     let line = match (offer, old.as_slice()) {
         (None, _) => t!("Looking for gateway updates…").to_string(),
-        (Some(_), []) => t!("The gateways managed here are up to date.").to_string(),
-        (Some(o), [one]) => t!("{name} can be updated to {version}.", name = one.name, version = o.version),
-        (Some(o), many) => t!("{n} gateways can be updated to {version}: {names}", n = many.len(), version = o.version, names = many.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(", ")),
+        (Some(_), []) => t!("Up to date").to_string(),
+        (Some(o), old) => format!("{} · {}", t!("Update available: Sentient Gateway {version}", version = o.version), old.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(", ")),
     };
     let ids: Vec<String> = old.iter().map(|i| i.id()).collect();
     ui::panel(theme).p_0().gap_0().children(rows).child(
@@ -179,7 +178,7 @@ pub(crate) fn open_rename(l: &List, item: &Item, on_ok: std::rc::Rc<dyn Fn(Strin
         input.update(cx, |i, cx| i.focus(window, cx));
         Rename { list, id, input, on_ok, _sub: sub }
     });
-    crate::modal::open(crate::modal::Modal { title: t!("Rename {name}", name = item.name).into(), body: view.into(), width: 460., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: format!("{}: {}", t!("Rename"), item.name).into(), body: view.into(), width: 460., icon: None, on_close: None }, cx);
 }
 
 struct Rename {
@@ -198,7 +197,7 @@ impl Render for Rename {
         let on_ok = self.on_ok.clone();
         v_flex()
             .gap_3()
-            .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Only the name shown here changes. The container or service keeps its own.")))
+            .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Only the name shown here changes.")))
             .child(ui::probed_input(Input::new(&self.input)))
             .when(taken, |b| b.child(ui::outcome(&theme, Tone::Bad, t!("A gateway here already has this name."))))
             .child(
@@ -227,9 +226,9 @@ mod tests {
     #[test]
     fn a_row_says_how_it_runs_and_what_it_can_do() {
         let ours = item(Status { installed: true, container: Some("sentient-gateway-oven".into()), managed: true, version: Some("4.18.7".into()), page_url: Some("http://127.0.0.1:8643/".into()), ..Status::default() });
-        assert_eq!((kind_text(&ours), about(&ours).as_str()), ("Docker container", "2 connectors · local page on port 8643"));
+        assert_eq!((kind_text(&ours), about(&ours).as_str()), ("Docker container", "port 8643 · 2 connectors"));
         let compose = item(Status { managed: false, page_url: None, ..ours.status.clone() });
-        assert_eq!((kind_text(&compose), about(&compose).as_str()), ("Docker, started outside", "2 connectors · local page off"));
+        assert_eq!((kind_text(&compose), about(&compose).as_str()), ("Docker, started outside", "page off · 2 connectors"));
         let o = Offer::of_tag("4.19.1".into());
         assert_eq!(newer(&ours, Some(&o), false), Some(None));
         // Started outside: there is an update, and why it is not offered here.

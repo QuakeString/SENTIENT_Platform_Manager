@@ -1266,6 +1266,14 @@ pub fn read_settings(status: &Status) -> crate::gateway_settings::GwSettings {
     if let Some(out) = &out {
         gs::connected_from_read(&mut s, out);
     }
+    // A container that may not look at its own process (and says no state):
+    // by its log, while the log still has a line about it.
+    if s.connected.is_none() && status.running {
+        if let Some((_, log)) = docker(&["logs", "--tail", "3000", &spec.name]) {
+            s.connected = connection_in_log(&strip_ansi(&log));
+            s.connected_how = s.connected.map(|_| "the gateway's log".into());
+        }
+    }
     s.caps = caps;
     let why = not_editable(status);
     let editable = why.is_none();
@@ -1525,15 +1533,16 @@ fn wait_connected(name: &str, secs: u64) -> bool {
 /// platform" comes after its last connection error or loss (a gateway
 /// without --status-json).
 pub fn connected_in_log(log: &str) -> bool {
+    connection_in_log(log) == Some(true)
+}
+
+/// [`connected_in_log`], and None when the log has no line about it.
+pub fn connection_in_log(log: &str) -> Option<bool> {
     let lines: Vec<&str> = log.lines().collect();
     let last = |f: &dyn Fn(&str) -> bool| lines.iter().rposition(|l| f(l));
     let up = last(&|l| l.contains("connected to platform"));
     let down = last(&|l| l.contains("uplink connection error") || l.contains("the platform is lost") || l.contains("disconnected from platform"));
-    match (up, down) {
-        (Some(u), Some(d)) => u > d,
-        (Some(_), None) => true,
-        _ => false,
-    }
+    (up.is_some() || down.is_some()).then_some(up > down)
 }
 
 /// (path, content) of the config file the gateway in container `name` uses.

@@ -239,7 +239,7 @@ impl GatewayPage {
             Act::UpdateAll(ids) => {
                 if let Some(o) = self.offer(cx) {
                     self.action = Some("update");
-                    self.job.update(cx, |job, cx| job.start("Updating the gateways", move |sink| update_all_here(&sink, &o, &ids), cx));
+                    self.job.update(cx, |job, cx| job.start("Updating the gateway", move |sink| update_all_here(&sink, &o, &ids), cx));
                 }
             }
         }
@@ -635,7 +635,7 @@ impl GatewayPage {
         if self.adding || self.open.is_some() {
             let (title, sub) = match self.open.as_ref().and_then(|id| l.get(id)).filter(|_| !self.adding) {
                 Some(i) => (i.name.clone(), gateway_list::kind_text(i).to_string()),
-                None => (t!("Add gateway").to_string(), t!("A further gateway on this computer, beside the ones it has.").to_string()),
+                None => (t!("Add gateway").to_string(), t!("The other gateways keep running.").to_string()),
             };
             return ui::page_headed(theme, ui::back_title(theme, "gw-back", title, sub, false, cx.listener(|p, _, _, cx| p.go(None, false, cx))));
         }
@@ -795,7 +795,7 @@ impl Render for RemoveDialog {
         v_flex()
             .gap_4()
             .child(div().text_sm().text_color(theme.muted_foreground).child(t.what()))
-            .when(t.others > 0, |b| b.child(div().text_sm().text_color(theme.muted_foreground).child(t!("The other gateways keep running. Its device in SENTIENT stays."))))
+            .when(t.others > 0, |b| b.child(div().text_sm().text_color(theme.muted_foreground).child(format!("{} {}", t!("The other gateways keep running."), t!("Its device in SENTIENT stays.")))))
             .child(
                 h_flex()
                     .gap_3()
@@ -1193,7 +1193,7 @@ impl Render for GatewayPage {
             let me = cx.entity().downgrade();
             let ready = self.form.ready(&list, way, cx);
             ui::panel(&theme)
-                .child(h_flex().gap_3().items_center().child(ui::product_logo(ui::Product::Gateway, 28.)).child(div().font_weight(FontWeight::MEDIUM).child(if more { t!("New Sentient Gateway") } else { t!("No gateway on this computer") })))
+                .child(h_flex().gap_3().items_center().child(ui::product_logo(ui::Product::Gateway, 28.)).child(div().font_weight(FontWeight::MEDIUM).child(if more { "Sentient Gateway" } else { t!("No gateway on this computer") })))
                 .child(div().text_sm().text_color(theme.muted_foreground).child(
                     t!("The gateway reads devices next to this computer. In SENTIENT, add a gateway device and copy its access token (Manage credentials)."),
                 ))
@@ -1224,6 +1224,7 @@ impl Render for GatewayPage {
                             .gap_3()
                             .flex_wrap()
                             .items_center()
+                            .when(more, |r| r.child(crate::ui::probed(crate::ui::button("gw-add-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|p, _, _, cx| p.go(None, false, cx))))))
                             .child(
                                 crate::ui::button("gw-install")
                                     .primary()
@@ -1231,7 +1232,6 @@ impl Render for GatewayPage {
                                     .disabled(busy || blocker.is_some() || !ready)
                                     .on_click(cx.listener(move |p, _, _, cx| p.install(o.clone(), cx))),
                             )
-                            .when(more, |r| r.child(crate::ui::probed(crate::ui::button("gw-add-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|p, _, _, cx| p.go(None, false, cx))))))
                             // Why Install is off, else what it installs.
                             .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(blocker.unwrap_or(about)))
                             .children(stale.clone().map(|n| div().text_size(px(13.)).text_color(theme.muted_foreground).child(n)))
@@ -1349,7 +1349,7 @@ impl InstallForm {
         let token = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("From SENTIENT: the gateway device, Manage credentials")));
         let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("8 characters or more")));
         let password2 = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("Again")));
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("For example Packing hall")));
+        let name = cx.new(|cx| InputState::new(window, cx));
         let page = cx.new(|cx| InputState::new(window, cx));
         Self { name, page, prepared: false, names: None, host: host_input, port: port_input, token, password, password2, default_host: host.to_string(), default_port: port.to_string(), pick: None, version: None, import: None, imported: None, clear_pending: false }
     }
@@ -1416,7 +1416,7 @@ impl InstallForm {
         let on = way.and(list.items.iter().find(|i| port.is_some() && i.status.page_port() == port));
         [
             taken.then(|| t!("A gateway here already has this name.").to_string()),
-            same.map(|i| t!("{name} already uses this access token. Two gateways with one token keep disconnecting each other: add another gateway device in SENTIENT and use its token.", name = i.name)),
+            same.map(|i| t!("{name} already uses this access token. Use the token of another gateway device.", name = i.name)),
             on.map(|i| t!("{name} already uses this port. {port} is free.", name = i.name, port = list.next_port)),
         ]
     }
@@ -1424,7 +1424,7 @@ impl InstallForm {
     /// Everything is filled in and nothing clashes.
     pub fn ready(&self, list: &List, way: Option<RunsAs>, cx: &App) -> bool {
         // Windows, or nothing to install with: as before.
-        way.is_none() || (self.clashes(list, way, cx).iter().all(Option::is_none) && !Self::value(&self.name, cx).is_empty() && !Self::value(&self.token, cx).is_empty() && Self::value(&self.page, cx).parse::<u16>().is_ok_and(|p| p > 0))
+        way.is_none() || (self.clashes(list, way, cx).iter().all(Option::is_none) && (1..=60).contains(&Self::value(&self.name, cx).chars().count()) && !Self::value(&self.token, cx).is_empty() && Self::value(&self.page, cx).parse::<u16>().is_ok_and(|p| p > 0))
     }
 
     fn value(state: &Entity<InputState>, cx: &App) -> String {
@@ -1524,7 +1524,7 @@ impl InstallForm {
             )
             .children(self.imported.clone().map(|(tone, m)| ui::outcome(theme, tone, m)))
             .when_some(runs_name, |p, runs| {
-                p.child(field(label(t!("Name"), None), ui::probed_input(Input::new(&self.name)).into_any_element()).child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(runs))).children(bad(name_taken))
+                p.child(field(label(t!("Name"), None), ui::probed_input(Input::new(&self.name)).into_any_element()).child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(if Self::value(&self.name, cx).is_empty() { t!("Give the gateway a name of up to 60 characters.").to_string() } else { runs.to_string() }))).children(bad(name_taken))
             })
             .child(
                 h_flex()
@@ -1576,7 +1576,7 @@ impl InstallForm {
                 p.child(field(label(t!("Version"), need.map(|n| ("gw-version-help", need_text(&n)))), menu))
             })
             .when(way.is_some(), |p| {
-                p.child(field(label(t!("Local page port"), Some(("gw-page-port-help", t!("The gateway's own web page, on this port. It answers on the computer it runs on only.").to_string()))), ui::probed_input(Input::new(&self.page)).into_any_element()).w(px(150.)))
+                p.child(field(label(t!("Local page port"), Some(("gw-page-port-help", t!("The port of the gateway's own web page.").to_string()))), ui::probed_input(Input::new(&self.page)).into_any_element()).w(px(150.)))
             }))
             .children(bad(port_taken))
             .children(self.version(versions).and_then(|o| older_note(theme, need.as_ref(), &o.version)))
@@ -1742,7 +1742,7 @@ pub(crate) fn install_runs_as(windows: bool, can: &CanRun, native_is: Option<&st
         });
     }
     let no_native = matches!(can.native, Some(Err(_))).then(|| t!("A native service is not offered: it needs systemd and a package for this Linux and processor.").to_string());
-    let native_off = native_is.map(|n| t!("{name} is the native gateway there, and the gateway's package installs one. A further gateway runs in Docker.", name = n));
+    let native_off = native_is.map(|n| t!("{name} is the native gateway, and there can be one. A further gateway runs in Docker.", name = n));
     let native = matches!(can.native, Some(Ok(_))) && native_off.is_none();
     let docker = can.docker != Some(false);
     let mut ways = Vec::new();
@@ -1844,7 +1844,7 @@ pub(crate) fn update_all_here(sink: &sentient_installer_core::progress::Progress
     if !failed.is_empty() {
         return Err(failed.join("\n"));
     }
-    sink(sentient_installer_core::progress::Progress::Done { message: t!("{n} gateways are on {version}.", n = ids.len(), version = offer.version) });
+    sink(sentient_installer_core::progress::Progress::Done { message: t!("{version} installed. Up to date.", version = offer.version) });
     Ok(())
 }
 

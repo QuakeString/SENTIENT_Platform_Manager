@@ -1317,7 +1317,7 @@ impl RemotePages {
             }
             Act::UpdateAll(ids) => {
                 if let Some(v) = version {
-                    self.run_job(t!("Updating the gateways"), ["gateway-update-each".to_string(), v].into_iter().chain(ids).collect(), cx);
+                    self.run_job(t!("Updating the gateway"), ["gateway-update-each".to_string(), v].into_iter().chain(ids).collect(), cx);
                 }
             }
         }
@@ -1343,7 +1343,7 @@ impl RemotePages {
                                 crate::manager::strip::quiet(false, cx);
                                 match r {
                                     Ok(_) => p.reload(cx),
-                                    Err(e) => ui::show_error(t!("The gateway was not renamed"), e, cx),
+                                    Err(e) => ui::show_error(t!("Not renamed"), e, cx),
                                 }
                                 cx.notify();
                             })
@@ -3380,6 +3380,7 @@ impl RemotePages {
             return v_flex().gap(px(ui::GAP)).child(gateway_list::card(&theme, &list, offer.as_ref(), remote::is_windows(&self.inst), busy, act)).children(legacy);
         }
         let item = self.gw_item().filter(|_| !self.gw_adding).cloned();
+        let connectors = item.as_ref().and_then(|i| i.more.connectors);
         let g = list.line_of(item.as_ref());
         let get = |k: &str| g.get(k).cloned().unwrap_or_default();
         let installed = get("installed") == "true";
@@ -3465,6 +3466,7 @@ impl RemotePages {
                 p.child(ui::fact(&theme, t!("Compose"), if proj.is_empty() { compose.clone() } else { t!("{project}, in {file}", project = proj, file = compose) }))
             })
             .when(!volumes.is_empty(), |p| p.child(ui::fact(&theme, t!("Volumes"), volumes.replace(',', ", "))))
+            .children(connectors.map(|n| ui::fact(&theme, t!("Connectors"), n.to_string())))
             .when(!page.is_empty(), |p| {
                 p.child(if page == "off" {
                     ui::fact_help(&theme, t!("Web page"), t!("Off"), crate::manager::gateway::page_off_help(&kind))
@@ -3760,7 +3762,7 @@ impl RemotePages {
                     .gap_3()
                     .items_center()
                     .child(ui::product_logo(ui::Product::Gateway, 24.))
-                    .child(div().font_weight(FontWeight::MEDIUM).child(if more { t!("New Sentient Gateway") } else { t!("Sentient Gateway") }))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(t!("Sentient Gateway")))
                     .when(!more, |r| {
                         r.child(ui::pill(&theme, Tone::Neutral, t!("Not installed")))
                             .child(ui::info("gw-not-installed".into(), t!("Looked for: {checks}", checks = sentient_installer_core::gateway::CHECKS).into()))
@@ -4104,13 +4106,13 @@ impl Render for RemotePages {
         let has = self.kind == Kind::Gateway && !there.items.is_empty() && !self.agent_old();
         let inside = has && (self.gw_adding || self.gw_open.is_some());
         let add = (has && !inside && !remote::is_windows(&self.inst)).then(|| gateway_list::add_button("r-gw-add", self.job.read(cx).is_running(), cx.listener(|p, _, _, cx| p.gw_go(None, true, cx))));
-        let reload = h_flex().gap_3().items_center().min_h(px(32.)).children(self.stale_note(&theme, cx)).child(crate::ui::probed(reload)).children(add);
+        let reload = h_flex().gap(crate::ui::button_gap()).items_center().min_h(px(32.)).children(self.stale_note(&theme, cx)).child(crate::ui::probed(reload)).children(add);
         // Platform settings scroll inside their card (its Apply bar stays at
         // the card's bottom), not the page.
         let page = if inside {
             let (title, sub) = match self.gw_item().filter(|_| !self.gw_adding) {
                 Some(i) => (i.name.clone(), gateway_list::kind_text(i).to_string()),
-                None => (t!("Add gateway").to_string(), t!("A further gateway on this server, beside the ones it has.").to_string()),
+                None => (t!("Add gateway").to_string(), t!("The other gateways keep running.").to_string()),
             };
             let back = ui::back_title(&theme, "r-gw-back", title, sub, false, cx.listener(|p, _, _, cx| p.gw_go(None, false, cx)));
             ui::page_headed(&theme, h_flex().gap_3().items_start().child(back.flex_1().min_w_0()).child(reload))

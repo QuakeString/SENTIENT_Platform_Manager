@@ -927,7 +927,7 @@ pub(crate) type GatewayStart = std::rc::Rc<dyn Fn(&crate::gateways::Item, &mut W
 /// "All 3 running", or how many of them.
 pub(crate) fn gateways_pill(l: &crate::gateways::List) -> (Tone, String) {
     let (all, on) = (l.items.len(), l.items.iter().filter(|i| i.status.running).count());
-    if on == all { (Tone::Good, t!("All {n} running", n = all)) } else { (Tone::Bad, t!("{on} of {n} running", on = on, n = all)) }
+    if on == all { (Tone::Good, t!("All {n} running", n = all)) } else { (Tone::Bad, t!("{running} of {total} running", running = on, total = all)) }
 }
 
 /// Status with several gateways, here and on a server: how many run, and
