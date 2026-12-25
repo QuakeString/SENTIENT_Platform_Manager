@@ -1714,6 +1714,7 @@
  "8cca98f633111a68": "已從 {file} 填入。",
  "013fcf2719c6e081": "檔案未提供 SENTIENT 的位址：請檢查「SENTIENT 主機」。",
  "e5e47c0d35da90c4": "檔案中沒有可用的存取權杖：請在下方輸入。",
+ "5bb41e22e1bbd5f4": "{version} · 低於 SENTIENT {sentient} 所需版本",
  "19d12191efdf5926": "SENTIENT {sentient} 需要閘道 {version} 或更新版本。較舊的閘道可以連線，但 SENTIENT 的部分閘道功能無法使用。",
  "7c0aa35c861a8940": "僅限 {place} 可執行的方式\n\n在 Windows 上，閘道透過其安裝程式以服務 SentientGateway 方式執行。",
  "59fa8d93d755fd25": "不提供原生服務：它需要 systemd 以及適用於此 Linux 和處理器的套件。",

@@ -3511,9 +3511,8 @@ impl RemotePages {
         let native = way == Some(RunsAs::Native);
         let found = self.updates.read(cx).found.as_ref().map(|f| f.gateway.clone());
         let versions = self.updates.read(cx).found.as_ref().map(|f| crate::manager::gateway::installable(&f.gateway_versions, windows, way, &can)).unwrap_or_default();
-        let need = self.gateway_need(&self.gw_form.host_now(cx), cx);
-        let versions = crate::manager::gateway::compatible(versions, need.as_ref());
         let offer = self.gw_form.version(&versions).or_else(|| found.clone().and_then(|r| r.ok()).flatten());
+        let need = self.gateway_need(&self.gw_form.host_now(cx), cx);
         // Why Install cannot run (its tooltip).
         let blocker = crate::manager::gateway::install_blocker(windows, &runs, way, &can, offer.as_ref(), &self.inst.name);
         let runs_row = runs.unwrap_or_else(|why| crate::manager::gateway::InstallRunsAs { ways: Vec::new(), value: t!("Docker container (Docker is not on this server)").to_string(), help: why });

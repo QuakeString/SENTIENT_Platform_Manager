@@ -1714,6 +1714,7 @@
  "8cca98f633111a68": "已从 {file} 填入。",
  "013fcf2719c6e081": "文件未提供 SENTIENT 的地址：请检查“SENTIENT 主机”。",
  "e5e47c0d35da90c4": "文件中没有可用的访问令牌：请在下方输入。",
+ "5bb41e22e1bbd5f4": "{version} · 低于 SENTIENT {sentient} 所需版本",
  "19d12191efdf5926": "SENTIENT {sentient} 需要网关 {version} 或更高版本。较旧的网关可以连接，但 SENTIENT 的部分网关功能无法使用。",
  "7c0aa35c861a8940": "仅限 {place} 能运行的方式\n\n在 Windows 上，网关通过其安装程序以服务 SentientGateway 运行。",
  "59fa8d93d755fd25": "不提供原生服务：它需要 systemd 以及适用于此 Linux 和处理器的软件包。",

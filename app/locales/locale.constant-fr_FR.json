@@ -1714,6 +1714,7 @@
  "8cca98f633111a68": "Renseigné à partir de {file}.",
  "013fcf2719c6e081": "Le fichier ne donne pas l'adresse de SENTIENT : vérifiez Hôte SENTIENT.",
  "e5e47c0d35da90c4": "Le fichier n'a pas de jeton d'accès utilisable : saisissez-le ci-dessous.",
+ "5bb41e22e1bbd5f4": "{version} · plus ancienne que ce que demande SENTIENT {sentient}",
  "19d12191efdf5926": "SENTIENT {sentient} nécessite la passerelle {version} ou ultérieure. Une version plus ancienne se connecte, mais certaines fonctions de passerelle de SENTIENT ne marchent pas avec elle.",
  "7c0aa35c861a8940": "Uniquement ce que {place} peut exécuter\n\nSous Windows, la passerelle s'exécute en tant que service SentientGateway, depuis son programme d'installation.",
  "59fa8d93d755fd25": "Un service natif n'est pas proposé : il nécessite systemd et un paquet pour ce Linux et ce processeur.",

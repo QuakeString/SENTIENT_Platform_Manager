@@ -1714,6 +1714,7 @@
  "8cca98f633111a68": "Užpildyta iš {file}.",
  "013fcf2719c6e081": "Faile nenurodytas SENTIENT adresas: patikrinkite SENTIENT pagrindinis kompiuteris.",
  "e5e47c0d35da90c4": "Faile nėra tinkamo prieigos rakto: įveskite jį žemiau.",
+ "5bb41e22e1bbd5f4": "{version} · senesnis, nei reikia SENTIENT {sentient}",
  "19d12191efdf5926": "SENTIENT {sentient} reikia {version} ar naujesnio šliuzo. Senesnis prisijungia, bet kai kurios SENTIENT šliuzo funkcijos su juo neveikia.",
  "7c0aa35c861a8940": "Tik tai, ką gali vykdyti {place}\n\nWindows sistemoje šliuzas veikia kaip paslauga SentientGateway, įdiegta jo diegimo programa.",
  "59fa8d93d755fd25": "Savoji paslauga nesiūloma: jai reikia systemd ir šiai Linux bei procesoriui skirto paketo.",
