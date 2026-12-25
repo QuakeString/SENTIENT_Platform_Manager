@@ -1,0 +1,100 @@
+{
+ "items": [
+  {
+   "name": "Sentient Gateway",
+   "status": {
+    "installed": true,
+    "version": "4.19.1",
+    "running": true,
+    "host": "127.0.0.1",
+    "port": 1883,
+    "managed": false,
+    "page_url": "http://127.0.0.1:8642/",
+    "service": "sentient-gateway.service",
+    "package": "sentient-gateway"
+   },
+   "more": {
+    "connected": true,
+    "connectors": 3,
+    "token_sha256": null
+   },
+   "recorded": false
+  },
+  {
+   "name": "Oven line",
+   "status": {
+    "installed": true,
+    "version": "4.18.7",
+    "running": true,
+    "host": "127.0.0.1",
+    "port": 1883,
+    "managed": true,
+    "page_url": "http://127.0.0.1:8643/",
+    "container": "sentient-gateway-oven-line",
+    "image": "rajatroy/sentient-gateway-rs:4.18.7",
+    "volumes": [
+     "sentient-gateway-oven-line-config",
+     "sentient-gateway-oven-line-data"
+    ]
+   },
+   "more": {
+    "connected": false,
+    "connectors": 1,
+    "token_sha256": null
+   },
+   "recorded": false
+  },
+  {
+   "name": "Water plant",
+   "status": {
+    "installed": true,
+    "version": "4.18.7",
+    "running": false,
+    "host": "127.0.0.1",
+    "port": 1883,
+    "managed": true,
+    "page_url": "http://127.0.0.1:8644/",
+    "container": "sentient-gateway-water-plant",
+    "image": "rajatroy/sentient-gateway-rs:4.18.7",
+    "volumes": [
+     "sentient-gateway-water-plant-config",
+     "sentient-gateway-water-plant-data"
+    ]
+   },
+   "more": {
+    "connected": null,
+    "connectors": 4,
+    "token_sha256": null
+   },
+   "recorded": false
+  },
+  {
+   "name": "st-gateway-7f3a21",
+   "status": {
+    "installed": true,
+    "version": "4.18.7",
+    "running": true,
+    "host": "192.168.0.20",
+    "port": 1883,
+    "managed": false,
+    "container": "st-gateway-7f3a21",
+    "image": "rajatroy/sentient-gateway-rs:4.18.7",
+    "volumes": [
+     "st-gateway-7f3a21-config",
+     "st-gateway-7f3a21-data"
+    ],
+    "compose_project": "plant",
+    "compose_dir": "/srv/plant/docker-compose.yml"
+   },
+   "more": {
+    "connected": true,
+    "connectors": 2,
+    "token_sha256": null
+   },
+   "recorded": false
+  }
+ ],
+ "next_port": 8645,
+ "docker": true,
+ "native": "deb/amd64"
+}

@@ -149,6 +149,8 @@ pub struct Maintenance {
     /// The gateway here and its update from the update channel (read in the
     /// background; None: no gateway, or nothing newer).
     gateway: Option<(crate::manager::gateway::GatewayUpdate, sentient_installer_core::gateway::Offer, Option<String>)>,
+    /// The gateways that update goes to, of several (their ids).
+    gateway_ids: Vec<String>,
     tick_gateway: bool,
     /// The steps the update run shows.
     planned: Vec<String>,
@@ -214,20 +216,22 @@ impl Maintenance {
             let found = cx
                 .background_executor()
                 .spawn(async move {
-                    let s = crate::manager::gateway::local_status();
-                    if !s.installed && s.legacy.is_none() {
+                    let l = crate::manager::gateway::local_brief();
+                    if l.items.is_empty() && l.legacy.is_none() {
                         return None;
                     }
                     #[cfg(debug_assertions)]
                     if let Ok(v) = std::env::var("SPM_DEBUG_GATEWAY_OFFER") {
                         let o = sentient_installer_core::gateway::Offer { version: v, date: "2026-11-17".into(), notes: String::new(), page: String::new(), installer: None, checksum: None, packages: Vec::new(), sums: None, image_missing: false };
-                        return crate::manager::gateway::gateway_update(&s, Some(&o), cfg!(windows)).map(|u| (u, o, s.version.clone()));
+                        return gateways_update(&l, o);
                     }
                     let o = sentient_installer_core::gateway::newest(crate::updates::Prefs::load().channel).ok().flatten()?;
-                    crate::manager::gateway::gateway_update(&s, Some(&o), cfg!(windows)).map(|u| (u, o, s.version.clone()))
+                    gateways_update(&l, o)
                 })
                 .await;
             this.update(cx, |page, cx| {
+                let (found, ids) = found.unzip();
+                page.gateway_ids = ids.unwrap_or_default();
                 page.tick_gateway = found.as_ref().is_some_and(|(u, _, _)| u.why.is_none());
                 page.gateway = found;
                 cx.notify();
@@ -237,6 +241,7 @@ impl Maintenance {
         Self {
             broken: None,
             gateway: None,
+            gateway_ids: Vec::new(),
             tick_gateway: false,
             _tasks: tasks,
             _subs: Vec::new(),
@@ -330,6 +335,7 @@ impl Maintenance {
         let manager = self.tick_manager;
         let sentient = self.tick_sentient.then(|| found.package.clone()).flatten();
         let gateway = self.gateway_ticked().then(|| self.gateway.as_ref().map(|(_, o, _)| o.clone())).flatten();
+        let gateway_ids = self.gateway_ids.clone();
         let install_only = !found.manager_installed;
         let mut planned: Vec<String> = Vec::new();
         if install_only {
@@ -395,7 +401,10 @@ impl Maintenance {
                     // The gateway last: SENTIENT is running again by then.
                     if let Some(o) = gateway {
                         step(&sink, &updating_gateway(&o.version));
-                        crate::manager::gateway::update_here(&nested(&sink), &o)?;
+                        match gateway_ids.as_slice() {
+                            [_, _, ..] => crate::manager::gateway::update_all_here(&nested(&sink), &o, &gateway_ids)?,
+                            ids => crate::manager::gateway::update_here(&nested(&sink), &o, ids.first().map(String::as_str))?,
+                        }
                     }
                     Ok(())
                 },
@@ -448,6 +457,24 @@ fn updated_parts(manager: bool, sentient: bool, gateway: bool) -> String {
         [a, b, c] => t!("{first}, {second} and {third}", first = a, second = b, third = c),
         _ => parts.join(", "),
     }
+}
+
+type FoundGateway = (crate::manager::gateway::GatewayUpdate, sentient_installer_core::gateway::Offer, Option<String>);
+
+/// The update `o` is for the gateways here, and the ones it goes to: the
+/// only one (or the older Python one), or of several all that can take it.
+fn gateways_update(l: &crate::gateways::List, o: sentient_installer_core::gateway::Offer) -> Option<(FoundGateway, Vec<String>)> {
+    use crate::manager::gateway::gateway_update;
+    let old = if l.items.len() > 1 { l.updatable(&o, cfg!(windows)) } else { l.items.iter().collect() };
+    let first = old.first();
+    let s = first.map(|i| i.status.clone()).unwrap_or_default();
+    let s = sentient_installer_core::gateway::Status { legacy: l.legacy.clone().filter(|_| l.items.is_empty()), ..s };
+    let mut u = gateway_update(&s, Some(&o), cfg!(windows))?;
+    if old.len() > 1 {
+        u.about = t!("{n} gateways, one after the other: {names}", n = old.len(), names = old.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(", "));
+    }
+    let ids = old.iter().map(|i| i.id()).collect();
+    Some(((u, o, s.version.clone()), ids))
 }
 
 fn updating_gateway(version: &str) -> String {

@@ -2,7 +2,8 @@
 
 //! The Sentient Gateway as a Docker container: crate::gateway's Docker side.
 //!
-//! The one the Platform Manager starts (Linux) is `sentient-gateway`, on the
+//! One the Platform Manager starts (Linux) is `sentient-gateway`, or
+//! `sentient-gateway-<name>` beside others (crate::gateway_many), on the
 //! host network, with the image's own environment contract (`host`, `port`,
 //! `accessToken`) and named volumes for its configuration, data and logs, so
 //! an update (a new tag started with the same settings) keeps everything.
@@ -13,12 +14,15 @@
 //! stopped and restarted, and updated through its compose file.
 
 use crate::gateway::{CONTAINER, IMAGE, Settings, Status};
+use crate::gateway_many::{self as many, LABEL_MANAGED, LABEL_NAME};
 use crate::progress::{Progress, ProgressFn};
 
+/// Its volumes: (`st-gw-config` for `sentient-gateway`, the end of the name
+/// after [`many::volume_stem`]), where each is mounted.
 const VOLUMES: [(&str, &str); 3] = [
-    ("st-gw-config", "/sentient_gateway/config"),
-    ("st-gw-data", "/sentient_gateway/data"),
-    ("st-gw-logs", "/sentient_gateway/logs"),
+    ("config", "/sentient_gateway/config"),
+    ("data", "/sentient_gateway/data"),
+    ("logs", "/sentient_gateway/logs"),
 ];
 
 /// `docker <args>`: (success, stdout). Windows runs docker.exe when it is on
@@ -54,6 +58,9 @@ pub struct Container {
     pub version_label: Option<String>,
     /// The image's id (`.Image`, sha256:…).
     pub image_id: Option<String>,
+    /// The Platform Manager's labels: it started this one, with this name.
+    pub labelled: bool,
+    pub title: Option<String>,
 }
 
 impl Container {
@@ -66,6 +73,11 @@ impl Container {
                 .ok()
                 .and_then(|e| e.first().cloned())
                 .is_some_and(|p| crate::gateway::is_gateway_program(&p))
+    }
+
+    /// The Platform Manager started it (and can update it).
+    pub fn is_managed(&self) -> bool {
+        self.name == CONTAINER || self.labelled
     }
 
     /// The older Python gateway (its image, and not the Rust gateway's
@@ -141,12 +153,15 @@ pub(crate) fn serial_devices() -> Vec<SerialDevice> {
 /// command line, where the process list and an error message would show
 /// it), and each serial adapter at the same path inside (a by-id path stays
 /// the one a Modbus RTU connector names) with its group added, so the
-/// image's non-root user may open it.
-pub fn run_command(image: &str, env_file: &str, devices: &[SerialDevice]) -> String {
+/// image's non-root user may open it. `container`: its name; `title`: the
+/// name the person gave it (a label).
+pub fn run_command(container: &str, title: &str, image: &str, env_file: &str, devices: &[SerialDevice]) -> String {
     let q = super::shell_quote;
-    let volumes: String = VOLUMES.iter().map(|(v, p)| format!(" -v {v}:{p}")).collect();
+    let stem = many::volume_stem(container);
+    let volumes: String = VOLUMES.iter().map(|(v, p)| format!(" -v {stem}-{v}:{p}")).collect();
+    let title = if title.trim().is_empty() { String::new() } else { format!(" --label {}", q(&format!("{LABEL_NAME}={}", title.trim()))) };
     format!(
-        "docker run -d --name {CONTAINER} --restart unless-stopped --network host --add-host {HOST_GATEWAY}{volumes}{} --env-file {} {}",
+        "docker run -d --name {container} --restart unless-stopped --network host --add-host {HOST_GATEWAY}{volumes} --label {LABEL_MANAGED}=true{title}{} --env-file {} {}",
         device_flags(devices),
         q(env_file),
         q(image)
@@ -179,7 +194,7 @@ pub(crate) fn device_flags(devices: &[SerialDevice]) -> String {
     format!("{devs}{groups}")
 }
 
-const INSPECT_FORMAT: &str = "{{.Name}}\t{{.Config.Image}}\t{{json .Config.Entrypoint}}\t{{.State.Running}}\t{{index .Config.Labels \"com.docker.compose.project\"}}\t{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}\t{{range .Mounts}}{{if eq .Type \"volume\"}}{{.Name}},{{end}}{{end}}\t{{index .Config.Labels \"org.opencontainers.image.version\"}}\t{{.Image}}";
+const INSPECT_FORMAT: &str = "{{.Name}}\t{{.Config.Image}}\t{{json .Config.Entrypoint}}\t{{.State.Running}}\t{{index .Config.Labels \"com.docker.compose.project\"}}\t{{index .Config.Labels \"com.docker.compose.project.working_dir\"}}\t{{range .Mounts}}{{if eq .Type \"volume\"}}{{.Name}},{{end}}{{end}}\t{{index .Config.Labels \"org.opencontainers.image.version\"}}\t{{.Image}}\t{{index .Config.Labels \"com.sentient.platform-manager.gateway\"}}\t{{index .Config.Labels \"com.sentient.platform-manager.gateway-name\"}}";
 
 /// `docker inspect --format INSPECT_FORMAT` lines.
 pub fn parse_inspect(out: &str) -> Vec<Container> {
@@ -196,19 +211,33 @@ pub fn parse_inspect(out: &str) -> Vec<Container> {
             let volumes = f.next().unwrap_or_default().split(',').map(str::trim).filter(|v| !v.is_empty()).map(str::to_string).collect();
             let version_label = some(f.next());
             let image_id = some(f.next());
-            (!name.is_empty()).then_some(Container { name, image, entrypoint, running, project, working_dir, volumes, version_label, image_id })
+            let labelled = some(f.next()).as_deref() == Some("true");
+            let title = some(f.next());
+            (!name.is_empty()).then_some(Container { name, image, entrypoint, running, project, working_dir, volumes, version_label, image_id, labelled, title })
         })
         .collect()
 }
 
-/// The gateway among `all`: the one the Platform Manager starts, else the
-/// first other one of ours. (container, managed)
+/// The gateway among `all` that was asked for ([`many::on`]): that one or
+/// none. None asked for: `sentient-gateway`, else another one the Platform
+/// Manager started, else the first other one of ours. (container, managed)
 pub fn pick(all: &[Container]) -> Option<(Container, bool)> {
-    let ours: Vec<&Container> = all.iter().filter(|c| c.is_ours()).collect();
-    if let Some(c) = ours.iter().find(|c| c.name == CONTAINER) {
-        return Some(((*c).clone(), true));
+    let ours: Vec<&Container> = all.iter().filter(|c| c.is_ours() && many::is_target(&c.name)).collect();
+    let c = ours.iter().find(|c| c.name == CONTAINER).or_else(|| ours.iter().find(|c| c.is_managed())).or_else(|| ours.first())?;
+    Some(((*c).clone(), c.is_managed()))
+}
+
+/// Every gateway container here, by name.
+pub fn statuses() -> Vec<Status> {
+    let mut ours: Vec<Container> = containers().into_iter().filter(Container::is_ours).collect();
+    // The old container a running update or takeover keeps aside is not
+    // another gateway.
+    let aside = |n: &str| ["-spm-previous", "-spm-takeover"].iter().any(|s| n.ends_with(s));
+    if ours.iter().any(|c| !aside(&c.name)) {
+        ours.retain(|c| !aside(&c.name));
     }
-    ours.first().map(|c| ((*c).clone(), false))
+    ours.sort_by(|a, b| a.name.cmp(&b.name));
+    ours.into_iter().map(|c| { let managed = c.is_managed(); status_of(c, managed) }).collect()
 }
 
 /// Every container, running or stopped.
@@ -263,6 +292,10 @@ pub fn status() -> Status {
     let Some((c, managed)) = pick(&all) else {
         return Status { legacy, legacy_image, ..Status::default() };
     };
+    Status { legacy, legacy_image, ..status_of(c, managed) }
+}
+
+fn status_of(c: Container, managed: bool) -> Status {
     let name = c.name.clone();
     let env: Vec<String> = docker(&["inspect", &name, "--format", "{{range .Config.Env}}{{println .}}{{end}}"])
         .filter(|(ok, _)| *ok)
@@ -299,8 +332,7 @@ pub fn status() -> Status {
         compose_project: c.project.clone(),
         compose_dir: c.working_dir.clone(),
         volumes: c.volumes.clone(),
-        legacy,
-        legacy_image,
+        title: c.title.clone(),
         ..Status::default()
     }
 }
@@ -383,28 +415,28 @@ pub fn image_version(c: &Container) -> Option<String> {
 }
 
 pub fn install(sink: &ProgressFn, version: &str, settings: &Settings) -> Result<(), String> {
-    start(sink, version, &settings.host, settings.port, &settings.token)
+    start(sink, version, settings)
 }
 
 /// The new tag with the same settings and volumes (the container the
 /// Platform Manager started; another one is updated through its compose file).
 pub fn update(sink: &ProgressFn, version: &str) -> Result<(), String> {
-    match find_container() {
-        Some((_, true)) => {}
+    let name = match find_container() {
+        Some((c, true)) => c.name,
         Some((c, false)) => {
             let s = Status { installed: true, container: Some(c.name.clone()), image: Some(c.image.clone()), compose_dir: c.working_dir.clone(), ..Status::default() };
             return Err(crate::gateway::update_blocker(&s, version, false, cfg!(windows)).unwrap_or_default());
         }
         None => return Err("There is no gateway container to update.".into()),
-    }
+    };
     #[cfg(windows)]
     {
-        let _ = sink;
+        let _ = (sink, name);
         Err("On Windows the gateway is installed as a service; use the Windows installer.".into())
     }
     #[cfg(not(windows))]
     {
-        let current = inspect_spec(CONTAINER).ok_or("The gateway container could not be read.")?;
+        let current = inspect_spec(&name).ok_or("The gateway container could not be read.")?;
         let image = format!("{IMAGE}:{version}");
         sink(Progress::Step { name: format!("Pulling {image}") });
         super::run_stream(sink, &format!("docker pull {}", super::shell_quote(&image)))?;
@@ -443,7 +475,7 @@ pub fn update_spec(current: &Spec, image: &str, old_image_env: &[String], found:
     if !spec.mounts.iter().any(|m| m.1 == data_dir(current)) {
         let mut probe = current.clone();
         if ensure_data_volume(&mut probe).is_some() {
-            spec.mounts.push((DATA_VOLUME.to_string(), data_dir(current), false, false));
+            spec.mounts.push((data_volume(&current.name), data_dir(current), false, false));
         }
     }
     ensure_host_gateway(&mut spec);
@@ -460,42 +492,47 @@ pub fn update_spec(current: &Spec, image: &str, old_image_env: &[String], found:
 }
 
 #[cfg(not(windows))]
-fn wait_running(sink: &ProgressFn, version: &str, target: &str) -> Result<(), String> {
+fn wait_running(sink: &ProgressFn, name: &str, version: &str, target: &str) -> Result<(), String> {
     // Up, and still up a few seconds later (a restart loop is not up, A13).
     let up = (0..30).any(|_| {
         std::thread::sleep(std::time::Duration::from_secs(1));
-        container_running(CONTAINER)
+        container_running(name)
     }) && {
         std::thread::sleep(std::time::Duration::from_secs(4));
-        container_running(CONTAINER)
+        container_running(name)
     };
     if !up {
-        return Err(format!("The gateway container did not stay up; see docker logs {CONTAINER}."));
+        return Err(format!("The gateway container did not stay up; see docker logs {name}."));
     }
     // Installed either way; whether it reached SENTIENT is said (I16).
     sink(Progress::Step { name: format!("Checking the gateway connects to SENTIENT at {target}") });
-    if wait_connected(CONTAINER, 60) {
+    if wait_connected(name, 60) {
         sink(Progress::Done { message: format!("Sentient Gateway {version} is running and connected to SENTIENT.") });
     } else {
-        let why = last_connect_line(CONTAINER);
+        let why = last_connect_line(name);
         sink(Progress::Done { message: format!("Sentient Gateway {version} is installed and running, but it did not connect to SENTIENT at {target} within 60 seconds{why}. Check the host, port and access token on Gateway › Connection.") });
     }
     Ok(())
 }
 
-fn start(sink: &ProgressFn, version: &str, host: &str, port: u16, token: &str) -> Result<(), String> {
+fn start(sink: &ProgressFn, version: &str, settings: &Settings) -> Result<(), String> {
     #[cfg(windows)]
     {
-        let _ = (sink, version, host, port, token);
+        let _ = (sink, version, settings);
         Err("On Windows the gateway is installed as a service; use the Windows installer.".into())
     }
     #[cfg(not(windows))]
     {
+        let (host, port) = (&settings.host, settings.port);
+        let name = many::container_for(&settings.name);
+        // A container of this name is someone's: never replaced here.
+        if docker(&["inspect", "--format", "{{.Name}}", &name]).is_some_and(|(ok, _)| ok) {
+            return Err(format!("A container named {name} is there already: remove it first, or give this gateway another name."));
+        }
         let image = format!("{IMAGE}:{version}");
         sink(Progress::Step { name: format!("Pulling {image}") });
         super::run_stream(sink, &format!("docker pull {}", super::shell_quote(&image)))?;
         sink(Progress::Step { name: format!("Starting Sentient Gateway {version}") });
-        let _ = super::run(sink, &format!("docker rm -f {CONTAINER} >/dev/null 2>&1 || true"));
         let devices = serial_devices();
         if !devices.is_empty() {
             sink(Progress::Log { line: format!("Serial adapters for the gateway: {}", devices.iter().map(|d| d.path.as_str()).collect::<Vec<_>>().join(", ")) });
@@ -503,11 +540,17 @@ fn start(sink: &ProgressFn, version: &str, host: &str, port: u16, token: &str) -
         // The settings in a file only this account reads, for the one
         // `docker run`: Docker keeps them in the container's own
         // configuration (root's), and the file goes at once.
-        let env = write_env_file(&env_lines(host, port, token)?)?;
-        let r = super::run(sink, &run_command(&image, &env.to_string_lossy(), &devices));
+        let mut lines = env_lines(host, port, &settings.token)?;
+        // On the host network: its page on this computer only, on the port
+        // no other gateway has.
+        if let Some(p) = settings.page_port {
+            lines.extend(["ST_GW_UI=on".to_string(), format!("ST_GW_UI_LISTEN=127.0.0.1:{p}")]);
+        }
+        let env = write_env_file(&lines)?;
+        let r = super::run(sink, &run_command(&name, &settings.name, &image, &env.to_string_lossy(), &devices));
         let _ = std::fs::remove_file(&env);
         r?;
-        wait_running(sink, version, &format!("{host}:{port}"))
+        wait_running(sink, &name, version, &format!("{host}:{port}"))
     }
 }
 
@@ -938,22 +981,30 @@ pub fn take_over(sink: &ProgressFn, choice: ComposeChoice, name: Option<&str>) -
                 if !c.is_ours() {
                     return Err(format!("{n} is not a Sentient Gateway container."));
                 }
-                let managed = c.name == CONTAINER;
+                let managed = c.is_managed();
                 (c, managed)
             }
             None => find_container().ok_or("There is no gateway container to take over.")?,
         };
         if managed {
-            return Ok(format!("The gateway already runs as {CONTAINER}, managed here."));
-        }
-        if docker(&["inspect", "--format", "{{.Name}}", CONTAINER]).is_some_and(|(ok, _)| ok) {
-            return Err(format!("A container named {CONTAINER} is there already: remove it first."));
+            return Ok(format!("The gateway already runs as {}, managed here.", c.name));
         }
         let old = c.name.clone();
+        let there = |n: &str| docker(&["inspect", "--format", "{{.Name}}", n]).is_some_and(|(ok, _)| ok);
+        // The only one becomes `sentient-gateway`; beside others it keeps
+        // its own name in the new one.
+        let new = if there(CONTAINER) { taken_over_name(&old) } else { CONTAINER.to_string() };
+        let new = new.as_str();
+        if there(new) {
+            return Err(format!("A container named {new} is there already: remove it first."));
+        }
         sink(Progress::Step { name: format!("Reading {old}") });
         let current = inspect_spec(&old).ok_or_else(|| format!("The container {old} could not be read."))?;
         let (service, files, project) = compose_of(&old);
-        let mut spec = Spec { name: CONTAINER.to_string(), ..current.clone() };
+        let mut spec = Spec { name: new.to_string(), ..current.clone() };
+        spec.labels.retain(|(k, _)| k != LABEL_MANAGED && k != LABEL_NAME);
+        spec.labels.push((LABEL_MANAGED.into(), "true".into()));
+        spec.labels.push((LABEL_NAME.into(), old.clone()));
         if let Some(s) = &service {
             spec.aliases.push(s.clone());
         }
@@ -995,12 +1046,12 @@ pub fn take_over(sink: &ProgressFn, choice: ComposeChoice, name: Option<&str>) -
             }
             let put_back = |why: String| -> Result<(), String> {
                 sink(Progress::Log { line: format!("{old} is put back and started again.") });
-                let _ = docker(&["rm", "-f", CONTAINER]);
+                let _ = docker(&["rm", "-f", new]);
                 let _ = docker(&["rename", &kept, &old]);
                 let _ = docker(&["start", &old]);
                 Err(why)
             };
-            sink(Progress::Step { name: format!("Starting {CONTAINER}") });
+            sink(Progress::Step { name: format!("Starting {new}") });
             let args = run_args(&spec, &file);
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();
             match docker_all(&refs) {
@@ -1013,25 +1064,25 @@ pub fn take_over(sink: &ProgressFn, choice: ComposeChoice, name: Option<&str>) -
                     for l in out.lines().filter(|l| !l.trim().is_empty()).take(6) {
                         sink(Progress::Log { line: strip_ansi(l) });
                     }
-                    return put_back(format!("{CONTAINER} could not be started with {old}'s settings (the log says why); {old} runs again, unchanged."));
+                    return put_back(format!("{new} could not be started with {old}'s settings (the log says why); {old} runs again, unchanged."));
                 }
                 None => return put_back("Docker could not be run; the old container runs again, unchanged.".into()),
             }
             let up = (0..30).any(|_| {
                 std::thread::sleep(std::time::Duration::from_secs(1));
-                container_running(CONTAINER)
+                container_running(new)
             }) && {
                 std::thread::sleep(std::time::Duration::from_secs(4));
-                container_running(CONTAINER)
+                container_running(new)
             };
             if !up {
-                sink(Progress::Log { line: format!("{CONTAINER} did not stay up; its last lines:") });
-                if let Some((_, out)) = docker_all(&["logs", "--tail", "15", CONTAINER]) {
+                sink(Progress::Log { line: format!("{new} did not stay up; its last lines:") });
+                if let Some((_, out)) = docker_all(&["logs", "--tail", "15", new]) {
                     for l in out.lines() {
                         sink(Progress::Log { line: strip_ansi(l) });
                     }
                 }
-                return put_back(format!("{CONTAINER} did not stay up (its last lines are in the log); {old} runs again, unchanged."));
+                return put_back(format!("{new} did not stay up (its last lines are in the log); {old} runs again, unchanged."));
             }
             // Its volumes stay (no -v).
             let _ = docker(&["rm", &kept]);
@@ -1052,7 +1103,7 @@ pub fn take_over(sink: &ProgressFn, choice: ComposeChoice, name: Option<&str>) -
                 ComposeChoice::CommentOut => {
                     sink(Progress::Step { name: format!("Commenting out {svc} in {f}") });
                     let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M");
-                    let line = format!("Taken over by the SENTIENT Platform Manager on {stamp}: it runs as the container {CONTAINER} now.");
+                    let line = format!("Taken over by the SENTIENT Platform Manager on {stamp}: it runs as the container {new} now.");
                     let done = std::fs::read_to_string(f).map_err(|e| e.to_string()).and_then(|t| {
                         let new = comment_out_service(&t, svc, &line).ok_or_else(|| format!("no service {svc} in it"))?;
                         let bak = format!("{f}.spm-bak");
@@ -1070,7 +1121,17 @@ pub fn take_over(sink: &ProgressFn, choice: ComposeChoice, name: Option<&str>) -
                 }
             }
         }
-        Ok(format!("The gateway runs as {CONTAINER} now, managed here, with {old}'s settings and data.{note}"))
+        Ok(format!("The gateway runs as {new} now, managed here, with {old}'s settings and data.{note}"))
+    }
+}
+
+/// The container a taken-over one beside others becomes:
+/// `st-gateway-7f3a21` → `sentient-gateway-7f3a21`.
+fn taken_over_name(old: &str) -> String {
+    let rest = ["sentient-gateway", "st-gateway", "gateway"].iter().find_map(|p| old.strip_prefix(p)).unwrap_or(old);
+    match many::slug(rest).as_str() {
+        "" => format!("{CONTAINER}-2"),
+        s => format!("{CONTAINER}-{s}"),
     }
 }
 
@@ -1250,12 +1311,19 @@ pub fn ensure_data_volume(spec: &mut Spec) -> Option<String> {
     if kept {
         return None;
     }
-    spec.mounts.push((DATA_VOLUME.to_string(), dir.clone(), false, false));
-    Some(format!("A volume {DATA_VOLUME} keeps {dir} (the gateway's buffer and logs), which had none."))
+    let volume = data_volume(&spec.name);
+    spec.mounts.push((volume.clone(), dir.clone(), false, false));
+    Some(format!("A volume {volume} keeps {dir} (the gateway's buffer and logs), which had none."))
 }
 
 /// The volume [`ensure_data_volume`] adds.
 pub const DATA_VOLUME: &str = "st-gw-data";
+
+/// The data volume for the container `name` when it has none: its own, so
+/// two gateways never share a queue.
+fn data_volume(name: &str) -> String {
+    if name == CONTAINER || name.is_empty() { DATA_VOLUME.into() } else { format!("{}-data", many::volume_stem(name)) }
+}
 
 /// (address, port) of a listen value such as `0.0.0.0:8642`.
 fn listen_parts(l: &str) -> (String, u16) {
@@ -2019,7 +2087,7 @@ mod tests {
 
     #[test]
     fn the_run_line_passes_serial_adapters_with_their_group() {
-        let none = run_command("quakestring/sentient-gateway-rs:4.16.2", "/tmp/gw.env", &[]);
+        let none = run_command("sentient-gateway", "", "quakestring/sentient-gateway-rs:4.16.2", "/tmp/gw.env", &[]);
         assert!(!none.contains("--device") && !none.contains("--group-add"));
         assert!(none.contains("--network host --add-host host.docker.internal:host-gateway -v st-gw-config:/sentient_gateway/config"));
         let devs = [
@@ -2027,7 +2095,7 @@ mod tests {
             SerialDevice { path: "/dev/ttyACM0".into(), gid: 986 },
             SerialDevice { path: "/dev/ttyUSB3".into(), gid: 0 },
         ];
-        let line = run_command("quakestring/sentient-gateway-rs:4.16.2", "/tmp/gw.env", &devs);
+        let line = run_command("sentient-gateway", "", "quakestring/sentient-gateway-rs:4.16.2", "/tmp/gw.env", &devs);
         assert!(line.contains(" --device '/dev/serial/by-id/usb-Example_RS485_A1-if00-port0:/dev/serial/by-id/usb-Example_RS485_A1-if00-port0'"), "{line}");
         assert!(line.contains(" --device '/dev/ttyACM0:/dev/ttyACM0'") && line.contains(" --device '/dev/ttyUSB3:/dev/ttyUSB3'"));
         // One group, once; root's group never.
@@ -2038,7 +2106,7 @@ mod tests {
 
     #[test]
     fn the_run_line_carries_no_token() {
-        let line = run_command("quakestring/sentient-gateway-rs:4.16.2", "/tmp/gw.env", &[]);
+        let line = run_command("sentient-gateway", "", "quakestring/sentient-gateway-rs:4.16.2", "/tmp/gw.env", &[]);
         assert!(line.contains(" --env-file '/tmp/gw.env' "), "{line}");
         assert!(!line.contains("accessToken") && !line.contains("-e "), "{line}");
         let lines = env_lines("10.0.0.5", 1883, "Xk7pQ2mW9rTzL4vB8nYd").unwrap();
@@ -2204,7 +2272,33 @@ mod tests {
         let mut own = Spec { extra_hosts: vec!["host.docker.internal:10.0.0.1".into()], ..Spec::default() };
         assert!(!ensure_host_gateway(&mut own), "its own host.docker.internal stays");
         assert!(run_args(&s, "/e").join(" ").contains("--add-host host.docker.internal:host-gateway"));
-        assert!(run_command("img", "/e", &[]).contains("--add-host host.docker.internal:host-gateway"));
+        assert!(run_command("sentient-gateway", "", "img", "/e", &[]).contains("--add-host host.docker.internal:host-gateway"));
+    }
+
+    /// Several gateways: each its own container, volumes and name; the one
+    /// asked for or none, never another.
+    #[test]
+    fn a_further_gateway_shares_nothing() {
+        let line = run_command("sentient-gateway-water-plant", "Water plant", "img", "/e", &[]);
+        assert!(line.contains("--name sentient-gateway-water-plant ") && line.contains("-v st-gw-water-plant-config:/sentient_gateway/config -v st-gw-water-plant-data:"), "{line}");
+        assert!(line.contains("--label com.sentient.platform-manager.gateway=true --label 'com.sentient.platform-manager.gateway-name=Water plant'"), "{line}");
+        assert!(run_command("sentient-gateway", "", "img", "/e", &[]).contains("-v st-gw-config:/sentient_gateway/config -v st-gw-data:/sentient_gateway/data -v st-gw-logs:"));
+
+        let c = |name: &str, labelled| Container { name: name.into(), image: "quakestring/sentient-gateway-rs:4.19.1".into(), labelled, ..Container::default() };
+        let all = [c("st-gateway-7f3a21", false), c("sentient-gateway-water-plant", true)];
+        assert_eq!(pick(&all).map(|(c, m)| (c.name, m)), Some(("sentient-gateway-water-plant".to_string(), true)));
+        let asked = |n: &str| many::on(Some(n), || pick(&all)).map(|(c, m)| (c.name, m));
+        assert_eq!(asked("st-gateway-7f3a21"), Some(("st-gateway-7f3a21".to_string(), false)));
+        assert_eq!(asked("sentient-gateway"), None);
+        assert_eq!(asked("sentient-gateway.service"), None);
+
+        let row = "/sentient-gateway-water-plant\tquakestring/sentient-gateway-rs:4.19.0\t[]\ttrue\t\t\tst-gw-water-plant-config,\t4.19.0\tsha256:aa\ttrue\tWater plant\n";
+        let read = &parse_inspect(row)[0];
+        assert_eq!((read.labelled, read.title.as_deref()), (true, Some("Water plant")));
+        assert_eq!(taken_over_name("st-gateway-7f3a21"), "sentient-gateway-7f3a21");
+        assert_eq!(taken_over_name("plant-gw"), "sentient-gateway-plant-gw");
+        assert_eq!(taken_over_name("st-gateway"), "sentient-gateway-2");
+        assert_eq!(data_volume("sentient-gateway-water-plant"), "st-gw-water-plant-data");
     }
 
     /// Apply's plan: the typed host goes in a label for a bridge container

@@ -284,10 +284,16 @@ pub fn page(theme: &Theme, title: &'static str, summary: &'static str) -> Scroll
         )
 }
 
+/// A page with a title row of its own (a sub-page's [`back_title`]).
+pub fn page_headed(theme: &Theme, head: impl IntoElement) -> ScrollPage {
+    v_flex().id("page").flex_1().min_w_0().h_full().overflow_y_scrollbar().p(px(PAGE_PAD)).gap(px(GAP)).bg(theme.muted).child(head)
+}
+
 /// A page whose title row ends with an action (the remote pages' Read
 /// again), in the same place on every page.
 pub fn page_with(theme: &Theme, title: &'static str, summary: &'static str, action: impl IntoElement) -> ScrollPage {
-    v_flex().id("page").flex_1().min_w_0().h_full().overflow_y_scrollbar().p(px(PAGE_PAD)).gap(px(GAP)).bg(theme.muted).child(
+    page_headed(
+        theme,
         h_flex()
             .gap_3()
             .items_start()

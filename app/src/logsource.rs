@@ -565,6 +565,21 @@ mod tests {
 static PICK: std::sync::Mutex<Option<Source>> = std::sync::Mutex::new(None);
 static GO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The gateway whose log was asked for (its id), of several.
+static PICK_GATEWAY: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The log of one gateway, of several (None: the only one).
+pub fn request_gateway(id: Option<String>) {
+    if let Ok(mut p) = PICK_GATEWAY.lock() {
+        *p = id;
+    }
+    request(Source::Gateway);
+}
+
+pub fn take_pick_gateway() -> Option<String> {
+    PICK_GATEWAY.lock().ok().and_then(|mut p| p.take())
+}
+
 pub fn request(source: Source) {
     if let Ok(mut p) = PICK.lock() {
         *p = Some(source);

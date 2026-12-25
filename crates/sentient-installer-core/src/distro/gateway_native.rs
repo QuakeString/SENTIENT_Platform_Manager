@@ -135,7 +135,7 @@ pub fn found_unit() -> Option<Found> {
 
 /// The gateway's systemd unit name (for its journal and its controls).
 pub fn unit() -> Option<String> {
-    found_unit().map(|f| f.unit)
+    found_unit().map(|f| f.unit).filter(|u| crate::gateway_many::is_target(u))
 }
 
 /// A gateway process that no service started: (pid, program). Only a
@@ -244,6 +244,12 @@ fn read_settings(env: &[String], running: bool) -> (Option<String>, Option<u16>,
 }
 
 pub fn status() -> Status {
+    let s = status_here();
+    // Another gateway was asked for (crate::gateway_many::on).
+    if crate::gateway_many::is_target(&s.id()) { s } else { Status::default() }
+}
+
+fn status_here() -> Status {
     if let Some(f) = found_unit() {
         let running = out("systemctl", &["is-active", &f.unit]).is_some_and(|s| s.trim() == "active");
         let (host, port, page_url, config_unreadable) = read_settings(&unit_environment(&f.unit), running);
@@ -491,7 +497,12 @@ pub fn install(sink: &ProgressFn, offer: &Offer, settings: &Settings) -> Result<
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     sink(Progress::Step { name: format!("Starting Sentient Gateway {}", offer.version) });
     let port = settings.port.to_string();
-    crate::gateway_settings::run_with_stdin(PROGRAMS[0], &["--install", "--host", &settings.host, "--port", &port, "--token", "-"], &settings.token)
+    let mut args = vec!["--install", "--host", &settings.host, "--port", &port, "--token", "-"];
+    let listen = settings.page_port.map(|p| format!("127.0.0.1:{p}"));
+    if let Some(l) = &listen {
+        args.extend(["--ui", "--ui-listen", l]);
+    }
+    crate::gateway_settings::run_with_stdin(PROGRAMS[0], &args, &settings.token)
         .map_err(|e| format!("The gateway's package is installed, but its connection could not be set: {e}"))?;
     if !stays_up() {
         return Err(format!("The gateway service {UNIT} did not stay up; see its log (Gateway, Logs)."));

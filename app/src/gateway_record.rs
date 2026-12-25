@@ -173,7 +173,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
         let dir = std::env::temp_dir().join(format!("spm-gw-stage-{}", std::process::id()));
         let path = dir.join("gateway-install.secret");
-        let s = crate::remote::GatewaySecrets { token: "Xk7pQ2mW9rTzL4vB8nYd".into(), ui_password: String::new() };
+        let s = crate::remote::GatewaySecrets { token: "Xk7pQ2mW9rTzL4vB8nYd".into(), ..Default::default() };
         stage_secrets_at(&path, &s).unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(take_staged_at(&path).unwrap().token, "Xk7pQ2mW9rTzL4vB8nYd");

@@ -36,7 +36,8 @@ pub const CHECKS: &str = "Docker containers, running or stopped, of the image qu
 #[cfg(windows)]
 const SERVICE: &str = "SentientGateway";
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Status {
     pub installed: bool,
     pub version: Option<String>,
@@ -79,6 +80,8 @@ pub struct Status {
     pub legacy: Option<String>,
     /// That container's image (its tag is the older gateway's version).
     pub legacy_image: Option<String>,
+    /// The name it was given when it was installed (a container's label).
+    pub title: Option<String>,
 }
 
 impl Status {
@@ -217,6 +220,12 @@ pub struct Settings {
     pub token: String,
     /// The local page's administrator password (empty: set it later).
     pub ui_password: String,
+    /// Its name among the gateways here (crate::gateway_many); a container
+    /// and its volumes are named after it. Empty: the only one's name.
+    pub name: String,
+    /// The local page's port on this computer (Linux). None: as the gateway
+    /// has it by itself (8642 for a service; no page for a container).
+    pub page_port: Option<u16>,
 }
 
 /// A gateway release offered on the channel.
@@ -369,7 +378,7 @@ pub fn status() -> Status {
     #[cfg(windows)]
     {
         // The service first; else a gateway container in Docker Desktop.
-        let s = windows::status();
+        let s = if crate::gateway_many::is_target(crate::gateway_many::WINDOWS_ID) { windows::status() } else { Status::default() };
         if s.installed {
             Status { legacy: crate::distro::gateway_docker::legacy(), legacy_image: None, ..s }
         } else {
@@ -394,6 +403,12 @@ pub fn install(sink: &ProgressFn, offer: &Offer, settings: &Settings, runs_as: c
     }
     #[cfg(not(windows))]
     {
+        // Beside the gateways here: nothing of theirs is shared.
+        let others: Vec<_> = crate::gateway_many::all().into_iter().map(|s| (crate::gateway_many::More::read(&s), s)).map(|(m, s)| (s, m)).collect();
+        let container = (runs_as == crate::gateway_package::RunsAs::Docker).then(|| crate::gateway_many::container_for(&settings.name));
+        if let Some(why) = crate::gateway_many::conflict(&others, container.as_deref(), &settings.token, settings.page_port, &crate::gateway_many::port_free) {
+            return Err(why);
+        }
         match runs_as {
             crate::gateway_package::RunsAs::Native => crate::distro::gateway_native::install(sink, offer, settings),
             crate::gateway_package::RunsAs::Docker => crate::distro::gateway_docker::install(sink, &offer.version, settings),
@@ -405,7 +420,7 @@ pub fn install(sink: &ProgressFn, offer: &Offer, settings: &Settings, runs_as: c
 pub fn update(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
     #[cfg(windows)]
     {
-        if windows::status().installed {
+        if status().kind() == "windows-service" {
             windows::install(sink, offer, None)
         } else {
             crate::distro::gateway_docker::update(sink, &offer.version)
@@ -426,6 +441,11 @@ pub fn update(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
         }
         crate::distro::gateway_docker::update(sink, &offer.version)
     }
+}
+
+/// Update the gateway `id` only: the others keep running on their versions.
+pub fn update_one(sink: &ProgressFn, offer: &Offer, id: Option<&str>) -> Result<(), String> {
+    crate::gateway_many::on(id, || update(sink, offer))
 }
 
 /// The gateway release `version` (any channel): what a server is asked to
@@ -537,7 +557,7 @@ pub fn read_log_dir(dir: &std::path::Path, tail: usize, since: Option<&str>) -> 
 pub fn control(sink: &ProgressFn, action: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
-        if windows::status().installed {
+        if status().kind() == "windows-service" {
             windows::control(sink, action)
         } else {
             crate::distro::gateway_docker::control(sink, action)
@@ -575,7 +595,7 @@ fn service_program(qc: &str) -> Option<String> {
 pub fn remove(sink: &ProgressFn, keep_data: bool, remove_image: bool) -> Result<String, String> {
     #[cfg(windows)]
     {
-        if windows::status().installed {
+        if status().kind() == "windows-service" {
             return windows::remove(sink, keep_data);
         }
         crate::distro::gateway_docker::remove(sink, keep_data, remove_image)

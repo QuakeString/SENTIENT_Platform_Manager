@@ -289,6 +289,15 @@ pub struct Found {
     pub at: u64,
 }
 
+/// The version the gateway notice compares with: the only gateway's, or of
+/// several the oldest of those updated from here. None: no gateway;
+/// empty: its version is not known.
+fn oldest(all: Vec<gateway::Status>) -> Option<String> {
+    let several = all.len() > 1;
+    let ours = all.into_iter().filter(|s| !several || s.managed || gateway::packaged_service(s));
+    ours.map(|s| s.version.unwrap_or_default()).min_by(|a, b| a.is_empty().cmp(&b.is_empty()).then_with(|| releases::compare(a, b)))
+}
+
 /// Look on the channel. Blocking: run it in the background.
 /// `installed` is SENTIENT's version here (None when it is not installed);
 /// `native` says whether this computer needs a package for its system.
@@ -392,7 +401,7 @@ pub fn check_with(channel: Channel, installed: Option<String>, native: bool, for
         gateway_versions,
         compatibility: sentient_installer_core::compatibility::Compatibility::current(force),
         gateway_older: !here.installed && here.legacy.is_some() && !cfg!(windows),
-        gateway_installed: here.installed.then(|| here.version.unwrap_or_default()),
+        gateway_installed: oldest(sentient_installer_core::gateway_many::all()),
         stale,
         at: now(),
     }
@@ -988,5 +997,20 @@ mod manager_offer_tests {
         all.push(rel("spm-v0.8.0", false));
         assert_eq!(newest_manager(&all, Channel::Stable, "0.8.0-rc11").map(|o| o.version).as_deref(), Some("0.8.0"));
         assert_eq!(newest_manager(&shared_repository(), Channel::Nightly, "0.8.0-rc9").map(|o| o.version).as_deref(), Some("0.8.0-rc11"));
+    }
+}
+
+#[cfg(test)]
+mod gateway_tests {
+    use super::oldest;
+    use sentient_installer_core::gateway::Status;
+
+    /// Several gateways: the notice follows the oldest one updated here.
+    #[test]
+    fn the_notice_follows_the_oldest_gateway() {
+        let g = |v: &str, managed: bool| Status { installed: true, managed, container: Some("gw".into()), version: Some(v.into()).filter(|v: &String| !v.is_empty()), ..Status::default() };
+        assert_eq!(oldest(vec![]), None);
+        assert_eq!(oldest(vec![g("4.16.0", false)]).as_deref(), Some("4.16.0"));
+        assert_eq!(oldest(vec![g("4.19.1", true), g("4.18.7", true), g("4.10.0", false), g("", true)]).as_deref(), Some("4.18.7"));
     }
 }

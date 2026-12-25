@@ -1647,6 +1647,45 @@ fn windows_put_script(path: &str) -> String {
     format!("$l = [Console]::In.ReadLine(); [IO.File]::WriteAllText('{}', [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($l.Trim())))", path.replace('\'', "''"))
 }
 
+/// Every gateway on the server (its agent's `gateway-list-json`). An agent
+/// from before several gateways says only the one it knows of, without an
+/// id to name it by ([`crate::gateways::one`] is then left out).
+pub fn gateways(inst: &Instance) -> Result<(crate::gateways::List, bool), String> {
+    #[cfg(debug_assertions)]
+    if let Some(p) = std::env::var_os("SPM_DEBUG_REMOTE_GATEWAYS") {
+        let t = std::fs::read_to_string(p).map_err(|e| e.to_string())?;
+        return serde_json::from_str(&t).map(|l| (l, true)).map_err(|e| e.to_string());
+    }
+    // Screens: a canned gateway stands for all.
+    if !(cfg!(debug_assertions) && std::env::var_os("SPM_DEBUG_REMOTE_GATEWAY").is_some()) {
+        match spm_job(inst, "gateway-list-json") {
+            Ok(out) => {
+                let line = out.lines().rev().find_map(|l| l.trim().strip_prefix(crate::headless::GW_LIST_LINE).map(str::to_string)).ok_or(t!("The server's Platform Manager gave no gateway state."))?;
+                return serde_json::from_str(&line).map(|l| (l, true)).map_err(|e| t!("The gateway settings could not be read: {error}", error = e));
+            }
+            Err(e) if e == AGENT_OLD => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let kv = gateway(inst)?;
+    Ok((crate::gateways::List::of_line(&|k| kv.get(k).cloned().unwrap_or_default()), false))
+}
+
+/// Rename a gateway on the server (its name on standard input).
+pub fn gateway_rename(inst: &Instance, id: &str, name: &str) -> Result<String, String> {
+    let argv = ["--json", "gateway-one", id, "gateway-rename"].map(String::from).to_vec();
+    let out = job_on_stdin(inst, &argv, &format!("{}\n", name.replace(['\n', '\r'], " ")))?;
+    job_answer(true, &out, "")
+}
+
+/// `job` for the gateway `id` as spm_job's command line has it.
+fn one_word(id: Option<&str>, job: &str) -> String {
+    match id {
+        Some(id) => format!("gateway-one '{}' {job}", id.replace('\'', "")),
+        None => job.to_string(),
+    }
+}
+
 /// The gateway on the server (`gateway-status` there): key → value.
 pub fn gateway(inst: &Instance) -> Result<HashMap<String, String>, String> {
     #[cfg(debug_assertions)]
@@ -1665,7 +1704,7 @@ pub fn gateway(inst: &Instance) -> Result<HashMap<String, String>, String> {
 
 /// The server's gateway settings, without secrets (the agent's
 /// `gateway-settings-json`, crate::manager::gateway_settings).
-pub fn gateway_settings(inst: &Instance) -> Result<sentient_installer_core::gateway_settings::GwSettings, String> {
+pub fn gateway_settings(inst: &Instance, id: Option<&str>) -> Result<sentient_installer_core::gateway_settings::GwSettings, String> {
     #[cfg(debug_assertions)]
     if let Some(name) = std::env::var("SPM_DEBUG_REMOTE_GATEWAY_SETTINGS").ok().or_else(|| std::env::var("SPM_DEBUG_REMOTE_GATEWAY").ok()) {
         #[cfg(feature = "gui")]
@@ -1674,7 +1713,7 @@ pub fn gateway_settings(inst: &Instance) -> Result<sentient_installer_core::gate
         }
         let _ = name;
     }
-    let out = spm_job(inst, "gateway-settings-json")?;
+    let out = spm_job(inst, &one_word(id, "gateway-settings-json"))?;
     settings_of_output(&out)
 }
 
@@ -1687,8 +1726,8 @@ pub fn settings_of_output(out: &str) -> Result<sentient_installer_core::gateway_
 /// Set the server's gateway page password: the agent's
 /// `gateway-ui-password`, the password as one line on its standard input
 /// (never on a command line, in a file or in a log). Waits for the answer.
-pub fn gateway_ui_password(inst: &Instance, password: &str) -> Result<String, String> {
-    let argv: Vec<String> = ["--json", "gateway-ui-password"].iter().map(|a| a.to_string()).collect();
+pub fn gateway_ui_password(inst: &Instance, id: Option<&str>, password: &str) -> Result<String, String> {
+    let argv: Vec<String> = std::iter::once("--json".to_string()).chain(crate::gateways::one(id, vec!["gateway-ui-password".into()])).collect();
     let input = Some(format!("{password}\n"));
     let (ok, out, err) = match conn::call(inst, serve::Work::Job(argv.clone()), input.clone()) {
         Ok((_, r)) => (r.code == Some(0), r.out, r.err),
@@ -1700,8 +1739,8 @@ pub fn gateway_ui_password(inst: &Instance, password: &str) -> Result<String, St
 
 /// Test the server's gateway connection to SENTIENT (the agent's
 /// `gateway-test`; it prints nothing of the credentials).
-pub fn gateway_test(inst: &Instance) -> Result<String, String> {
-    let argv: Vec<String> = ["--json", "gateway-test"].iter().map(|a| a.to_string()).collect();
+pub fn gateway_test(inst: &Instance, id: Option<&str>) -> Result<String, String> {
+    let argv: Vec<String> = std::iter::once("--json".to_string()).chain(crate::gateways::one(id, vec!["gateway-test".into()])).collect();
     let (ok, out, err) = match conn::call(inst, serve::Work::Job(argv.clone()), None) {
         Ok((_, r)) => (r.code == Some(0), r.out, r.err),
         Err(conn::Fail::Err(e)) => return Err(e),
@@ -2126,14 +2165,23 @@ pub fn logs(inst: &Instance, lines: u32) -> Result<String, String> {
     spm_job(inst, &format!("logs {lines}"))
 }
 
+/// Which gateway's log: read only, so an older agent that passes it over
+/// does no harm.
+fn log_gateway(source: crate::logsource::Source, id: Option<&str>) -> String {
+    match id.filter(|_| source == crate::logsource::Source::Gateway) {
+        Some(id) => format!(" --gateway '{}'", id.replace('\'', "")),
+        None => String::new(),
+    }
+}
+
 /// One log source on the server: the last `lines`, or since midnight with
 /// `today` (crate::logsource).
-pub fn logs_from(inst: &Instance, source: crate::logsource::Source, lines: u32, today: bool) -> Result<String, String> {
+pub fn logs_from(inst: &Instance, source: crate::logsource::Source, gateway: Option<&str>, lines: u32, today: bool) -> Result<String, String> {
     #[cfg(debug_assertions)]
     if let Some(t) = std::env::var_os("SPM_DEBUG_REMOTE_LOGS") {
         return std::fs::read_to_string(std::path::Path::new(&t).join(format!("{}.log", source.key()))).map_err(|_| t!("Could not read the {source} log.", source = source.label()));
     }
-    spm_job(inst, &format!("logs {lines} --source {}{}", source.key(), if today { " --today" } else { "" }))
+    spm_job(inst, &format!("logs {lines} --source {}{}{}", source.key(), log_gateway(source, gateway), if today { " --today" } else { "" }))
 }
 
 /// Follow a server's log ([`crate::logfollow`] there, `--job logs-follow`):
@@ -2141,8 +2189,12 @@ pub fn logs_from(inst: &Instance, source: crate::logsource::Source, lines: u32, 
 /// it, over the open connection, until `going` says no. Err: it cannot be
 /// followed this way (no connection, an older agent) or the follow ended;
 /// the Logs page then reads again every few seconds.
-pub fn logs_follow(inst: &Instance, source: crate::logsource::Source, emit: &mut dyn FnMut(&str) -> bool, going: &dyn Fn() -> bool) -> Result<(), String> {
-    let mut st = match conn::stream(inst, vec!["logs-follow".into(), "--source".into(), source.key().into()]) {
+pub fn logs_follow(inst: &Instance, source: crate::logsource::Source, gateway: Option<&str>, emit: &mut dyn FnMut(&str) -> bool, going: &dyn Fn() -> bool) -> Result<(), String> {
+    let mut args = vec!["logs-follow".to_string(), "--source".into(), source.key().into()];
+    if let Some(id) = gateway.filter(|_| source == crate::logsource::Source::Gateway) {
+        args.extend(["--gateway".into(), id.to_string()]);
+    }
+    let mut st = match conn::stream(inst, args) {
         Ok(st) => st,
         Err(conn::Fail::PerCall) => return Err(t!("The server's agent does not follow logs.").into()),
         Err(conn::Fail::Err(e)) => return Err(e),
@@ -2171,8 +2223,8 @@ pub fn logs_follow(inst: &Instance, source: crate::logsource::Source, emit: &mut
 
 /// A whole log written gzipped to a temporary file on the server for
 /// download (`logs-file`): (its path there, log bytes, file bytes).
-pub fn logs_file(inst: &Instance, source: crate::logsource::Source, lines: u32, today: bool) -> Result<(String, u64, u64), String> {
-    let out = spm_job(inst, &format!("logs-file {lines} --source {}{}", source.key(), if today { " --today" } else { "" }))?;
+pub fn logs_file(inst: &Instance, source: crate::logsource::Source, gateway: Option<&str>, lines: u32, today: bool) -> Result<(String, u64, u64), String> {
+    let out = spm_job(inst, &format!("logs-file {lines} --source {}{}{}", source.key(), log_gateway(source, gateway), if today { " --today" } else { "" }))?;
     let v: serde_json::Value = out.lines().rev().find_map(|l| serde_json::from_str(l.trim()).ok()).ok_or(t!("The server did not say where it saved the log."))?;
     let path = v["path"].as_str().ok_or(t!("The server did not say where it saved the log."))?.to_string();
     Ok((path, v["bytes"].as_u64().unwrap_or(0), v["packed"].as_u64().unwrap_or(0)))
@@ -2389,6 +2441,14 @@ fn job_on_stdin(inst: &Instance, argv: &[String], input: &str) -> Result<String,
 // Install the gateway on the server (crate::manager::remote_pages)
 // ---------------------------------------------------------------------------
 
+/// How a gateway install runs it on the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GatewayInstall {
+    Native,
+    Docker,
+    Windows,
+}
+
 /// The secrets of a gateway install: they travel on the agent's standard
 /// input (`gateway-install-secrets`) and are written only on the server.
 #[derive(Clone, Serialize, Deserialize, Default)]
@@ -2396,6 +2456,12 @@ pub struct GatewaySecrets {
     pub token: String,
     #[serde(default)]
     pub ui_password: String,
+    /// Not secret, and with them because a name has spaces: the gateway's
+    /// name and its local page's port (`gateway-add`).
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub page_port: Option<u16>,
 }
 
 /// Never printed: a log line or a panic message must not carry them.
@@ -2408,11 +2474,14 @@ impl std::fmt::Debug for GatewaySecrets {
 /// The install job's arguments: what the command line may carry (the
 /// platform's host and port, the release), never a secret ([`GatewaySecrets`]
 /// went ahead on standard input, `--staged` takes them there).
-/// `native`: from the gateway's package, a job of its own name: an agent too
-/// old for it refuses it, where an option would be passed over and Docker
-/// used.
-pub fn gateway_install_args(host: &str, port: u16, version: &str, native: bool) -> Vec<String> {
-    let mut a = vec![if native { "gateway-install-native" } else { "gateway-install" }.to_string(), host.to_string(), port.to_string()];
+/// On Linux a job of its own name (`gateway-add`): an agent too old for a
+/// gateway beside others refuses it, where it would replace the one there.
+pub fn gateway_install_args(host: &str, port: u16, version: &str, how: GatewayInstall) -> Vec<String> {
+    let job = if how == GatewayInstall::Windows { "gateway-install" } else { "gateway-add" };
+    let mut a = vec![job.to_string(), host.to_string(), port.to_string()];
+    if how == GatewayInstall::Native {
+        a.push("--native".into());
+    }
     if !version.is_empty() {
         a.push("--version".into());
         a.push(version.to_string());
@@ -2424,14 +2493,14 @@ pub fn gateway_install_args(host: &str, port: u16, version: &str, native: bool) 
 /// Install the gateway on the server: the secrets on the agent's standard
 /// input first (kept there in a file only root reads; on Windows only SYSTEM
 /// and the Administrators), then the install as a job of its own (the
-/// gateway's package (`native`) or Docker on Linux, its installer on
+/// gateway's package or Docker on Linux, its installer on
 /// Windows), followed to its end. Blocking.
-pub fn gateway_install(inst: &Instance, host: &str, port: u16, version: &str, native: bool, secrets: GatewaySecrets, sink: &ProgressFn) -> Result<(), String> {
+pub fn gateway_install(inst: &Instance, host: &str, port: u16, version: &str, how: GatewayInstall, secrets: GatewaySecrets, sink: &ProgressFn) -> Result<(), String> {
     let line = serde_json::to_string(&secrets).map_err(|e| e.to_string())?;
     drop(secrets);
     job_on_stdin(inst, &["--json".to_string(), "gateway-install-secrets".to_string()], &format!("{line}\n"))?;
     drop(line);
-    let args = gateway_install_args(host, port, version, native);
+    let args = gateway_install_args(host, port, version, how);
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     start_job(inst, &a).and_then(|id| follow(inst, &id, sink))
 }
@@ -3099,10 +3168,11 @@ mod tests {
     fn the_gateway_install_argv_has_no_secret() {
         let token = "Xk7pQ2mW9rTzL4vB8nYd";
         let pw = "Page-Pw-2718";
-        let secrets = super::GatewaySecrets { token: token.into(), ui_password: pw.into() };
-        let argv = super::gateway_install_args("192.168.2.10", 1883, "4.16.2", false);
+        let secrets = super::GatewaySecrets { token: token.into(), ui_password: pw.into(), ..Default::default() };
+        let argv = super::gateway_install_args("192.168.2.10", 1883, "4.16.2", GatewayInstall::Windows);
         assert_eq!(argv, vec!["gateway-install", "192.168.2.10", "1883", "--version", "4.16.2", "--staged"]);
-        assert_eq!(super::gateway_install_args("192.168.2.10", 1883, "4.16.2", true)[0], "gateway-install-native");
+        assert_eq!(super::gateway_install_args("192.168.2.10", 1883, "4.16.2", GatewayInstall::Native)[..4], ["gateway-add", "192.168.2.10", "1883", "--native"]);
+        assert!(!super::gateway_install_args("a", 1883, "", GatewayInstall::Docker).contains(&"--native".to_string()));
         assert!(argv.iter().all(|a| !a.contains(token) && !a.contains(pw)), "{argv:?}");
         // The secrets themselves never print.
         assert!(!format!("{secrets:?}").contains(token) && !format!("{secrets:?}").contains(pw));
@@ -3249,7 +3319,7 @@ mod tests {
     /// line the agent with the host, port and release only, each quoted.
     #[test]
     fn the_windows_gateway_install_runs_as_a_task_with_no_secret() {
-        let argv = gateway_install_args("192.168.2.10", 1883, "4.16.3", false);
+        let argv = gateway_install_args("192.168.2.10", 1883, "4.16.3", GatewayInstall::Windows);
         let a: Vec<&str> = argv.iter().map(String::as_str).collect();
         assert_eq!(win_run_for(&a, false), WinRun::System);
         assert_eq!(win_run_for(&a, true), WinRun::UserTask);
@@ -3603,7 +3673,7 @@ mod tests {
         ready(&inst).unwrap();
         let token = "e2e-gw-token-7Qx2Lp9V".to_string();
         let page = "e2e-page-Pw-3kT8".to_string();
-        gateway_install(&inst, "192.168.122.1", 1883, &version, false, GatewaySecrets { token: token.clone(), ui_password: page.clone() }, &sink).unwrap();
+        gateway_install(&inst, "192.168.122.1", 1883, &version, GatewayInstall::Windows, GatewaySecrets { token: token.clone(), ui_password: page.clone(), ..Default::default() }, &sink).unwrap();
         let svc = win::ps(&inst, "(Get-Service SentientGateway).Status").unwrap();
         eprintln!("service: {}", svc.trim());
         assert!(svc.contains("Running"), "{svc}");
@@ -3654,14 +3724,14 @@ mod tests {
         eprintln!("before: {before:?}");
         assert_eq!(before["installed"], "false");
         assert!(!native || !before["native"].starts_with("no/"), "{}", before["native"]);
-        gateway_install(&inst, &to, 1883, &version, native, GatewaySecrets { token: token.clone(), ui_password: String::new() }, &sink).unwrap();
+        gateway_install(&inst, &to, 1883, &version, if native { GatewayInstall::Native } else { GatewayInstall::Docker }, GatewaySecrets { token: token.clone(), ..Default::default() }, &sink).unwrap();
         let after = gateway(&inst).unwrap();
         eprintln!("after: {after:?}");
         assert_eq!((after["kind"].as_str(), after["running"].as_str(), after["version"].as_str()), (if native { "service" } else { "docker" }, "true", version.as_str()));
         assert_eq!(after["host"], to);
         assert!(after["recorded"] == "true" || after["managed"] == "true");
         // A container's read may not say (None).
-        let connected = gateway_settings(&inst).unwrap().connected;
+        let connected = gateway_settings(&inst, None).unwrap().connected;
         assert!(connected == Some(true) || (!native && connected.is_none()), "{connected:?}");
         // The token to look for in a file: sudo logs its command line. The
         // host is looked for the same way, to know the search finds things.
@@ -3805,7 +3875,7 @@ mod tests {
         .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         // A log that cannot be read is an error for the page, never a line.
-        let e = logs_from(inst, crate::logsource::Source::Sentient, 10, false).unwrap_err();
+        let e = logs_from(inst, crate::logsource::Source::Sentient, None, 10, false).unwrap_err();
         assert!(e.contains("Could not read"), "{e}");
         assert!(log_sources(inst).unwrap().contains(&crate::logsource::Source::Database));
         let b = backups(inst).unwrap();

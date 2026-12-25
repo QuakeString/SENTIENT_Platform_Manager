@@ -45,6 +45,25 @@ pub type LoadFn = Arc<dyn Fn(Source, u32, bool) -> Result<String, String> + Send
 pub type FollowFn = Arc<dyn Fn(Source, &mut dyn FnMut(&str) -> bool, &dyn Fn() -> bool) -> Result<(), String> + Send + Sync>;
 /// The sources there are, or why they could not be read.
 pub type SourcesFn = Arc<dyn Fn() -> Result<Vec<Source>, String> + Send + Sync>;
+/// The gateways there, each its id and name: a choice under Gateway when
+/// there are several.
+pub type GatewaysFn = Arc<dyn Fn() -> Vec<(String, String)> + Send + Sync>;
+/// The gateway chosen, for the reads (None: the only one).
+type ChosenGateway = Arc<std::sync::Mutex<Option<String>>>;
+
+/// Which of the gateways `l` shows: the one chosen before while it is
+/// there, else the first; one alone needs no choice.
+fn chosen_of(l: &[(String, String)], before: Option<String>) -> Option<String> {
+    if l.len() < 2 {
+        return None;
+    }
+    before.filter(|b| l.iter().any(|(id, _)| id == b)).or_else(|| l.first().map(|(id, _)| id.clone()))
+}
+
+fn chosen(g: &ChosenGateway) -> Option<String> {
+    g.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// A longer read of one source written into a file as it comes (Save log):
 /// (source, lines, today, out, progress, going(bytes) false = cancel) →
 /// the log's bytes. Never holds a whole day's log in memory.
@@ -71,6 +90,7 @@ struct Kept {
     key: String,
     sources: Vec<Source>,
     pick: Option<Source>,
+    gateway: Option<String>,
     levels: Levels,
     lines: Vec<Line>,
     follow: bool,
@@ -98,7 +118,7 @@ impl Drop for LogView {
         if self.lines.is_empty() {
             return;
         }
-        let k = Kept { key, sources: std::mem::take(&mut self.sources), pick: self.pick, levels: self.levels, lines: std::mem::take(&mut self.lines), follow: self.follow };
+        let k = Kept { key, sources: std::mem::take(&mut self.sources), pick: self.pick, gateway: chosen(&self.gateway), levels: self.levels, lines: std::mem::take(&mut self.lines), follow: self.follow };
         // (Not while the thread ends: nothing opens again then.)
         let _ = KEPT.try_with(|c| *c.borrow_mut() = Some(k));
     }
@@ -122,6 +142,9 @@ pub struct LogView {
     sources: Vec<Source>,
     /// None: All.
     pick: Option<Source>,
+    gateways_fn: Option<GatewaysFn>,
+    gateways: Vec<(String, String)>,
+    gateway: ChosenGateway,
     levels: Levels,
     lines: Vec<Line>,
     filter: Entity<InputState>,
@@ -261,6 +284,9 @@ impl LogView {
             sources_fn,
             sources: vec![Source::Sentient],
             pick: Some(Source::Sentient),
+            gateways_fn: None,
+            gateways: Vec::new(),
+            gateway: ChosenGateway::default(),
             levels: Levels::All,
             lines: Vec::new(),
             filter,
@@ -314,25 +340,32 @@ impl LogView {
     /// gateway's when one runs here (also on a gateway-only computer).
     pub fn local(record: Option<InstallationRecord>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let key = record_key(record.as_ref());
+        // Each read is of the gateway chosen (its thread's target).
+        use sentient_installer_core::gateway_many::on;
+        let gateway = ChosenGateway::default();
+        let (g1, g2, g3) = (gateway.clone(), gateway.clone(), gateway.clone());
         let r1 = record.clone();
-        let load: LoadFn = Arc::new(move |s, n, today| Ok(logsource::read(r1.as_ref(), s, n, today)));
+        let load: LoadFn = Arc::new(move |s, n, today| Ok(on(chosen(&g1).as_deref(), || logsource::read(r1.as_ref(), s, n, today))));
         let r2 = record.clone();
         let save: SaveFn = Arc::new(move |s, n, today, out, sink, going| {
             sink(sentient_installer_core::progress::Progress::Step { name: t!("Reading the log").into() });
-            logsource::read_to(r2.as_ref(), s, n, today, out, going)
+            on(chosen(&g2).as_deref(), || logsource::read_to(r2.as_ref(), s, n, today, out, going))
         });
         let r3 = record.clone();
-        let follow: FollowFn = Arc::new(move |s, emit, going| crate::logfollow::follow(r3.as_ref(), s, emit, going));
+        let follow: FollowFn = Arc::new(move |s, emit, going| on(chosen(&g3).as_deref(), || crate::logfollow::follow(r3.as_ref(), s, emit, going)));
         let sources: SourcesFn = Arc::new(move || Ok(logsource::available(record.as_ref())));
         let mut v = Self::new(load, sources, window, cx);
         v.save_fn = save;
         v.follow_fn = Some(follow);
+        v.gateway = gateway;
+        v.gateways_fn = Some(Arc::new(|| crate::gateways::brief().items.iter().map(|i| (i.id(), i.name.clone())).collect()));
         v.shown_on = Some(super::Page::Logs);
         // A window opened again: the lines shown before, at once (the
         // first read, not run yet, reads them again behind them).
         if let Some(k) = KEPT.with(|c| take_kept(&mut c.borrow_mut(), &key)) {
             v.sources = k.sources;
             v.pick = k.pick;
+            *v.gateway.lock().unwrap_or_else(|e| e.into_inner()) = k.gateway;
             v.levels = k.levels;
             v.lines = k.lines;
             v.follow = k.follow;
@@ -371,14 +404,24 @@ impl LogView {
 
     /// A remote server's logs, read through its agent.
     pub fn remote(inst: crate::remote::Instance, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let gateway = ChosenGateway::default();
+        let (g1, g2, g3) = (gateway.clone(), gateway.clone(), gateway.clone());
         let i1 = inst.clone();
-        let load: LoadFn = Arc::new(move |s, n, today| crate::remote::logs_from(&i1, s, n, today));
+        let load: LoadFn = Arc::new(move |s, n, today| crate::remote::logs_from(&i1, s, chosen(&g1).as_deref(), n, today));
         let i2 = inst.clone();
-        let save: SaveFn = Arc::new(move |s, n, today, out, sink, going| remote_save(&i2, s, n, today, out, sink, going));
+        let save: SaveFn = Arc::new(move |s, n, today, out, sink, going| remote_save(&i2, s, chosen(&g2), n, today, out, sink, going));
         let i3 = inst.clone();
-        let follow: FollowFn = Arc::new(move |s, emit, going| crate::remote::logs_follow(&i3, s, emit, going));
+        let follow: FollowFn = Arc::new(move |s, emit, going| crate::remote::logs_follow(&i3, s, chosen(&g3).as_deref(), emit, going));
+        let i4 = inst.clone();
         let sources: SourcesFn = Arc::new(move || crate::remote::log_sources(&inst));
         let mut v = Self::new(load, sources, window, cx);
+        v.gateway = gateway;
+        // (An agent from before several gateways knows one, not by id.)
+        v.gateways_fn = Some(Arc::new(move || match crate::remote::gateways(&i4) {
+            Ok((l, true)) => l.items.iter().map(|i| (i.id(), i.name.clone())).collect(),
+            _ => Vec::new(),
+        }));
+        v.read_sources(cx);
         v.save_fn = save;
         // Screens read canned logs: nothing to follow.
         if !(cfg!(debug_assertions) && std::env::var_os("SPM_DEBUG_REMOTE_LOGS").is_some()) {
@@ -387,11 +430,28 @@ impl LogView {
         v
     }
 
+    /// The gateways there are: of several, one is always chosen.
+    fn set_gateways(&mut self, l: Vec<(String, String)>) {
+        let mut g = self.gateway.lock().unwrap_or_else(|e| e.into_inner());
+        *g = chosen_of(&l, g.take());
+        drop(g);
+        self.gateways = l;
+    }
+
     fn read_sources(&mut self, cx: &mut Context<Self>) {
         let f = self.sources_fn.clone();
+        let g = self.gateways_fn.clone();
         cx.spawn(async move |this, cx| {
-            let got = cx.background_executor().spawn(async move { f() }).await;
+            let (got, gateways) = cx
+                .background_executor()
+                .spawn(async move {
+                    let got = f();
+                    let some = got.as_ref().is_ok_and(|s| s.contains(&Source::Gateway));
+                    (got, g.filter(|_| some).map(|g| g()).unwrap_or_default())
+                })
+                .await;
             this.update(cx, |v, cx| {
+                v.set_gateways(gateways);
                 match got {
                     Ok(got) if !got.is_empty() => {
                         // The chosen source may not exist there.
@@ -749,6 +809,12 @@ impl Render for LogView {
         if let Some(s) = logsource::take_pick() {
             self.pick = Some(s);
             self.selected.clear();
+            if let Some(id) = logsource::take_pick_gateway() {
+                *self.gateway.lock().unwrap_or_else(|e| e.into_inner()) = Some(id);
+                self.lines.clear();
+                // One added or renamed since the page opened.
+                self.read_sources(cx);
+            }
             self.start(cx);
         }
         let theme = cx.theme().clone();
@@ -790,6 +856,27 @@ impl Render for LogView {
                 cx.notify();
             })));
         }
+        // Which gateway, where there are several.
+        let which = (self.gateways.len() > 1 && matches!(self.pick, None | Some(Source::Gateway))).then(|| {
+            let now = chosen(&self.gateway);
+            let name = self.gateways.iter().find(|(id, _)| now.as_ref() == Some(id)).map(|(_, n)| n.clone()).unwrap_or_default();
+            let (all, this) = (self.gateways.clone(), cx.entity().downgrade());
+            crate::ui::probed(crate::ui::button("log-gateway").outline().label(name).dropdown_caret(true).dropdown_menu(move |menu, _, _| {
+                all.iter().fold(menu, |menu, (id, name)| {
+                    let (id, t, on) = (id.clone(), this.clone(), now.as_ref() == Some(id));
+                    menu.item(PopupMenuItem::new(name.clone()).checked(on).on_click(move |_, _, cx| {
+                        t.update(cx, |v, cx| {
+                            *v.gateway.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.clone());
+                            v.selected.clear();
+                            v.lines.clear();
+                            v.start(cx);
+                            cx.notify();
+                        })
+                        .ok();
+                    }))
+                })
+            }))
+        });
         let levels = ui::seg_track(&theme).children([(Levels::All, "all", t!("All levels")), (Levels::Warnings, "warnings", t!("Warnings and errors")), (Levels::Errors, "errors", t!("Errors"))].into_iter().map(|(l, id, label)| {
             ui::seg_item(&theme, SharedString::from(format!("log-lvl-{id}")), label, self.levels == l).on_click(cx.listener(move |v, _, _, cx| {
                 v.levels = l;
@@ -813,7 +900,7 @@ impl Render for LogView {
         let selected_n = self.selected.len();
         let toolbar = v_flex()
             .gap_2()
-            .child(h_flex().gap_3().flex_wrap().items_center().when(!self.single, |r| r.child(sources)).child(levels))
+            .child(h_flex().gap_3().flex_wrap().items_center().when(!self.single, |r| r.child(sources)).children(which).child(levels))
             .child(
                 h_flex()
                     .gap(crate::ui::button_gap())
@@ -1015,7 +1102,17 @@ mod reopen_tests {
     use super::{take_kept, Kept, Levels, Source};
 
     fn kept(key: &str) -> Kept {
-        Kept { key: key.into(), sources: vec![Source::Sentient], pick: Some(Source::Sentient), levels: Levels::All, lines: Vec::new(), follow: true }
+        Kept { key: key.into(), sources: vec![Source::Sentient], pick: Some(Source::Sentient), gateway: None, levels: Levels::All, lines: Vec::new(), follow: true }
+    }
+
+    #[test]
+    fn of_several_gateways_one_is_chosen() {
+        let l = |ids: &[&str]| ids.iter().map(|i| (i.to_string(), i.to_uppercase())).collect::<Vec<_>>();
+        assert_eq!(super::chosen_of(&l(&["a"]), Some("a".into())), None);
+        assert_eq!(super::chosen_of(&l(&["a", "b"]), None).as_deref(), Some("a"));
+        assert_eq!(super::chosen_of(&l(&["a", "b"]), Some("b".into())).as_deref(), Some("b"));
+        // Removed meanwhile.
+        assert_eq!(super::chosen_of(&l(&["a", "b"]), Some("c".into())).as_deref(), Some("a"));
     }
 
     /// Cold start: nothing shown in this run, the first read fills the view.
@@ -1043,18 +1140,18 @@ mod reopen_tests {
 /// file (`logs-file`, as it comes), this downloads that over SFTP with its
 /// progress and unpacks it into `out`, then the file there is deleted. A
 /// Windows server answers the read as before (its log is bounded).
-fn remote_save(inst: &crate::remote::Instance, s: Source, n: u32, today: bool, out: &mut dyn std::io::Write, sink: &sentient_installer_core::progress::ProgressFn, going: &dyn Fn(u64) -> bool) -> Result<u64, String> {
+fn remote_save(inst: &crate::remote::Instance, s: Source, gateway: Option<String>, n: u32, today: bool, out: &mut dyn std::io::Write, sink: &sentient_installer_core::progress::ProgressFn, going: &dyn Fn(u64) -> bool) -> Result<u64, String> {
     use crate::manager::files::fs::Fs as _;
     use sentient_installer_core::progress::Progress;
     if crate::remote::is_windows(inst) {
         sink(Progress::Step { name: t!("Reading the log on {server}", server = inst.name) });
         return save_from_load(Arc::new({
             let inst = inst.clone();
-            move |s, n, today| crate::remote::logs_from(&inst, s, n, today)
+            move |s, n, today| crate::remote::logs_from(&inst, s, gateway.as_deref(), n, today)
         }))(s, n, today, out, sink, going);
     }
     sink(Progress::Step { name: t!("Reading the log on {server}", server = inst.name) });
-    let (path, bytes, packed) = crate::remote::logs_file(inst, s, n, today)?;
+    let (path, bytes, packed) = crate::remote::logs_file(inst, s, gateway.as_deref(), n, today)?;
     let result = (|| {
         if !going(0) {
             return Err("Cancelled.".to_string());

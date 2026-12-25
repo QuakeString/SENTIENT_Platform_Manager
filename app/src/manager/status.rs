@@ -45,8 +45,8 @@ pub struct StatusPage {
     from_tray: bool,
     /// SENTIENT's version as shown ("4.4.0.2 (image tag latest)").
     shown_version: Option<String>,
-    /// The gateway on this computer (None while looking).
-    gateway: Option<sentient_installer_core::gateway::Status>,
+    /// The gateways on this computer (None while looking).
+    gateway: Option<crate::gateways::List>,
     updates: Entity<crate::updates::UpdateState>,
     /// The databases' details (crate::dbstatus): None until first read.
     db: Option<crate::dbstatus::DbStatus>,
@@ -70,7 +70,7 @@ struct Kept {
     record: String,
     snapshot: Option<Snapshot>,
     shown_version: Option<String>,
-    gateway: Option<sentient_installer_core::gateway::Status>,
+    gateway: Option<crate::gateways::List>,
     db: Option<crate::dbstatus::DbStatus>,
     db_read_at: Option<String>,
     found: Option<Vec<Candidate>>,
@@ -310,7 +310,7 @@ impl StatusPage {
         });
         let gateway_poll = cx.spawn(async move |this, cx| loop {
             super::until_shown(super::Page::Status, cx).await;
-            let status = cx.background_executor().spawn(async { crate::manager::gateway::local_status() }).await;
+            let status = cx.background_executor().spawn(async { crate::manager::gateway::local_brief() }).await;
             if this.update(cx, |p, cx| { p.gateway = Some(status); cx.notify(); }).is_err() {
                 break;
             }
@@ -860,7 +860,25 @@ impl StatusPage {
     /// Gateway screen (install, update, control).
     fn gateway_card(&self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> Div {
         let newer = self.updates.read(cx).gateway_notice();
-        let (tone, pill, line): (Tone, &str, String) = match &self.gateway {
+        let busy = self.job.read(cx).is_running();
+        if let Some(l) = self.gateway.as_ref().filter(|l| l.items.len() > 1) {
+            let this = cx.entity().downgrade();
+            let start: GatewayStart = std::rc::Rc::new(move |i: &crate::gateways::Item, _: &mut Window, cx: &mut App| {
+                let (id, name) = (i.id(), i.name.clone());
+                this.update(cx, |p, cx| {
+                    p.job.update(cx, |job, cx| {
+                        job.set_label(t!("Starting {service}", service = name));
+                        job.start_labelled(move |sink| crate::manager::gateway::control_here(&sink, Some(&id), "start"), cx)
+                    });
+                    cx.notify();
+                })
+                .ok();
+            });
+            let manage = crate::ui::button("open-gateway").outline().label(t!("Manage")).on_click(cx.listener(|_, _, _, cx| cx.emit(OpenGateway))).into_any_element();
+            return gateways_card(theme, l, newer.map(|o| o.version), busy, start, manage);
+        }
+        let one = self.gateway.as_ref().map(|l| sentient_installer_core::gateway::Status { legacy: l.legacy.clone(), ..l.items.first().map(|i| i.status.clone()).unwrap_or_default() });
+        let (tone, pill, line): (Tone, &str, String) = match &one {
             None => (Tone::Neutral, t!("Checking…"), String::new()),
             // The older Python gateway alone: its update to the Rust one.
             Some(g) if !g.installed && g.legacy.is_some() => (
@@ -883,7 +901,7 @@ impl StatusPage {
                 ),
             ),
         };
-        let installed = self.gateway.as_ref().is_some_and(|g| g.installed || g.legacy.is_some());
+        let installed = one.is_some_and(|g| g.installed || g.legacy.is_some());
         ui::panel(theme)
             .child(h_flex().gap_2().items_center().child(ui::product_logo(ui::Product::Gateway, 24.)).child(div().font_weight(FontWeight::MEDIUM).child(t!("Sentient Gateway"))))
             .child(
@@ -901,6 +919,47 @@ impl StatusPage {
                     ),
             )
     }
+}
+
+/// Start on a stopped gateway's line.
+pub(crate) type GatewayStart = std::rc::Rc<dyn Fn(&crate::gateways::Item, &mut Window, &mut App)>;
+
+/// "All 3 running", or how many of them.
+pub(crate) fn gateways_pill(l: &crate::gateways::List) -> (Tone, String) {
+    let (all, on) = (l.items.len(), l.items.iter().filter(|i| i.status.running).count());
+    if on == all { (Tone::Good, t!("All {n} running", n = all)) } else { (Tone::Bad, t!("{on} of {n} running", on = on, n = all)) }
+}
+
+/// Status with several gateways, here and on a server: how many run, and
+/// each stopped one with its Start.
+pub(crate) fn gateways_card(theme: &gpui_kit::component::Theme, l: &crate::gateways::List, newer: Option<String>, busy: bool, start: GatewayStart, manage: AnyElement) -> Div {
+    let (tone, pill) = gateways_pill(l);
+    let names = l.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join(", ");
+    let line = match newer {
+        Some(v) => format!("{names}{}", t!(" · {version} available", version = v)),
+        None => names,
+    };
+    ui::panel(theme)
+        .child(h_flex().gap_2().items_center().child(ui::product_logo(ui::Product::Gateway, 24.)).child(div().font_weight(FontWeight::MEDIUM).child(t!("Gateways"))))
+        .child(
+            h_flex()
+                .gap_3()
+                .items_center()
+                .text_sm()
+                .child(ui::pill(theme, tone, pill).flex_shrink_0())
+                .child(div().flex_1().min_w_0().text_color(theme.muted_foreground).child(line))
+                .child(manage),
+        )
+        .children(l.items.iter().enumerate().filter(|(_, i)| !i.status.running).map(|(n, i)| {
+            let (start, i2) = (start.clone(), i.clone());
+            h_flex()
+                .gap_3()
+                .items_center()
+                .text_sm()
+                .child(ui::pill(theme, Tone::Bad, t!("Stopped")).flex_shrink_0())
+                .child(div().flex_1().min_w_0().child(i.name.clone()))
+                .child(ui::probed(ui::button(("start-gateway", n)).outline().label(t!("Start")).disabled(busy).on_click(move |_, w, cx| start(&i2, w, cx))))
+        }))
 }
 
 /// "Restarting Database (PostgreSQL)": a service action's job label.
