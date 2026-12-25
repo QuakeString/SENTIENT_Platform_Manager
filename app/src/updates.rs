@@ -275,6 +275,9 @@ pub struct Found {
     /// The newest gateway release on the channel (crate's Gateway screen
     /// installs or updates to it), and the gateway installed here.
     pub gateway: Result<Option<gateway::Offer>, String>,
+    /// Every gateway version on the channel, newest first, for a new
+    /// install's choice (empty: the list could not be had).
+    pub gateway_versions: Vec<gateway::Offer>,
     pub gateway_installed: Option<String>,
     /// Only the older Python gateway is here: any release is its update.
     pub gateway_older: bool,
@@ -317,6 +320,7 @@ pub fn check_with(channel: Channel, installed: Option<String>, native: bool, for
             sentient_candidate: None,
             manager_candidate: None,
             gateway: Ok(None),
+            gateway_versions: Vec::new(),
             gateway_installed: None,
             gateway_older: false,
             stale: None,
@@ -363,27 +367,26 @@ pub fn check_with(channel: Channel, installed: Option<String>, native: bool, for
     // Screens: a canned newest gateway (SPM_DEBUG_GATEWAY_OFFER=<version>).
     #[cfg(debug_assertions)]
     let gateway_offer = match std::env::var("SPM_DEBUG_GATEWAY_OFFER") {
-        Ok(v) => Ok(Some(gateway::Offer {
-            version: v,
-            date: "2026-11-17".into(),
-            notes: String::new(),
-            page: String::new(),
-            installer: None,
-            checksum: None,
-            packages: Vec::new(),
-            sums: None,
-            image_missing: std::env::var_os("SPM_DEBUG_GATEWAY_NO_IMAGE").is_some(),
-        })),
+        Ok(v) => Ok(Some(gateway::Offer { date: "2026-11-17".into(), image_missing: std::env::var_os("SPM_DEBUG_GATEWAY_NO_IMAGE").is_some(), ..gateway::Offer::of_tag(v) })),
         Err(_) => gateway::newest_with(channel, gateway_docker, force),
     };
     #[cfg(not(debug_assertions))]
     let gateway_offer = gateway::newest_with(channel, gateway_docker, force);
+    // Only a new install chooses.
+    let gateway_versions = match &gateway_offer {
+        #[cfg(debug_assertions)]
+        Ok(Some(o)) if std::env::var_os("SPM_DEBUG_GATEWAY_OFFER").is_some() => {
+            std::iter::once(o.clone()).chain(["4.16.2", "4.16.1", "4.14.0"].map(|v| gateway::Offer { date: "2026-11-10".into(), ..gateway::Offer::of_tag(v.into()) })).collect()
+        }
+        _ => gateway::versions(channel, force).unwrap_or_default(),
+    };
     Found {
         sentient,
         manager,
         sentient_candidate,
         manager_candidate,
         gateway: gateway_offer,
+        gateway_versions,
         gateway_older: !here.installed && here.legacy.is_some() && !cfg!(windows),
         gateway_installed: here.installed.then(|| here.version.unwrap_or_default()),
         stale,

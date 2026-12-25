@@ -237,6 +237,13 @@ pub struct Offer {
     pub image_missing: bool,
 }
 
+impl Offer {
+    /// A version known by its image tag alone.
+    pub fn of_tag(version: String) -> Offer {
+        Offer { version, date: String::new(), notes: String::new(), page: String::new(), installer: None, checksum: None, packages: Vec::new(), sums: None, image_missing: false }
+    }
+}
+
 /// The gateway's releases in the SENTIENT releases repository.
 pub fn is_gateway(r: &Release) -> bool {
     r.tag_name.starts_with("gateway-")
@@ -260,17 +267,7 @@ pub fn newest(channel: releases::Channel) -> Result<Option<Offer>, String> {
 pub fn newest_with(channel: releases::Channel, docker: bool, force: bool) -> Result<Option<Offer>, String> {
     let from_hub = |force: bool| -> Result<Option<Offer>, String> {
         let tags = crate::dockerhub::tags(IMAGE, force)?;
-        Ok(crate::dockerhub::newest(&tags.value, channel).map(|version| Offer {
-            version,
-            date: String::new(),
-            notes: String::new(),
-            page: String::new(),
-            installer: None,
-            checksum: None,
-            packages: Vec::new(),
-            sums: None,
-            image_missing: false,
-        }))
+        Ok(crate::dockerhub::newest(&tags.value, channel).map(Offer::of_tag))
     };
     let (all, stale) = match releases::list(releases::SENTIENT_REPO, force) {
         Ok(l) => (l.value, l.stale.is_some()),
@@ -293,6 +290,35 @@ pub fn newest_with(channel: releases::Channel, docker: bool, force: bool) -> Res
     // Unknown (Docker Hub not reachable): not held against it.
     offer.image_missing = crate::dockerhub::tag_exists(IMAGE, &offer.version, force) == Ok(false);
     Ok(Some(offer))
+}
+
+/// The gateway releases on `channel`, newest first, each with whether its
+/// image is on Docker Hub: the versions an install can choose from.
+/// Without GitHub's list, Docker Hub's tags alone.
+pub fn versions(channel: releases::Channel, force: bool) -> Result<Vec<Offer>, String> {
+    let tags = crate::dockerhub::tags(IMAGE, force).map(|l| l.value);
+    match releases::list(releases::SENTIENT_REPO, force) {
+        Ok(l) => Ok(versions_in(&l.value, channel, tags.as_deref().ok())),
+        Err(e) => match tags {
+            Ok(t) => Ok(crate::dockerhub::on_channel(&t, channel).into_iter().map(Offer::of_tag).collect()),
+            Err(_) => Err(e),
+        },
+    }
+}
+
+/// [`versions`] from the releases and the image's tags (None: not known,
+/// and not held against a version).
+fn versions_in(all: &[Release], channel: releases::Channel, tags: Option<&[String]>) -> Vec<Offer> {
+    let mut found = releases::on_channel(all, channel, is_gateway);
+    found.sort_by(|a, b| releases::compare(&version_of(b), &version_of(a)));
+    found
+        .into_iter()
+        .map(|r| {
+            let mut o = offer_of(r);
+            o.image_missing = tags.is_some_and(|t| !t.contains(&o.version));
+            o
+        })
+        .collect()
 }
 
 /// The newest gateway release on `channel` in `all`.
@@ -1194,6 +1220,17 @@ mod tests {
         // Published: the usual answer.
         offer.image_missing = false;
         assert_eq!(offer_blocker(&ours, &offer, false), None);
+    }
+
+    #[test]
+    fn the_versions_to_choose_from() {
+        let r = |tag: &str, pre: bool| Release { tag_name: tag.into(), prerelease: pre, ..all_one() };
+        let all = vec![r("gateway-4.9.0", false), r("spm-v0.9.30", false), r("gateway-4.19.1", false), r("4.4.3.28", false), r("gateway-4.20.0-rc1", true), r("gateway-4.18.7", false)];
+        let tags = vec!["4.19.1".to_string(), "4.9.0".to_string()];
+        let v = versions_in(&all, releases::Channel::Stable, Some(&tags));
+        assert_eq!(v.iter().map(|o| (o.version.as_str(), o.image_missing)).collect::<Vec<_>>(), [("4.19.1", false), ("4.18.7", true), ("4.9.0", false)]);
+        assert!(versions_in(&all, releases::Channel::Stable, None).iter().all(|o| !o.image_missing));
+        assert_eq!(versions_in(&all, releases::Channel::Candidate, None)[0].version, "4.20.0-rc1");
     }
 
     fn all_one() -> Release {

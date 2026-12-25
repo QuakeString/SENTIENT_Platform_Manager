@@ -3504,7 +3504,8 @@ impl RemotePages {
         let (can, runs, way) = self.gateway_ways(get);
         let native = way == Some(RunsAs::Native);
         let found = self.updates.read(cx).found.as_ref().map(|f| f.gateway.clone());
-        let offer = found.clone().and_then(|r| r.ok()).flatten();
+        let versions = self.updates.read(cx).found.as_ref().map(|f| crate::manager::gateway::installable(&f.gateway_versions, windows, way, &can)).unwrap_or_default();
+        let offer = self.gw_form.version(&versions).or_else(|| found.clone().and_then(|r| r.ok()).flatten());
         // Why Install cannot run (its tooltip).
         let blocker = crate::manager::gateway::install_blocker(windows, &runs, way, &can, offer.as_ref(), &self.inst.name);
         let runs_row = runs.unwrap_or_else(|why| crate::manager::gateway::InstallRunsAs { ways: Vec::new(), value: t!("Docker container (Docker is not on this server)").to_string(), help: why });
@@ -3540,9 +3541,9 @@ impl RemotePages {
                 .into_any_element(),
         };
         let me = cx.entity().downgrade();
-        let on_pick = std::rc::Rc::new(move |w, cx: &mut App| {
+        let on_change = std::rc::Rc::new(move |c, cx: &mut App| {
             me.update(cx, |p, cx| {
-                p.gw_form.pick = Some(w);
+                p.gw_form.change(c);
                 cx.notify();
             })
             .ok();
@@ -3560,7 +3561,7 @@ impl RemotePages {
             .child(div().text_sm().text_color(theme.muted_foreground).child(
                 t!("The gateway reads devices next to this server. In SENTIENT, add a gateway device and copy its access token (Manage credentials)."),
             ))
-            .child(self.gw_form.fields(&theme, windows, Some(crate::manager::gateway::remote_token_help()), Some(runs_row), on_pick))
+            .child(self.gw_form.fields(&theme, windows, Some(crate::manager::gateway::remote_token_help()), Some(runs_row), &versions, on_change))
             .children(self.gw_problem.clone().map(|p| ui::outcome(&theme, Tone::Bad, p)))
             .children(ui::card_actions(&theme, action))
     }
@@ -3734,7 +3735,7 @@ impl RemotePages {
 
 impl Render for RemotePages {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.gw_form.apply_clear(window, cx);
+        self.gw_form.apply_pending(window, cx);
         let theme = cx.theme().clone();
         let (title, summary) = match self.kind {
             Kind::Status => (t!("Status"), t!("SENTIENT on this server: its state, services and database.")),

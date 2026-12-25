@@ -15,6 +15,21 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+Installing the gateway: choose its version, and fill the form from SENTIENT's docker-compose.yml.
+
+### Added
+- Installing the gateway, on this computer and on a server, offers "Version":
+  every release that has this Linux's package, the Docker image or the
+  Windows installer, whichever the install uses. The newest is picked.
+- "Import docker-compose.yml" fills in the host, port and access token from
+  the file SENTIENT makes for the gateway (its Launch command). It says what
+  the file leaves out, such as SENTIENT's address when it is
+  `host.docker.internal`. How the gateway runs is still chosen in the form.
+
+### Changed
+- The release list reads the last 100 releases (it was 50), so the gateway's
+  versions are not crowded out by the other products'.
+
 ## [0.9.30] - 2026-12-24
 
 The gateway installs as a native service or a Docker container, on this computer and on a server.
