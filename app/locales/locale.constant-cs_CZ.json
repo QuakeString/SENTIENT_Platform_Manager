@@ -1714,7 +1714,6 @@
  "8cca98f633111a68": "Vyplněno z {file}.",
  "013fcf2719c6e081": "Soubor neuvádí adresu SENTIENT: zkontrolujte pole Hostitel SENTIENT.",
  "e5e47c0d35da90c4": "Soubor nemá použitelný přístupový token: zadejte ho níže.",
- "5bb41e22e1bbd5f4": "{version} · starší, než potřebuje SENTIENT {sentient}",
  "19d12191efdf5926": "SENTIENT {sentient} potřebuje bránu {version} nebo novější. Starší se připojí, ale některé funkce bran v SENTIENT s ní nefungují.",
  "7c0aa35c861a8940": "Pouze to, co {place} dokáže spustit\n\nVe Windows brána běží jako služba SentientGateway ze svého instalátoru.",
  "59fa8d93d755fd25": "Nativní služba není nabízena: potřebuje systemd a balíček pro tento Linux a procesor.",

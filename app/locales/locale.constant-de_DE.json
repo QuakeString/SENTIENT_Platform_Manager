@@ -1714,7 +1714,6 @@
  "8cca98f633111a68": "Aus {file} übernommen.",
  "013fcf2719c6e081": "Die Datei nennt keine Adresse von SENTIENT: Prüfen Sie SENTIENT-Host.",
  "e5e47c0d35da90c4": "Die Datei enthält kein verwendbares Zugriffstoken: Geben Sie es unten ein.",
- "5bb41e22e1bbd5f4": "{version} · älter, als SENTIENT {sentient} braucht",
  "19d12191efdf5926": "SENTIENT {sentient} braucht Gateway {version} oder neuer. Ein älteres verbindet sich, aber einige Gateway-Funktionen von SENTIENT arbeiten damit nicht.",
  "7c0aa35c861a8940": "Nur was {place} ausführen kann\n\nUnter Windows läuft das Gateway als Dienst SentientGateway, aus seinem Installationsprogramm.",
  "59fa8d93d755fd25": "Ein nativer Dienst wird nicht angeboten: Er braucht systemd und ein Paket für dieses Linux und diesen Prozessor.",

@@ -1714,7 +1714,6 @@
  "8cca98f633111a68": "Omplert des de {file}.",
  "013fcf2719c6e081": "El fitxer no dona l'adreça de SENTIENT: comproveu Amfitrió de SENTIENT.",
  "e5e47c0d35da90c4": "El fitxer no té cap testimoni d'accés utilitzable: introduïu-lo a sota.",
- "5bb41e22e1bbd5f4": "{version} · més antiga del que necessita SENTIENT {sentient}",
  "19d12191efdf5926": "SENTIENT {sentient} necessita la passarel·la {version} o posterior. Una de més antiga es connecta, però algunes funcions de passarel·la de SENTIENT no hi funcionen.",
  "7c0aa35c861a8940": "Només el que pot executar {place}\n\nA Windows la passarel·la s'executa com el servei SentientGateway, des del seu instal·lador.",
  "59fa8d93d755fd25": "No s'ofereix un servei natiu: necessita systemd i un paquet per a aquest Linux i processador.",

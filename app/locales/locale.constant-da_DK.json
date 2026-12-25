@@ -1714,7 +1714,6 @@
  "8cca98f633111a68": "Udfyldt fra {file}.",
  "013fcf2719c6e081": "Filen angiver ikke SENTIENTs adresse: kontrollér SENTIENT-vært.",
  "e5e47c0d35da90c4": "Filen har intet brugbart adgangstoken: indtast det nedenfor.",
- "5bb41e22e1bbd5f4": "{version} · ældre end SENTIENT {sentient} kræver",
  "19d12191efdf5926": "SENTIENT {sentient} kræver gateway {version} eller nyere. En ældre opretter forbindelse, men nogle af SENTIENTs gateway-funktioner virker ikke med den.",
  "7c0aa35c861a8940": "Kun det, {place} kan køre\n\nPå Windows kører gatewayen som tjenesten SentientGateway fra sit installationsprogram.",
  "59fa8d93d755fd25": "En indbygget tjeneste tilbydes ikke: den kræver systemd og en pakke til denne Linux og processor.",

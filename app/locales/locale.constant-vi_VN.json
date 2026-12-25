@@ -1714,7 +1714,6 @@
  "8cca98f633111a68": "Đã điền từ {file}.",
  "013fcf2719c6e081": "Tệp không cho biết địa chỉ của SENTIENT: hãy kiểm tra Máy chủ SENTIENT.",
  "e5e47c0d35da90c4": "Tệp không có mã truy cập dùng được: hãy nhập bên dưới.",
- "5bb41e22e1bbd5f4": "{version} · cũ hơn mức SENTIENT {sentient} cần",
  "19d12191efdf5926": "SENTIENT {sentient} cần gateway {version} trở lên. Phiên bản cũ hơn vẫn kết nối, nhưng một số tính năng gateway của SENTIENT không hoạt động với nó.",
  "7c0aa35c861a8940": "Chỉ những gì {place} chạy được\n\nTrên Windows, gateway chạy dưới dạng dịch vụ SentientGateway, từ trình cài đặt của nó.",
  "59fa8d93d755fd25": "Không có dịch vụ gốc: cần systemd và gói dành cho Linux và bộ xử lý này.",

@@ -1714,7 +1714,6 @@
  "8cca98f633111a68": "Ingevuld vanuit {file}.",
  "013fcf2719c6e081": "Het bestand geeft het adres van SENTIENT niet: controleer SENTIENT-host.",
  "e5e47c0d35da90c4": "Het bestand heeft geen bruikbaar toegangstoken: vul het hieronder in.",
- "5bb41e22e1bbd5f4": "{version} · ouder dan SENTIENT {sentient} nodig heeft",
  "19d12191efdf5926": "SENTIENT {sentient} heeft gateway {version} of nieuwer nodig. Een oudere maakt verbinding, maar sommige gatewayfuncties van SENTIENT werken er niet mee.",
  "7c0aa35c861a8940": "Alleen wat {place} kan draaien\n\nOp Windows draait de gateway als de service SentientGateway, vanuit zijn installatieprogramma.",
  "59fa8d93d755fd25": "Een systeemeigen service wordt niet aangeboden: die heeft systemd en een pakket voor deze Linux en processor nodig.",

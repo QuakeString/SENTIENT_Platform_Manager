@@ -1714,7 +1714,6 @@
  "8cca98f633111a68": "Izpolnjeno iz {file}.",
  "013fcf2719c6e081": "Datoteka ne navaja naslova SENTIENT: preverite polje Gostitelj SENTIENT.",
  "e5e47c0d35da90c4": "Datoteka nima uporabnega dostopnega žetona: vnesite ga spodaj.",
- "5bb41e22e1bbd5f4": "{version} · starejši, kot ga potrebuje SENTIENT {sentient}",
  "19d12191efdf5926": "SENTIENT {sentient} potrebuje prehod {version} ali novejši. Starejši se poveže, vendar nekatere funkcije prehodov v SENTIENT z njim ne delujejo.",
  "7c0aa35c861a8940": "Samo kar lahko izvaja {place}\n\nV sistemu Windows prehod teče kot storitev SentientGateway, iz svojega namestitvenega programa.",
  "59fa8d93d755fd25": "Sistemska storitev ni na voljo: potrebuje systemd in paket za ta Linux in procesor.",

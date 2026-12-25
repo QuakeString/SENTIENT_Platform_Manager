@@ -989,8 +989,9 @@ impl Render for GatewayPage {
             let runs = install_runs_as(cfg!(windows), &self.can, t!("this computer"));
             let way = runs.as_ref().ok().and_then(|c| self.form.way(c));
             let versions = self.updates.read(cx).found.as_ref().map(|f| installable(&f.gateway_versions, cfg!(windows), way, &self.can)).unwrap_or_default();
-            let o = self.form.version(&versions).or(o);
             let need = self.updates.read(cx).found.as_ref().and_then(|f| needed(&f.compatibility, &self.sentient, &self.form.host_now(cx)));
+            let versions = compatible(versions, need.as_ref());
+            let o = self.form.version(&versions).or(o);
             let blocker = install_blocker(cfg!(windows), &runs, way, &self.can, o.as_ref(), t!("this computer"));
             let me = cx.entity().downgrade();
             ui::panel(&theme)
@@ -1291,15 +1292,14 @@ impl InstallForm {
                 p.child(field(label(t!("Runs as"), Some(("gw-runs-help", runs.help))), value))
             })
             .when_some(self.version(versions), |p, chosen| {
-                let need = need.clone();
-                let items: Vec<(String, String, bool)> = versions.iter().map(|o| (o.version.clone(), version_label(o, need.as_ref()), o.version == chosen.version)).collect();
+                let items: Vec<(String, String, bool)> = versions.iter().map(|o| (o.version.clone(), version_label(o), o.version == chosen.version)).collect();
                 let menu = ui::fitted_dropdown("gw-version", crate::ui::button("gw-version").outline().label(format!("{} ▾", chosen.version)), move |menu, _, _| {
                     items.iter().fold(menu, |menu, (v, label, checked)| {
                         let (v, on_change) = (v.clone(), on_change.clone());
                         menu.item(PopupMenuItem::new(label.clone()).checked(*checked).on_click(move |_, _, cx| on_change(FormChange::Version(v.clone()), cx)))
                     })
                 });
-                p.child(field(label(t!("Version"), need.map(|n| ("gw-version-help", need_text(&n)))), menu))
+                p.child(field(label(t!("Version"), need.as_ref().map(|n| ("gw-version-help", need_text(n)))), menu))
             }))
             .children(self.version(versions).and_then(|o| older_note(theme, need.as_ref(), &o.version)))
     }
@@ -1384,13 +1384,16 @@ pub(crate) fn installable(all: &[Offer], windows: bool, way: Option<RunsAs>, can
         .collect()
 }
 
-/// `4.19.1 · 2026-12-23`, or that SENTIENT needs a newer one.
-fn version_label(o: &Offer, need: Option<&Need>) -> String {
-    match need.filter(|n| n.is_older(&o.version)) {
-        Some(n) => t!("{version} · older than SENTIENT {sentient} needs", version = o.version, sentient = n.sentient),
-        None if o.date.is_empty() => o.version.clone(),
-        None => format!("{} · {}", o.version, o.date),
-    }
+/// `4.19.1 · 2026-12-23`.
+fn version_label(o: &Offer) -> String {
+    if o.date.is_empty() { o.version.clone() } else { format!("{} · {}", o.version, o.date) }
+}
+
+/// The versions the SENTIENT beside the gateway works with (all, when it is
+/// not known; also when none is new enough yet: [`older_note`] says so).
+pub(crate) fn compatible(all: Vec<Offer>, need: Option<&Need>) -> Vec<Offer> {
+    let fits: Vec<Offer> = all.iter().filter(|o| need.is_none_or(|n| !n.is_older(&o.version))).cloned().collect();
+    if fits.is_empty() { all } else { fits }
 }
 
 /// What the SENTIENT a gateway sends to needs, when that is the one beside
@@ -2001,7 +2004,7 @@ pub(crate) fn status_of(get: &dyn Fn(&str) -> String) -> Status {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` attribute would shadow the standard one.
-    use super::{cleared_values, clears_form, import_note, needed, version_label, install_blocker, install_runs_as, installable, job_clears_form, Connection, Tone, CanRun, RunsAs, JobState, ADMIN_READ, AdminRead, Offer, Status, gateway_summary, gateway_update, update_plan, legacy_update_help, legacy_version, page_off_help, status_of_line, with_admin_read};
+    use super::{cleared_values, clears_form, import_note, compatible, needed, install_blocker, install_runs_as, installable, job_clears_form, Connection, Tone, CanRun, RunsAs, JobState, ADMIN_READ, AdminRead, Offer, Status, gateway_summary, gateway_update, update_plan, legacy_update_help, legacy_version, page_off_help, status_of_line, with_admin_read};
 
     #[test]
     fn a_status_line_round_trips() {
@@ -2105,11 +2108,15 @@ mod tests {
     }
 
     #[test]
-    fn a_version_older_than_sentient_needs_is_marked() {
+    fn only_versions_sentient_works_with_are_offered() {
         let c = sentient_installer_core::compatibility::Compatibility::carried();
         let need = needed(&c, "4.4.3.27", "127.0.0.1");
-        assert!(version_label(&offer("4.18.7", true), need.as_ref()).contains("older than SENTIENT 4.4.3.27 needs"));
-        assert_eq!(version_label(&offer("4.19.0", true), need.as_ref()), "4.19.0 · 2026-11-17");
+        let all = || ["4.19.1", "4.19.0", "4.18.7"].map(|v| offer(v, true)).to_vec();
+        let list = |all, need| compatible(all, need).into_iter().map(|o| o.version).collect::<Vec<_>>();
+        assert_eq!(list(all(), need.as_ref()), ["4.19.1", "4.19.0"]);
+        assert_eq!(list(all(), None).len(), 3);
+        // None new enough is published yet: still something to install.
+        assert_eq!(list(vec![offer("4.18.7", true)], need.as_ref()), ["4.18.7"]);
         // Another computer's SENTIENT, or none here: nothing is claimed.
         assert_eq!(needed(&c, "4.4.3.27", "10.0.0.5"), None);
         assert_eq!(needed(&c, "", "localhost"), None);
