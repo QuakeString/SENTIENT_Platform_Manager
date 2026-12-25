@@ -1965,7 +1965,7 @@ impl RemotePages {
                 .items_center()
                 .min_h(px(44.))
                 .child(ui::product_logo(logo, 22.))
-                .child(div().w(px(150.)).flex_shrink_0().child(name))
+                .child(div().w(px(150.)).min_w(px(90.)).child(name))
                 .child(pill)
                 .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(detail))
                 .child(action)
@@ -3727,14 +3727,14 @@ impl RemotePages {
                 // What is installed on the left, Install at the card's end.
                 h_flex()
                     .w_full()
-                    .gap_3()
+                    .gap(crate::ui::button_gap())
                     .items_center()
                     .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(crate::manager::gateway::install_about(windows, way, &o.version)))
                     .when(more, |r| r.child(crate::ui::probed(crate::ui::button("r-gw-add-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|p, _, _, cx| p.gw_go(None, false, cx))))))
                     .child(match blocker.clone() {
                         // A disabled button carries its reason as a tooltip.
-                        Some(why) => div().id("r-gw-install-why").flex_shrink_0().child(button).tooltip(crate::ui::tooltip(why)).into_any_element(),
-                        None => div().flex_shrink_0().child(button).into_any_element(),
+                        Some(why) => div().id("r-gw-install-why").flex_shrink_0().child(ui::probed(button)).tooltip(crate::ui::tooltip(why)).into_any_element(),
+                        None => div().flex_shrink_0().child(ui::probed(button)).into_any_element(),
                     })
                     .into_any_element()
             }

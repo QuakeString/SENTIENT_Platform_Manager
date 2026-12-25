@@ -1221,7 +1221,7 @@ impl Render for GatewayPage {
                         let label = t!("Install Sentient Gateway {version}", version = o.version);
                         let about = install_about(cfg!(windows), way, &o.version);
                         h_flex()
-                            .gap_3()
+                            .gap(crate::ui::button_gap())
                             .flex_wrap()
                             .items_center()
                             .when(more, |r| r.child(crate::ui::probed(crate::ui::button("gw-add-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|p, _, _, cx| p.go(None, false, cx))))))
