@@ -139,7 +139,7 @@ class Recorder:
         os.mkdir(self.folder)
         self.name, self.track, self.marks, self.recording = name, [], [], True
         self.ffmpeg = subprocess.Popen(
-            [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-f", "gdigrab", "-draw_mouse", "0", "-framerate", "30", "-i", "desktop", "-copyts", "-vsync", "passthrough",
+            [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-f", "gdigrab", "-draw_mouse", "0", "-framerate", "30", "-i", "desktop", "-copyts", "-fps_mode", "passthrough",
              "-vf", "mpdecimate=hi=64:lo=64:frac=0:max=30", "-q:v", "2", "-f", "image2", "-enc_time_base", "1/1000", "-frame_pts", "1", os.path.join(self.folder, "f%d.jpg")],
             stdin=subprocess.PIPE)
         t = time.time()
@@ -203,7 +203,7 @@ class Recorder:
         time.sleep(.06)
 
     def type(self, text):
-        pyautogui.write(text, interval=.055)
+        pyautogui.write(text, interval=.03)
 
 
 # ---- the parts -------------------------------------------------------------
@@ -253,7 +253,7 @@ def setup(r):
         time.sleep(.3)
         r.say(); r.move(500, 200)
         r.say(); r.click(*NEXT); r.move(420, 112, 600); time.sleep(.3); r.click(*NEXT); time.sleep(.2)
-        r.say(); r.move(560, 140); r.move(560, 390, 1600); shot("summary")
+        r.say(); r.move(560, 140); r.move(560, 390, 1600)
         r.say(); r.click(*NEXT)
 
     r.line(3, welcome)
