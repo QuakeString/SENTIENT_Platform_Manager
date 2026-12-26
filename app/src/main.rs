@@ -143,6 +143,13 @@ fn main() {
     // (a mapped drive the elevated session does not have): work from one
     // that exists, or every program started later fails.
     sentient_installer_core::host::ensure_valid_cwd();
+    // Started from PowerShell 7 (or a program it started), PSModulePath names
+    // that edition's modules, and the Windows PowerShell our steps run cannot
+    // load them ("ConvertTo-SecureString was found in the module
+    // Microsoft.PowerShell.Security, but the module could not be loaded").
+    // Without the variable it uses its own folders.
+    #[cfg(windows)]
+    std::env::remove_var("PSModulePath");
     // The language chosen in About (or the desktop's), before any text.
     #[cfg(feature = "gui")]
     i18n::set_saved();
