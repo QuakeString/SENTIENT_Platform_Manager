@@ -1,7 +1,8 @@
 {
   "about": "Which gateway each SENTIENT needs. The one place this is defined: scripts/compatibility.py checks it, the release scripts publish it to github.com/QuakeString/sentient-release, and the Platform Manager reads it. An entry holds from its SENTIENT version until the next entry. Add one only when a SENTIENT release needs a newer gateway, and set checked_to to every SENTIENT released.",
-  "checked_to": "4.4.3.28",
+  "checked_to": "4.4.3.29",
   "sentient": [
+    { "version": "4.4.3.29", "gateway": "4.20.0", "for": "S7CommPlus: PLC alarms, PLC identity and comments, PLCs without TLS" },
     { "version": "4.4.3.28", "gateway": "4.19.1", "for": "Vibration waveforms from IO-Link sensors for Asset Health" },
     { "version": "4.4.3.27", "gateway": "4.19.0", "for": "IO-Link master connector" },
     { "version": "4.4.3.26", "gateway": "4.18.7", "for": "OPC UA: Scan network" },
