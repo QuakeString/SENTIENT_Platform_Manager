@@ -1,7 +1,7 @@
 # Films SENTIENT Setup on a clean Windows machine, for the training videos:
 # downloads the released setup, clicks through it as scripts/film/setup_windows.py
 # says and keeps the recording with the pointer's track. Started by hand, or by a
-# push to a claude/film-* branch.
+# pull request that changes it.
 name: Film setup (Windows)
 on:
   workflow_dispatch:
@@ -9,8 +9,8 @@ on:
       setup:
         description: "Release of sentient-release to film (spm-vX.Y.Z)"
         default: "spm-v0.9.32"
-  push:
-    branches: ["claude/film-*"]
+  pull_request:
+    paths: ["scripts/film/**", ".github/workflows/film-setup-windows.yml"]
 permissions:
   contents: read
 jobs:
