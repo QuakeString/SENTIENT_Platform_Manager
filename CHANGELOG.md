@@ -15,6 +15,11 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Fixed
+- Windows: Setup started from a PowerShell 7 window stopped at "Setting up
+  ClickHouse" with "The 'ConvertTo-SecureString' command was found in the module
+  'Microsoft.PowerShell.Security'". It now works from there too.
+
 ## [0.9.32] - 2026-12-25
 
 Several gateways on one computer or server: add, update and manage each one on its own.
