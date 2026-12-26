@@ -12,7 +12,7 @@ on:
   pull_request:
     paths: ["scripts/film/**", ".github/workflows/film-setup-windows.yml"]
 permissions:
-  contents: read
+  contents: write
 jobs:
   film:
     runs-on: windows-2022
@@ -43,8 +43,14 @@ jobs:
           Get-ChildItem C:\film
       - name: Film
         run: python scripts/film/setup_windows.py C:\film
-      - uses: actions/upload-artifact@v4
+      # A draft release keeps the film: only people with access see it.
+      - name: Keep the film
         if: always()
-        with:
-          name: film
-          path: C:\film\out
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive C:\film\out\* C:\film\film-windows.zip -Force
+          gh release view film-setup -R $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create film-setup --draft --title "Film of SENTIENT Setup (working files)" --notes "Recordings for the training videos." -R $env:GITHUB_REPOSITORY }
+          gh release upload film-setup C:\film\film-windows.zip --clobber -R $env:GITHUB_REPOSITORY
