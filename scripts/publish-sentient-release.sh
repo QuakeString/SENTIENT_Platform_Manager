@@ -280,13 +280,17 @@ if [ -n "$body_notes" ]; then
   downloads+="- \`manifest.json\` lists every file with its SHA-256, and \`manifest.json.minisig\` is its signature (minisign, the key in the Platform Manager's packaging/release-signing.pub). Install and update with the SENTIENT Platform Manager."
   body_notes+=$'\n\n'"$downloads"
 fi
-body=$(python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "target_commitish": "main", "name": "SENTIENT " + sys.argv[1], "body": sys.argv[3] or sys.argv[2] or "SENTIENT " + sys.argv[1], "make_latest": "true"}))' "$version" "$notes" "$body_notes")
+# A draft until every file is there: Setup and the Platform Manager read the
+# latest release, which must never be one without its files.
+body=$(python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "target_commitish": "main", "name": "SENTIENT " + sys.argv[1], "body": sys.argv[3] or sys.argv[2] or "SENTIENT " + sys.argv[1], "draft": True}))' "$version" "$notes" "$body_notes")
 release=$(curl -fsS "${auth[@]}" -X POST "$api/releases" -d "$body")
+id=$(printf '%s' "$release" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 upload=$(printf '%s' "$release" | python3 -c 'import json,sys; print(json.load(sys.stdin)["upload_url"].split("{")[0])')
 for f in "${files[@]}" manifest.json.minisig manifest.json; do
   echo "uploading $f ($(du -h "$dir/$f" | cut -f1))"
   curl -fsS "${auth[@]}" -H "Content-Type: application/octet-stream" --data-binary "@$dir/$f" "$upload?name=$f" >/dev/null
 done
+curl -fsS "${auth[@]}" -X PATCH "$api/releases/$id" -d '{"draft": false, "make_latest": "true"}' >/dev/null
 echo "published: https://github.com/$repo/releases/tag/$version"
 # The Downloads table, and the compatibility list with this release in it.
 "$here/update-sentient-release-readme.sh"
