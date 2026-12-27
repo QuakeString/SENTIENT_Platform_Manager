@@ -43,10 +43,42 @@ pub fn agent() -> ureq::Agent {
     .build()
 }
 
+/// A builder for requests to this computer (SENTIENT, its databases): never
+/// through the network's proxy (`HTTP_PROXY`). A proxy answers for 127.0.0.1
+/// too, with a page of its own, so a stopped SENTIENT looked as if it ran.
+pub fn local() -> ureq::AgentBuilder {
+    ureq::AgentBuilder::new().try_proxy_from_env(false)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn platform_verifier_starts() {
         assert!(super::tls_config().is_some());
+    }
+
+    /// A proxy that answers every request, and a port where nothing runs.
+    #[test]
+    fn this_computer_is_not_asked_through_the_proxy() {
+        use std::io::{Read, Write};
+        let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", proxy.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut s in proxy.incoming().flatten() {
+                let _ = s.read(&mut [0; 1024]);
+                let _ = s.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        });
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let before = std::env::var_os("ALL_PROXY");
+        std::env::set_var("ALL_PROXY", &url);
+        let through = ureq::AgentBuilder::new().try_proxy_from_env(true).build().get(&format!("http://127.0.0.1:{closed}/")).call();
+        let running = crate::native::http_answers(closed);
+        match before {
+            Some(v) => std::env::set_var("ALL_PROXY", v),
+            None => std::env::remove_var("ALL_PROXY"),
+        }
+        assert!(matches!(through, Err(ureq::Error::Status(403, _))), "the proxy answers: {through:?}");
+        assert!(!running);
     }
 }

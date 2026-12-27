@@ -381,7 +381,7 @@ pub const SESSION_ENDED: &str = "The sign-in has ended. Sign in again.";
 /// Make the call against SENTIENT on `port` of this machine. Blocking.
 pub fn call(port: u16, req: &Request) -> Result<Reply, String> {
     let url = format!("http://127.0.0.1:{port}{}", req.path);
-    let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(5)).timeout(Duration::from_secs(90)).build();
+    let agent = sentient_installer_core::net::local().timeout_connect(Duration::from_secs(5)).timeout(Duration::from_secs(90)).build();
     let mut r = agent.request(&req.method, &url).set("Accept", "application/json");
     if let Some(t) = &req.token {
         r = r.set("X-Authorization", &format!("Bearer {t}"));

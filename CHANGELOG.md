@@ -16,6 +16,12 @@ refreshes that repository's Downloads table.
 ## [Unreleased]
 
 ### Fixed
+- Docker: on a computer that reaches the internet through a proxy
+  (HTTP_PROXY, HTTPS_PROXY), an update stopped with "SENTIENT did not stop
+  within 30 seconds". The check now asks SENTIENT directly.
+- Docker: an update that stopped at "Stopping SENTIENT" started the new version
+  all the same, and its database changes were made without a copy to go back
+  to. The previous version now starts again.
 - Windows: Setup started from a PowerShell 7 window stopped at "Setting up
   ClickHouse" with "The 'ConvertTo-SecureString' command was found in the module
   'Microsoft.PowerShell.Security'". It now works from there too.
