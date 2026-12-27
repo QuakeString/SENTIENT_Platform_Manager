@@ -200,7 +200,7 @@ pub enum ChReach {
 /// `SELECT 1` against 127.0.0.1:<port> with SENTIENT's ClickHouse user and
 /// password. Never `wsl`: the distro belongs to the hidden account.
 pub fn clickhouse_reach(cfg: &NativeConfig) -> ChReach {
-    let r = ureq::post(&format!("http://127.0.0.1:{}/", cfg.ch_http_port))
+    let r = crate::net::local().build().post(&format!("http://127.0.0.1:{}/", cfg.ch_http_port))
         .query("query", "SELECT 1")
         .set("X-ClickHouse-User", &cfg.ch_user)
         .set("X-ClickHouse-Key", &cfg.ch_password)

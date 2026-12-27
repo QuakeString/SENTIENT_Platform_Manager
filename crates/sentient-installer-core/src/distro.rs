@@ -963,7 +963,7 @@ pub fn deploy_clickhouse(sink: ProgressFn, cfg: &DeployConfig) -> Result<(), Str
 
 /// GET /ping from this side (Windows, through WSL2's localhost forwarding).
 pub fn clickhouse_answers(http_port: u16) -> bool {
-    ureq::get(&format!("http://127.0.0.1:{http_port}/ping"))
+    crate::net::local().build().get(&format!("http://127.0.0.1:{http_port}/ping"))
         .timeout(std::time::Duration::from_secs(3))
         .call()
         .map(|r| r.status() == 200)

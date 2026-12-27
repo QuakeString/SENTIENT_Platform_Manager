@@ -506,7 +506,7 @@ pub fn http_answers(http_port: u16) -> bool {
 
 /// [`http_answers`] on `host` (an IPv4 address of this computer).
 pub fn http_answers_on(host: &str, http_port: u16) -> bool {
-    let agent = ureq::AgentBuilder::new()
+    let agent = crate::net::local()
         .timeout_connect(std::time::Duration::from_millis(800))
         .timeout(std::time::Duration::from_secs(3))
         .build();

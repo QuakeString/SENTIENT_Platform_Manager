@@ -695,6 +695,10 @@ pub fn safe_update_to(sink: ProgressFn, cfg: &DeployConfig, target: Option<&str>
     }
 
     stop_app(&sink, cfg).inspect_err(|_| {
+        // The new image already has the name the stack runs: without the
+        // previous one back, this start would be the new version, on a
+        // database it upgrades by itself and nobody copied.
+        put_image_back(&sink, cfg, &previous_tag, previous.is_some());
         let _ = run(&sink, &cfg.compose_cmd("up -d"));
     })?;
 

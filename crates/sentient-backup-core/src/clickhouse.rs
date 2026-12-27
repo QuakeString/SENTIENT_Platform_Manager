@@ -58,7 +58,13 @@ pub struct ChSection {
 
 impl ChConn {
     fn request(&self, sql: &str) -> ureq::Request {
-        ureq::post(&format!("{}/", self.url.trim_end_matches('/')))
+        let url = format!("{}/", self.url.trim_end_matches('/'));
+        // A server on this computer is never behind the network's proxy.
+        let here = ["://127.0.0.1", "://localhost", "://[::1]"].iter().any(|h| url.contains(h));
+        ureq::AgentBuilder::new()
+            .try_proxy_from_env(!here)
+            .build()
+            .post(&url)
             .query("database", &self.database)
             .query("query", sql)
             .set("X-ClickHouse-User", &self.user)
