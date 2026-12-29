@@ -25,6 +25,9 @@ refreshes that repository's Downloads table.
 - Windows: Setup started from a PowerShell 7 window stopped at "Setting up
   ClickHouse" with "The 'ConvertTo-SecureString' command was found in the module
   'Microsoft.PowerShell.Security'". It now works from there too.
+- Restoring a backup, step "Settings": the choice "Use from backup" was cut off
+  at the usual window size. Its column is wider now; in a smaller window, or in
+  a language with longer words, each setting shows its choice below its values.
 
 ## [0.9.32] - 2026-12-25
 

@@ -1411,6 +1411,10 @@ impl RestoreFlow {
         let shown: Vec<_> = if self.show_all || p.settings.len() <= 8 { p.settings.clone() } else { p.settings.iter().take(8).cloned().collect() };
         let mut rows: Vec<Vec<AnyElement>> = Vec::new();
         let mut licence = None;
+        // The two choices side by side need about 230 px (more in some
+        // languages): as a table column only in a wide window, otherwise one
+        // block per setting. The column cut "Use from backup" off before.
+        let stacked = ui::narrow() || !ui::side_by_side() || t!("Keep current").chars().count() + t!("Use from backup").chars().count() > 30;
         for r in shown {
             let key = r.key.clone();
             let choice: AnyElement = match r.kind {
@@ -1447,8 +1451,8 @@ impl RestoreFlow {
                     seg.into_any_element()
                 }
             };
-            if ui::narrow() {
-                // Narrow: one block per setting, the choice under its values.
+            if stacked {
+                // Stacked: one block per setting, the choice under its values.
                 rows.push(vec![v_flex()
                     .gap_1()
                     .child(div().font_weight(FontWeight::MEDIUM).child(r.label.clone()))
@@ -1458,15 +1462,15 @@ impl RestoreFlow {
                     .into_any_element()]);
                 continue;
             }
-            rows.push(vec![txt(r.label.clone()), div().text_size(px(12.5)).child(r.backup.clone()).into_any_element(), div().text_size(px(12.5)).child(r.here.clone()).into_any_element(), choice, div().text_size(px(12.5)).text_color(theme.muted_foreground).child(r.why.clone()).into_any_element()]);
+            rows.push(vec![txt(r.label.clone()), div().text_size(px(12.5)).child(r.backup.clone()).into_any_element(), div().text_size(px(12.5)).child(r.here.clone()).into_any_element(), h_flex().child(choice).into_any_element(), div().text_size(px(12.5)).text_color(theme.muted_foreground).child(r.why.clone()).into_any_element()]);
         }
-        if !p.recorded && !ui::narrow() {
+        if !p.recorded && !stacked {
             rows.push(vec![txt(t!("Ports, URL, TLS, environment, gateways")), muted(theme, t!("Not recorded")).into_any_element(), txt(t!("As now")), muted(theme, t!("Keep current")).into_any_element(), muted(theme, t!("Nothing to compare with")).into_any_element()]);
         }
         if rows.is_empty() {
             c = c.child(ui::outcome(theme, Tone::Good, t!("Every recorded setting is the same as here.")));
         } else {
-            c = c.child(if ui::narrow() { table(theme, &[1.0], &[t!("Setting")], rows, 13.) } else { table(theme, &[1.0, 1.25, 1.25, 1.75, 1.35], &[t!("Setting"), t!("In the backup"), &t!("On {name}", name = here_cap), t!("Use"), t!("Why")], rows, 13.) });
+            c = c.child(if stacked { table(theme, &[1.0], &[t!("Setting")], rows, 13.) } else { table(theme, &[1.0, 1.1, 1.1, 2.15, 1.35], &[t!("Setting"), t!("In the backup"), &t!("On {name}", name = here_cap), t!("Use"), t!("Why")], rows, 13.) });
         }
         let mut out = v_flex().gap(px(ui::GAP));
         let mut ok = true;
