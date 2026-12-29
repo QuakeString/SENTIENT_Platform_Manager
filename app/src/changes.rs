@@ -13,7 +13,7 @@
 use sentient_installer_core::progress::{Progress, ProgressFn};
 
 use crate::installation::InstallationRecord;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use crate::installation::Engine;
 
 pub struct Change {
@@ -77,6 +77,15 @@ pub fn all() -> Vec<Change> {
             restarts: true,
             applies: clickhouse_on_windows,
             run: clickhouse_no_write_through,
+        },
+        Change {
+            id: "native-log-rotation",
+            text: t!("SENTIENT's log file no longer grows without limit: older parts are compressed and the oldest are deleted."),
+            step: "Limiting the size of SENTIENT's log file",
+            shown_step: t!("Limiting the size of SENTIENT's log file"),
+            restarts: false,
+            applies: native_linux,
+            run: limit_log,
         },
     ]
 }
@@ -172,6 +181,30 @@ fn native_windows(record: &InstallationRecord) -> bool {
 #[cfg(not(windows))]
 fn native_windows(_: &InstallationRecord) -> bool {
     false
+}
+
+fn native_linux(record: &InstallationRecord) -> bool {
+    #[cfg(target_os = "linux")]
+    return record.engine == Engine::Native;
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = record;
+        false
+    }
+}
+
+/// Native Linux: SENTIENT's log file is packed and emptied when it gets
+/// large (native_linux::set_up_log_rotation). An install and Repair set it
+/// up themselves; an update does it here. Elsewhere nothing: Docker and the
+/// Windows service limit their logs already.
+pub fn limit_log(record: &InstallationRecord, sink: &ProgressFn) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if record.engine == Engine::Native {
+        sentient_installer_core::native_linux::set_up_log_rotation(sink)?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (record, sink);
+    Ok(())
 }
 
 #[cfg(windows)]

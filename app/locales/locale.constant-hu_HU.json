@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "A Docker hálózatainak áthelyezése a WSL 2 tartományán kívülre",
   "2247aaf6c8c90777": "A ClickHouse már nem kényszerít minden írást azonnal a lemezre, ami a merevlemezeket 100 %-ban leterhelte.",
   "ef501e4d0ae6276f": "A ClickHouse kényszerített lemezírásainak kikapcsolása",
+  "be611d7cffc0d929": "A SENTIENT naplófájlja többé nem nő korlátlanul: a régebbi részek tömörítve lesznek, a legrégebbiek törlődnek.",
+  "09b2d90215d998fd": "A SENTIENT naplófájl méretének korlátozása",
   "2b14b5099033f815": "A SENTIENT egyszer újraindul (kb. 1 perc). Az adatok és a beállítások megmaradnak.",
   "86a49fd5b03819da": "A SENTIENT tovább fut. Az adatok és a beállítások megmaradnak.",
   "ceb204534d5dca1c": "{change} nem hajtható végre: {error}",

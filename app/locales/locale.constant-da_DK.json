@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Flytter Dockers netværk ud af WSL 2's område",
   "2247aaf6c8c90777": "ClickHouse tvinger ikke længere hver skrivning direkte til disken, hvilket holdt harddiske 100 % optaget.",
   "ef501e4d0ae6276f": "Slår ClickHouses tvungne diskskrivninger fra",
+  "be611d7cffc0d929": "SENTIENTs logfil vokser ikke længere uden grænse: ældre dele komprimeres, og de ældste slettes.",
+  "09b2d90215d998fd": "Begrænser størrelsen på SENTIENTs logfil",
   "2b14b5099033f815": "SENTIENT genstarter én gang (ca. 1 minut). Data og indstillinger bevares.",
   "86a49fd5b03819da": "SENTIENT kører videre. Data og indstillinger bevares.",
   "ceb204534d5dca1c": "{change} kunne ikke udføres: {error}",

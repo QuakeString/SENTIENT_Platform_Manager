@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Docker ağları WSL 2 aralığının dışına taşınıyor",
   "2247aaf6c8c90777": "ClickHouse artık her yazmayı doğrudan diske zorlamıyor; bu, sabit diskleri % 100 meşgul tutuyordu.",
   "ef501e4d0ae6276f": "ClickHouse'un zorunlu disk yazmaları kapatılıyor",
+  "be611d7cffc0d929": "SENTIENT günlük dosyası artık sınırsız büyümüyor: eski bölümler sıkıştırılır, en eskileri silinir.",
+  "09b2d90215d998fd": "SENTIENT günlük dosyasının boyutu sınırlanıyor",
   "2b14b5099033f815": "SENTIENT bir kez yeniden başlar (yaklaşık 1 dakika). Veriler ve ayarlar korunur.",
   "86a49fd5b03819da": "SENTIENT çalışmaya devam eder. Veriler ve ayarlar korunur.",
   "ceb204534d5dca1c": "{change} yapılamadı: {error}",

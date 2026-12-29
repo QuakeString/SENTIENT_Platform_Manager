@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Docker tinklai perkeliami už WSL 2 intervalo",
   "2247aaf6c8c90777": "ClickHouse nebeverčia kiekvieno įrašymo iš karto į diską – tai laikė standžiuosius diskus 100 % užimtus.",
   "ef501e4d0ae6276f": "Išjungiami priverstiniai ClickHouse įrašymai į diską",
+  "be611d7cffc0d929": "SENTIENT žurnalo failas nebeauga be ribų: senesnės dalys suglaudinamos, o seniausios ištrinamos.",
+  "09b2d90215d998fd": "Ribojamas SENTIENT žurnalo failo dydis",
   "2b14b5099033f815": "SENTIENT vieną kartą paleidžiamas iš naujo (apie 1 minutę). Duomenys ir nustatymai išsaugomi.",
   "86a49fd5b03819da": "SENTIENT toliau veikia. Duomenys ir nustatymai išsaugomi.",
   "ceb204534d5dca1c": "Nepavyko atlikti {change}: {error}",

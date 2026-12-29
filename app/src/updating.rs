@@ -229,6 +229,10 @@ pub fn run_to(
             if let Err(e) = crate::changes::open_firewall(&record, &sink) {
                 sink(Progress::Log { line: format!("note: SENTIENT's ports were not opened in Windows Firewall: {e}") });
             }
+            // And one from before the log rotation gets that.
+            if let Err(e) = crate::changes::limit_log(&record, &sink) {
+                sink(Progress::Log { line: format!("note: the size of SENTIENT's log file was not limited: {e}") });
+            }
             let message = format!(
                 " {}",
                 t!(
