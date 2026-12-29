@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.33] - 2026-12-29
+
+Every log has a size limit now, so none can fill a small disk, and updates work behind a proxy.
+
 ### Fixed
 - Linux without Docker: SENTIENT's log file (`/var/log/sentient/sentient.log`) grew
   without limit and could fill a small disk such as a Raspberry Pi's SD card. It is
