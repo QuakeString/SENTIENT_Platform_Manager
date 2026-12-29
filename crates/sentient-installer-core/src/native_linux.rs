@@ -34,6 +34,9 @@ const APP_USER: &str = "sentient";
 const ENV_FILE: &str = "/etc/sentient/sentient.env";
 const UNIT_FILE: &str = "/etc/systemd/system/sentient.service";
 const LOG_DIR: &str = "/var/log/sentient";
+/// The unit and timer that keep SENTIENT's log file small ([`log_rotation_script`]).
+const LOG_UNIT: &str = "sentient-log-rotate";
+const LOG_SCRIPT: &str = "/etc/sentient/rotate-log.sh";
 /// Who may read SENTIENT's configuration without root: the account that
 /// installed it (added at install and repair) and the service's own user.
 /// The Platform Manager's pages then read it without asking for a password.
@@ -399,6 +402,122 @@ fn unit_body(cfg: &NativeConfig) -> String {
     )
 }
 
+/// Keeps SENTIENT's log file small. systemd holds the file open for the
+/// service (`StandardOutput=append:`), so it is packed and emptied in place:
+/// moving it away would only make the service write on into the moved file.
+///
+/// What is written while the first part is packed is packed after it. When
+/// packing fails (a full disk), the file is emptied all the same: a server
+/// that runs is worth more than its old log.
+const ROTATE_SH: &str = r#"#!/bin/sh
+# Written by the SENTIENT Platform Manager. SENTIENT's log file is packed to
+# sentient.log.1.gz (.2.gz ... are older) and emptied once it is larger than
+# SENTIENT_LOG_MAX_MB. SENTIENT_LOG_KEEP packed files are kept. Set both in
+# sentient.env.
+log=${1:-/var/log/sentient/sentient.log}
+max=${SENTIENT_LOG_MAX_MB:-100}
+keep=${SENTIENT_LOG_KEEP:-5}
+case $max in ''|*[!0-9]*|0) max=100 ;; esac
+case $keep in ''|*[!0-9]*|0) keep=5 ;; esac
+[ -f "$log" ] || exit 0
+[ -w "$log" ] || { echo "<4>$log is not writable, so it is not made smaller" >&2; exit 1; }
+size=$(stat -c %s "$log") || exit 1
+[ "$size" -gt $((max * 1024 * 1024)) ] || exit 0
+
+for old in "$log".*.gz; do
+  n=${old#"$log".}; n=${n%.gz}
+  case $n in ''|*[!0-9]*) continue ;; esac
+  [ "$n" -lt "$keep" ] || rm -f "$old"
+done
+new=$log.new
+rm -f "$new"
+if head -c "$size" "$log" | gzip > "$new" && gzip -t "$new"; then
+  i=$keep
+  while [ "$i" -gt 1 ]; do
+    [ ! -f "$log.$((i - 1)).gz" ] || mv -f "$log.$((i - 1)).gz" "$log.$i.gz"
+    i=$((i - 1))
+  done
+  # Quickly one after the other: a line written in between is lost.
+  tail -c +$((size + 1)) "$log" | gzip >> "$new"
+  mv -f "$new" "$log.1.gz" && : > "$log"
+else
+  rm -f "$new"
+  : > "$log" || exit 1
+  echo "<4>$log could not be packed, so its $size bytes were dropped" >&2
+fi
+"#;
+
+/// The root part of install, repair and update that sets up the log
+/// rotation: [`ROTATE_SH`] every five minutes. Its own timer, not logrotate:
+/// that runs once a day, too rarely for a busy server, and not every
+/// distribution installs it.
+///
+/// It runs as SENTIENT's own user, because the folder is that user's and
+/// root would follow a link placed there. systemd creates the log file as
+/// root, so the file is handed over first.
+fn log_rotation_script() -> String {
+    format!(
+        "mkdir -p /etc/sentient\n\
+         cat > {LOG_SCRIPT} <<'SENTIENTEOF'\n{ROTATE_SH}SENTIENTEOF\n\
+         chmod 0755 {LOG_SCRIPT}\n\
+         cat > /etc/systemd/system/{LOG_UNIT}.service <<'SENTIENTEOF'\n\
+         [Unit]\n\
+         Description=Keep the SENTIENT log file small\n\
+         ConditionPathExists={LOG_DIR}/sentient.log\n\n\
+         [Service]\n\
+         Type=oneshot\n\
+         User={APP_USER}\n\
+         Group={APP_USER}\n\
+         SupplementaryGroups={ADMIN_GROUP}\n\
+         EnvironmentFile=-{ENV_FILE}\n\
+         ExecStartPre=+/bin/chown -h {APP_USER}:{APP_USER} {LOG_DIR}/sentient.log\n\
+         ExecStart=/bin/sh {LOG_SCRIPT}\n\
+         Nice=10\n\
+         IOSchedulingClass=idle\n\
+         LogLevelMax=notice\n\
+         SENTIENTEOF\n\
+         cat > /etc/systemd/system/{LOG_UNIT}.timer <<'SENTIENTEOF'\n\
+         [Unit]\n\
+         Description=Keep the SENTIENT log file small\n\n\
+         [Timer]\n\
+         OnCalendar=*:0/5\n\n\
+         [Install]\n\
+         WantedBy=timers.target\n\
+         SENTIENTEOF\n\
+         chmod 0644 /etc/systemd/system/{LOG_UNIT}.service /etc/systemd/system/{LOG_UNIT}.timer\n\
+         systemctl daemon-reload\n\
+         systemctl enable {LOG_UNIT}.timer >/dev/null 2>&1\n\
+         systemctl restart {LOG_UNIT}.timer\n\
+         systemctl start --no-block {LOG_UNIT}.service\n"
+    )
+}
+
+/// Set the log rotation up on an installation that has none (idempotent).
+pub fn set_up_log_rotation(sink: &ProgressFn) -> Result<(), String> {
+    exec::run_privileged(sink, &format!("set -e\n{}{}", admin_group_script(), log_rotation_script()))
+}
+
+/// The packed older parts of the log, oldest first.
+pub fn packed_logs() -> Vec<PathBuf> {
+    packed_logs_of(&Path::new(LOG_DIR).join("sentient.log"))
+}
+
+fn packed_logs_of(log: &Path) -> Vec<PathBuf> {
+    let (Some(dir), Some(name)) = (log.parent(), log.file_name().map(|n| n.to_string_lossy().into_owned())) else { return Vec::new() };
+    let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let file = e.file_name().to_string_lossy().into_owned();
+            let n = file.strip_prefix(&name)?.strip_prefix('.')?.strip_suffix(".gz")?.parse().ok()?;
+            Some((n, e.path()))
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().map(|(_, p)| p).collect()
+}
+
 /// SQL that creates the role and database, tolerant of both existing.
 fn pg_provision_sql(cfg: &NativeConfig) -> (String, String) {
     (
@@ -527,10 +646,10 @@ pub fn deploy(sink: ProgressFn, cfg: &NativeConfig) -> Result<(), String> {
          runuser -u postgres -- psql -p {pgport} -d {db} -v ON_ERROR_STOP=1 -qAt -c {conn}\n\
          echo '>> Registering the SENTIENT service'\n\
          cat > {UNIT_FILE} <<'SENTIENTEOF'\n{unit}SENTIENTEOF\n\
-         systemctl daemon-reload\n\
+         {rotation}\
          systemctl enable {APP_UNIT} >/dev/null 2>&1\n\
          systemctl restart {APP_UNIT}\n",
-        env = env_file_body(cfg), unit = unit_body(cfg), inst = shq(&install_dir), url = shq(&db_url), access = admin_group_script(),
+        env = env_file_body(cfg), unit = unit_body(cfg), rotation = log_rotation_script(), inst = shq(&install_dir), url = shq(&db_url), access = admin_group_script(),
         pgport = cfg.pg_port, db = shq(&cfg.db_name), conn = shq(&crate::native::connectivity_sql(cfg.mqtt_port, cfg.coap_port)),
         stock_fix = if cfg.flavor == stack::Flavor::Stock {
             format!(
@@ -1181,7 +1300,16 @@ pub fn service_control(sink: ProgressFn, unit: &str, action: &str) -> Result<(),
 pub fn logs(_cfg: &NativeConfig, tail: u32) -> String {
     let path = format!("{LOG_DIR}/sentient.log");
     if let Ok(text) = std::fs::read_to_string(&path) {
-        let lines: Vec<&str> = text.lines().collect();
+        let mut lines: Vec<&str> = text.lines().collect();
+        // Just emptied by the rotation: the lines before are in the newest packed part.
+        let older = if lines.len() < tail as usize { packed_logs().pop() } else { None }
+            .and_then(|p| sys::output("gzip", &["-dc", &p.to_string_lossy()]))
+            .filter(|(ok, _, _)| *ok)
+            .map(|(_, out, _)| String::from_utf8_lossy(&out).into_owned())
+            .unwrap_or_default();
+        if !older.is_empty() {
+            lines = older.lines().chain(lines).collect();
+        }
         let start = lines.len().saturating_sub(tail as usize);
         return lines[start..].join("\n");
     }
@@ -1214,7 +1342,8 @@ pub fn uninstall(sink: ProgressFn, cfg: &NativeConfig) -> Result<(), String> {
     step(&sink, "Stopping and removing the SENTIENT service");
     exec::run_privileged(&sink, &format!(
         "systemctl disable --now {APP_UNIT} >/dev/null 2>&1 || true\n\
-         rm -f {UNIT_FILE}\nsystemctl daemon-reload\n\
+         systemctl disable --now {LOG_UNIT}.timer >/dev/null 2>&1 || true\n\
+         rm -f {UNIT_FILE} /etc/systemd/system/{LOG_UNIT}.service /etc/systemd/system/{LOG_UNIT}.timer\nsystemctl daemon-reload\n\
          for d in bin ui data fonts conf; do rm -rf {inst}/$d; done\n\
          rmdir {inst} 2>/dev/null || true\n\
          rm -rf /etc/sentient\n"
@@ -1283,6 +1412,53 @@ mod tests {
         let mut c = cfg();
         c.flavor = Flavor::Stock;
         assert!(unit_body(&c).contains("Requires=postgresql.service\n"));
+    }
+
+    /// [`ROTATE_SH`] on a real file, with a writer that holds it open the
+    /// way systemd does: nothing is lost, and only so many parts are kept.
+    #[test]
+    fn the_log_is_packed_and_emptied_in_place() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("spm-rotate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (sh, path) = (dir.join("rotate.sh"), dir.join("sentient.log"));
+        std::fs::write(&sh, ROTATE_SH).unwrap();
+        let mut log = std::fs::OpenOptions::new().create(true).append(true).open(&path).unwrap();
+        let rotate = || {
+            let out = std::process::Command::new("sh").arg(&sh).arg(&path).env("SENTIENT_LOG_MAX_MB", "1").env("SENTIENT_LOG_KEEP", "3").output().unwrap();
+            assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        };
+        let unpack = |p: &Path| String::from_utf8(std::process::Command::new("gzip").arg("-dc").arg(p).output().unwrap().stdout).unwrap();
+
+        log.write_all(b"small\n").unwrap();
+        rotate();
+        assert!(packed_logs_of(&path).is_empty(), "a small log stays as it is");
+        for round in 0..5 {
+            let part = format!("round {round}\n").repeat(150_000);
+            log.write_all(part.as_bytes()).unwrap();
+            rotate();
+            assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+            let packed = packed_logs_of(&path);
+            assert_eq!(packed.len(), (round + 1).min(3));
+            assert!(unpack(packed.last().unwrap()).ends_with(&part), "the newest part is .1.gz");
+        }
+        assert!(unpack(&packed_logs_of(&path)[0]).starts_with("round 2"), "oldest first");
+        log.write_all(b"after\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "after\n", "the writer goes on at the start");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn install_and_removal_carry_the_log_rotation() {
+        let s = log_rotation_script();
+        assert!(s.contains("ExecStart=/bin/sh /etc/sentient/rotate-log.sh\n"));
+        assert!(s.contains("systemctl enable sentient-log-rotate.timer"));
+        // The unit files' lines start in the first column.
+        assert!(s.contains("\n[Service]\nType=oneshot\nUser=sentient\n"));
+        assert!(s.contains("\n[Timer]\nOnCalendar=*:0/5\n"));
+        let ok = std::process::Command::new("bash").args(["-n", "-c", &s]).status().unwrap();
+        assert!(ok.success());
     }
 
     /// The systemctl lines of a stack script, in order.

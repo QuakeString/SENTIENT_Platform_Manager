@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Przenoszenie sieci Docker poza zakres WSL 2",
   "2247aaf6c8c90777": "ClickHouse nie wymusza już zapisu każdej operacji bezpośrednio na dysk, co utrzymywało dyski twarde w 100 % zajęte.",
   "ef501e4d0ae6276f": "Wyłączanie wymuszonych zapisów dyskowych ClickHouse",
+  "be611d7cffc0d929": "Plik dziennika SENTIENT nie rośnie już bez ograniczeń: starsze części są kompresowane, a najstarsze usuwane.",
+  "09b2d90215d998fd": "Ograniczanie rozmiaru pliku dziennika SENTIENT",
   "2b14b5099033f815": "SENTIENT uruchamia się ponownie raz (około 1 minuty). Dane i ustawienia zostają zachowane.",
   "86a49fd5b03819da": "SENTIENT nadal działa. Dane i ustawienia zostają zachowane.",
   "ceb204534d5dca1c": "Nie można wykonać zmiany {change}: {error}",

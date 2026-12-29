@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Se mută rețelele Docker în afara intervalului WSL 2",
   "2247aaf6c8c90777": "ClickHouse nu mai forțează fiecare scriere direct pe disc, ceea ce ținea hard diskurile ocupate 100 %.",
   "ef501e4d0ae6276f": "Se dezactivează scrierile forțate pe disc ale ClickHouse",
+  "be611d7cffc0d929": "Fișierul jurnal al SENTIENT nu mai crește nelimitat: părțile vechi sunt comprimate, iar cele mai vechi sunt șterse.",
+  "09b2d90215d998fd": "Se limitează dimensiunea fișierului jurnal al SENTIENT",
   "2b14b5099033f815": "SENTIENT repornește o dată (aproximativ 1 minut). Datele și setările se păstrează.",
   "86a49fd5b03819da": "SENTIENT continuă să ruleze. Datele și setările se păstrează.",
   "ceb204534d5dca1c": "{change} nu a putut fi efectuat: {error}",

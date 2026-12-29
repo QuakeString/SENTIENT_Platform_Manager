@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Přesouvání sítí Dockeru mimo rozsah WSL 2",
   "2247aaf6c8c90777": "ClickHouse již nevynucuje okamžitý zápis každé změny na disk, což pevné disky vytěžovalo na 100 %.",
   "ef501e4d0ae6276f": "Vypínání vynuceného zápisu na disk v ClickHouse",
+  "be611d7cffc0d929": "Soubor protokolu SENTIENT už neroste bez omezení: starší části se komprimují a nejstarší se mažou.",
+  "09b2d90215d998fd": "Omezení velikosti souboru protokolu SENTIENT",
   "2b14b5099033f815": "SENTIENT se jednou restartuje (asi 1 minuta). Data a nastavení zůstanou zachována.",
   "86a49fd5b03819da": "SENTIENT poběží dál. Data a nastavení zůstanou zachována.",
   "ceb204534d5dca1c": "{change} nelze provést: {error}",

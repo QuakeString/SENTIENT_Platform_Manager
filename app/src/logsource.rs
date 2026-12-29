@@ -270,6 +270,8 @@ fn stream_cmd(prog: &str, args: &[String], out: &mut dyn std::io::Write, going: 
 fn stream_file_today(path: &std::path::Path, out: &mut dyn std::io::Write, going: &dyn Fn(u64) -> bool) -> Result<u64, String> {
     use std::io::BufRead;
     let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // A part the log rotation packed (native Linux).
+    let f: Box<dyn std::io::Read> = if path.extension().is_some_and(|e| e == "gz") { Box::new(flate2::read::MultiGzDecoder::new(f)) } else { Box::new(f) };
     let since = Utc::now() - chrono::Duration::hours(24);
     let mut keep = false;
     let mut n = 0u64;
@@ -329,7 +331,18 @@ pub fn read_to(record: Option<&InstallationRecord>, source: Source, tail: u32, t
         (Engine::Docker, Source::Database) => docker(&names.pg, out),
         (Engine::Docker, Source::ClickHouse) => docker(&names.ch, out),
         (_, Source::Gateway) => unreachable!("read above"),
-        (Engine::Native, Source::Sentient) => file_or(std::path::Path::new("/var/log/sentient/sentient.log"), "sentient", out),
+        (Engine::Native, Source::Sentient) => {
+            // The parts packed in the last 24 hours come first.
+            let mut n = 0;
+            #[cfg(target_os = "linux")]
+            for part in sentient_installer_core::native_linux::packed_logs() {
+                let age = std::fs::metadata(&part).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+                if age.is_none_or(|a| a < std::time::Duration::from_secs(24 * 3600)) {
+                    n += stream_file_today(&part, out, &|b| going(n + b))?;
+                }
+            }
+            Ok(n + file_or(std::path::Path::new("/var/log/sentient/sentient.log"), "sentient", out)?)
+        }
         (Engine::Native, Source::Database) => match newest(std::path::Path::new("/var/log/postgresql"), ".log") {
             Some(p) => stream_file_today(&p, out, going),
             None => journal("postgresql*", out),
@@ -501,6 +514,17 @@ mod tests {
         assert_eq!(n as usize, text.len());
         assert!(!text.contains("old"));
         assert!(text.contains("INFO new\n  at new trace\n"));
+        // The same day from a part the log rotation packed in two pieces.
+        let gz = dir.join("x.log.1.gz");
+        let pack = |t: &str| {
+            let mut w = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            std::io::Write::write_all(&mut w, t.as_bytes()).unwrap();
+            w.finish().unwrap()
+        };
+        std::fs::write(&gz, [pack(&format!("{old} INFO old\n")), pack(&format!("{new} INFO packed\n"))].concat()).unwrap();
+        let mut out = Vec::new();
+        stream_file_today(&gz, &mut out, &|_| true).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), format!("{new} INFO packed\n"));
         assert_eq!(stream_file_today(&f, &mut Vec::new(), &|_| false), Err("Cancelled.".into()));
         let _ = std::fs::remove_dir_all(&dir);
     }

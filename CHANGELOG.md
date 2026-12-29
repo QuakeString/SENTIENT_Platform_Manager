@@ -16,6 +16,20 @@ refreshes that repository's Downloads table.
 ## [Unreleased]
 
 ### Fixed
+- Linux without Docker: SENTIENT's log file (`/var/log/sentient/sentient.log`) grew
+  without limit and could fill a small disk such as a Raspberry Pi's SD card. It is
+  now compressed and emptied once it is larger than 100 MB, and the five newest
+  compressed files are kept. `SENTIENT_LOG_MAX_MB` and `SENTIENT_LOG_KEEP` in
+  `/etc/sentient/sentient.env` change both. An installation made earlier gets it
+  with Repair, with the next SENTIENT update, or as a listed change on the Update page;
+  SENTIENT keeps running meanwhile.
+- Docker: the output of the PostgreSQL, ClickHouse and gateway containers had no size
+  limit (SENTIENT's own log had one). They now keep at most 150 MB each for the
+  databases and 250 MB for a gateway. ClickHouse's own log files, in Docker and
+  without it, are limited to about 600 MB instead of 11 GB, and it no longer writes
+  every internal step to them. New installs have this; an existing Docker
+  installation gets it when its compose file is written again (Repair), a gateway
+  with its next update.
 - Docker: on a computer that reaches the internet through a proxy
   (HTTP_PROXY, HTTPS_PROXY), an update stopped with "SENTIENT did not stop
   within 30 seconds". The check now asks SENTIENT directly.
