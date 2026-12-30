@@ -15,6 +15,7 @@
 
 use crate::gateway::{CONTAINER, IMAGE, Settings, Status};
 use crate::gateway_many::{self as many, LABEL_MANAGED, LABEL_NAME};
+use crate::gateway_settings::OpenPort;
 use crate::progress::{Progress, ProgressFn};
 
 /// Its volumes: (`st-gw-config` for `sentient-gateway`, the end of the name
@@ -1257,6 +1258,10 @@ pub fn read_settings(status: &Status) -> crate::gateway_settings::GwSettings {
     if needs_publish(&spec) && s.conn.host.as_deref().is_some_and(is_loopback) && dials_machine(status.version.as_deref()) {
         s.conn.via = Some(format!("This machine: the gateway's container reaches it as {HOST_ALIAS}."));
     }
+    // The connectors' ports: what is published, without the page's own.
+    if needs_publish(&spec) {
+        s.machine.ports = Some(connector_ports(&spec, listen_parts(&s.ui.listen).1));
+    }
     // Its own network: the page's access is the published address.
     if let Some(l) = published_ui_listen(&spec, &s.ui.listen) {
         s.ui.listen = l;
@@ -1345,6 +1350,65 @@ fn listen_parts(l: &str) -> (String, u16) {
 /// published to be reached from outside it. `host` shares the machine's.
 pub fn needs_publish(spec: &Spec) -> bool {
     !matches!(spec.network.as_str(), "host" | "none")
+}
+
+/// The ports `spec` publishes for its connectors: all but the web page's
+/// (`page`, inside the container).
+pub fn connector_ports(spec: &Spec, page: u16) -> Vec<OpenPort> {
+    let mut ports: Vec<OpenPort> = spec.ports.iter().filter_map(|p| OpenPort::parse(p)).filter(|p| p.udp || p.inside != page).collect();
+    ports.sort();
+    ports.dedup();
+    ports
+}
+
+/// Publish `want` in place of `had` (what [`connector_ports`] read): every
+/// other published port, the web page's too, stays as it is.
+pub fn set_connector_ports(spec: &mut Spec, had: &[OpenPort], want: &[OpenPort]) -> Result<(), String> {
+    if !needs_publish(spec) {
+        return Err("The gateway is on this computer's own network: its ports are open already.".into());
+    }
+    spec.ports.retain(|p| OpenPort::parse(p).is_none_or(|p| !had.contains(&p) || want.contains(&p)));
+    for w in want {
+        if w.host == 0 || w.inside == 0 {
+            return Err("A port is a number from 1 to 65535.".into());
+        }
+        let open: Vec<OpenPort> = spec.ports.iter().filter_map(|p| OpenPort::parse(p)).collect();
+        if open.contains(w) {
+            continue;
+        }
+        if open.iter().any(|o| o.collides(w)) {
+            return Err(format!("Port {} of this computer is already open for this gateway.", w.words()));
+        }
+        spec.ports.push(w.arg());
+    }
+    Ok(())
+}
+
+/// Whether a program listens on `port` in the kernel's socket tables
+/// (`/proc/net/tcp` and the like). Readable by every account, also for
+/// ports only root may open.
+pub fn port_in_use(tables: &str, port: u16, udp: bool) -> bool {
+    tables.lines().any(|l| {
+        let mut f = l.split_whitespace().skip(1);
+        let (Some(local), Some(_), Some(state)) = (f.next(), f.next(), f.next()) else { return false };
+        local.rsplit(':').next().and_then(|p| u16::from_str_radix(p, 16).ok()) == Some(port) && (udp || state == "0A")
+    })
+}
+
+/// The ports `new` opens that another program on this computer has:
+/// said before the gateway is stopped.
+#[cfg(not(windows))]
+fn taken_ports(current: &Spec, new: &Spec) -> Vec<OpenPort> {
+    let read = |names: [&str; 2]| names.iter().filter_map(|n| std::fs::read_to_string(format!("/proc/net/{n}")).ok()).collect::<String>();
+    let (tcp, udp) = (read(["tcp", "tcp6"]), read(["udp", "udp6"]));
+    let had: Vec<OpenPort> = current.ports.iter().filter_map(|p| OpenPort::parse(p)).collect();
+    // A stopped gateway holds none of its ports, a running one all of them.
+    new.ports
+        .iter()
+        .filter_map(|p| OpenPort::parse(p))
+        .filter(|p| !had.iter().any(|h| h.host == p.host && h.udp == p.udp))
+        .filter(|p| port_in_use(if p.udp { &udp } else { &tcp }, p.host, p.udp))
+        .collect()
 }
 
 /// The web page on a container with its own network: the page listens on
@@ -1666,6 +1730,9 @@ pub fn planned_spec_for(spec: &Spec, before: &crate::gateway_settings::GwSetting
         let listen = plan.ui_listen.clone().unwrap_or_else(|| before.ui.listen.clone());
         set_ui_publish(&mut s, on, if listen.is_empty() { "0.0.0.0:8642" } else { &listen });
     }
+    if let Some(want) = &plan.ports {
+        set_connector_ports(&mut s, before.machine.ports.as_deref().unwrap_or_default(), want)?;
+    }
     ensure_data_volume(&mut s);
     ensure_host_gateway(&mut s);
     // localhost typed for a container on its own network: what was typed,
@@ -1760,6 +1827,9 @@ pub fn apply_settings(sink: &ProgressFn, status: &Status, before: &crate::gatewa
         // host as typed; an older one gets host.docker.internal.
         let dials = dials_machine(status.version.as_deref());
         let new = planned_spec_for(&spec, before, plan, &gid_of, dials)?;
+        if let Some(p) = taken_ports(&spec, &new).first() {
+            return Err(format!("Port {} is already used by another program on this computer: nothing was changed. Close that program, or choose another port on this computer.", p.words()));
+        }
         let name = new.name.clone();
         let conn = plan.conn_host.is_some() || plan.conn_port.is_some();
         // localhost for a container on its own network: this machine, as
@@ -2450,6 +2520,51 @@ mod tests {
         // A line break in a value is refused.
         let bad = ApplyPlan { env: Some(vec![("A".into(), "1\n2".into())]), ..ApplyPlan::default() };
         assert!(planned_spec(&spec, &before, &bad, &|_| None).is_err());
+    }
+
+    /// The compose gateway taken over (its own network): port 502 opens for
+    /// its Modbus server, and what else is published stays.
+    #[test]
+    fn open_ports_change_and_the_rest_stays() {
+        use crate::gateway_settings::{mismatches, ApplyPlan, GwSettings, OpenPort};
+        let spec = Spec { network: "st-gateway_default".into(), env: vec!["ST_GW_UI=on".into(), "ST_GW_UI_LISTEN=0.0.0.0:8642".into()], ports: vec!["0.0.0.0:5000:5000/tcp".into(), "127.0.0.1:8642:8642/tcp".into(), "[::]:47808:47808/udp".into(), "9000/tcp".into()], ..Spec::default() };
+        let had = connector_ports(&spec, 8642);
+        assert_eq!(had, vec![OpenPort::new(5000, 5000, false), OpenPort::new(47808, 47808, true)]);
+        let mut before = GwSettings::default();
+        before.machine.ports = Some(had.clone());
+        let want = vec![OpenPort::new(502, 502, false), OpenPort::new(5020, 502, false), OpenPort::new(47808, 47808, true)];
+        let plan = ApplyPlan { ports: Some(want.clone()), ..ApplyPlan::default() };
+        assert!(plan.restarts("docker") && plan.names() == vec!["Open ports"]);
+        let new = planned_spec(&spec, &before, &plan, &|_| None).unwrap();
+        assert_eq!(new.ports, vec!["127.0.0.1:8642:8642/tcp", "[::]:47808:47808/udp", "9000/tcp", "502:502/tcp", "5020:502/tcp"]);
+        let args = run_args(&new, "/x.env").join(" ");
+        assert!(args.contains("-p 502:502/tcp -p 5020:502/tcp"), "{args}");
+        // Read back: as asked; without them: said.
+        let mut after = GwSettings::default();
+        after.machine.ports = Some(connector_ports(&new, 8642));
+        assert!(mismatches(&plan, &after).is_empty(), "{:?}", mismatches(&plan, &after));
+        after.machine.ports = Some(had);
+        assert_eq!(mismatches(&plan, &after), vec!["port 502 (TCP) is not open", "port 5020 (TCP) is not open", "port 5000 (TCP) is still open"]);
+        // The web page's port is not given away, nor port 0.
+        for bad in [OpenPort::new(8642, 502, false), OpenPort::new(0, 502, false)] {
+            assert!(planned_spec(&spec, &before, &ApplyPlan { ports: Some(vec![bad]), ..ApplyPlan::default() }, &|_| None).is_err());
+        }
+        // The host's network opens every port itself.
+        let host = Spec { network: "host".into(), ..Spec::default() };
+        assert!(planned_spec(&host, &GwSettings::default(), &plan, &|_| None).is_err());
+        // A change to the page keeps the connectors' ports.
+        let page = planned_spec(&new, &before, &ApplyPlan { ui_enabled: Some(false), ..ApplyPlan::default() }, &|_| None).unwrap();
+        assert!(page.ports.contains(&"502:502/tcp".to_string()) && !page.ports.iter().any(|p| p.contains("8642")));
+    }
+
+    #[test]
+    fn a_port_another_program_has() {
+        let tcp = "  sl  local_address rem_address   st\n   0: 00000000:01F6 00000000:0000 0A 0\n   1: 0100007F:12E8 0100007F:D431 01 0\n";
+        assert!(port_in_use(tcp, 502, false));
+        // A connection from that port is not a listener.
+        assert!(!port_in_use(tcp, 4840, false));
+        assert!(!port_in_use(tcp, 503, false));
+        assert!(port_in_use("  sl\n  12: 00000000:BAC0 00000000:0000 07 0\n", 47808, true));
     }
 
     #[test]
