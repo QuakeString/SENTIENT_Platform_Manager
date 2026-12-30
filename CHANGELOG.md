@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.34] - 2026-12-31
+
+Open ports for a gateway in Docker, so that other systems reach its OPC UA server or Modbus server.
+
 ### Added
 - Gateway in Docker, Advanced: "Open ports" opens a port of this computer for the
   gateway, so that other systems reach its Modbus server (502) or OPC UA server
