@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Memindahkan jaringan Docker keluar dari rentang WSL 2",
   "2247aaf6c8c90777": "ClickHouse tidak lagi memaksa setiap penulisan langsung ke disk, yang membuat hard disk sibuk 100 %.",
   "ef501e4d0ae6276f": "Menonaktifkan penulisan disk paksa ClickHouse",
+  "be611d7cffc0d929": "File log SENTIENT tidak lagi membesar tanpa batas: bagian lama dikompresi dan yang paling lama dihapus.",
+  "09b2d90215d998fd": "Membatasi ukuran file log SENTIENT",
   "2b14b5099033f815": "SENTIENT dimulai ulang sekali (sekitar 1 menit). Data dan pengaturan tetap disimpan.",
   "86a49fd5b03819da": "SENTIENT tetap berjalan. Data dan pengaturan tetap disimpan.",
   "ceb204534d5dca1c": "{change} tidak dapat dilakukan: {error}",

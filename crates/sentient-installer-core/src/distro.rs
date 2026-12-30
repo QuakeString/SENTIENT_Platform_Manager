@@ -450,10 +450,15 @@ fn app_env(cfg: &DeployConfig) -> Vec<(String, String)> {
 /// distribution's Docker can be older), same volume-name pinning.
 /// The ClickHouse service, shared by the full stack and the ClickHouse-only
 /// stack (Windows hybrid: SENTIENT and PostgreSQL native, ClickHouse here).
+/// Docker keeps a container's output without a limit unless told otherwise.
+/// The databases write little, so less is kept than of SENTIENT's log.
+const DB_LOGGING: &str = "    logging:\n      driver: \"json-file\"\n      options:\n        max-size: \"50m\"\n        max-file: \"3\"\n";
+
 fn clickhouse_service(cfg: &DeployConfig) -> String {
     let n = cfg.names();
     let mut y = String::new();
     y.push_str(&format!("  clickhouse:\n    image: {}\n    container_name: {}\n    restart: unless-stopped\n", yq(CH_IMAGE), n.ch));
+    y.push_str(DB_LOGGING);
     y.push_str(&format!(
         // No CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: SENTIENT's account does not
         // manage users; its rights are in the users drop-in (ch_users_path).
@@ -506,6 +511,7 @@ pub fn compose(cfg: &DeployConfig) -> String {
         (PG_IMAGE_STOCK, "")
     };
     y.push_str(&format!("  postgres:\n    image: {}\n    container_name: {}\n    restart: always\n", yq(pg_image), n.pg));
+    y.push_str(DB_LOGGING);
     y.push_str("    command:\n      - \"postgres\"\n");
     y.push_str(&format!("      - \"-c\"\n      - \"shared_preload_libraries={preload}\"\n"));
     // PG 18 async I/O: io_uring needs a relaxed seccomp profile, so use the

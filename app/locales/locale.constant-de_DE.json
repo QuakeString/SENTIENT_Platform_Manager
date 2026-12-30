@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Docker-Netzwerke werden aus dem Bereich von WSL 2 verlegt",
   "2247aaf6c8c90777": "ClickHouse erzwingt nicht mehr, dass jeder Schreibvorgang sofort auf die Festplatte geht, was Festplatten zu 100 % auslastete.",
   "ef501e4d0ae6276f": "Erzwungene Festplattenschreibvorgänge von ClickHouse werden abgeschaltet",
+  "be611d7cffc0d929": "Die Protokolldatei von SENTIENT wächst nicht mehr unbegrenzt: Ältere Teile werden komprimiert, die ältesten gelöscht.",
+  "09b2d90215d998fd": "Größe der Protokolldatei von SENTIENT wird begrenzt",
   "2b14b5099033f815": "SENTIENT startet einmal neu (etwa 1 Minute). Daten und Einstellungen bleiben erhalten.",
   "86a49fd5b03819da": "SENTIENT läuft weiter. Daten und Einstellungen bleiben erhalten.",
   "ceb204534d5dca1c": "{change} konnte nicht ausgeführt werden: {error}",

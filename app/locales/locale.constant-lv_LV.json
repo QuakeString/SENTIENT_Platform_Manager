@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Pārvieto Docker tīklus ārpus WSL 2 diapazona",
   "2247aaf6c8c90777": "ClickHouse vairs nepiespiež katru ierakstu uzreiz uz disku, kas cietos diskus noslogoja par 100 %.",
   "ef501e4d0ae6276f": "Izslēdz ClickHouse piespiedu ierakstus diskā",
+  "be611d7cffc0d929": "SENTIENT žurnāla fails vairs neaug bez ierobežojuma: vecākās daļas tiek saspiestas, bet pašas vecākās dzēstas.",
+  "09b2d90215d998fd": "Ierobežo SENTIENT žurnāla faila lielumu",
   "2b14b5099033f815": "SENTIENT tiek restartēts vienreiz (apmēram 1 minūte). Dati un iestatījumi tiek saglabāti.",
   "86a49fd5b03819da": "SENTIENT turpina darboties. Dati un iestatījumi tiek saglabāti.",
   "ceb204534d5dca1c": "{change} nevarēja izpildīt: {error}",

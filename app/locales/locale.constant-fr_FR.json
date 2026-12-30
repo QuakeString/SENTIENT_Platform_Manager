@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Déplacement des réseaux de Docker hors de la plage de WSL 2",
   "2247aaf6c8c90777": "ClickHouse ne force plus chaque écriture directement sur le disque, ce qui occupait les disques durs à 100 %.",
   "ef501e4d0ae6276f": "Désactivation des écritures disque forcées de ClickHouse",
+  "be611d7cffc0d929": "Le fichier journal de SENTIENT ne grossit plus sans limite : les parties anciennes sont compressées et les plus anciennes supprimées.",
+  "09b2d90215d998fd": "Limitation de la taille du fichier journal de SENTIENT",
   "2b14b5099033f815": "SENTIENT redémarre une fois (environ 1 minute). Les données et les paramètres sont conservés.",
   "86a49fd5b03819da": "SENTIENT continue de fonctionner. Les données et les paramètres sont conservés.",
   "ceb204534d5dca1c": "{change} n'a pas pu être effectué : {error}",

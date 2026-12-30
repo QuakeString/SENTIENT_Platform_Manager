@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Mengalihkan rangkaian Docker keluar dari julat WSL 2",
   "2247aaf6c8c90777": "ClickHouse tidak lagi memaksa setiap penulisan terus ke cakera, yang menyebabkan cakera keras sibuk 100 %.",
   "ef501e4d0ae6276f": "Mematikan penulisan cakera paksa ClickHouse",
+  "be611d7cffc0d929": "Fail log SENTIENT tidak lagi membesar tanpa had: bahagian lama dimampatkan dan yang paling lama dipadamkan.",
+  "09b2d90215d998fd": "Mengehadkan saiz fail log SENTIENT",
   "2b14b5099033f815": "SENTIENT dimulakan semula sekali (kira-kira 1 minit). Data dan tetapan dikekalkan.",
   "86a49fd5b03819da": "SENTIENT terus berjalan. Data dan tetapan dikekalkan.",
   "ceb204534d5dca1c": "{change} tidak dapat dilakukan: {error}",

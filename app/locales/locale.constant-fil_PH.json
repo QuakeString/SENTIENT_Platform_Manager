@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Inililipat ang mga network ng Docker palabas sa saklaw ng WSL 2",
   "2247aaf6c8c90777": "Hindi na pinipilit ng ClickHouse na isulat agad sa disk ang bawat write, na nagpapanatili sa mga hard disk na 100 % abala.",
   "ef501e4d0ae6276f": "Pinapatay ang sapilitang pagsulat sa disk ng ClickHouse",
+  "be611d7cffc0d929": "Hindi na lumalaki nang walang limitasyon ang log file ng SENTIENT: kino-compress ang mga lumang bahagi at binubura ang mga pinakaluma.",
+  "09b2d90215d998fd": "Nililimitahan ang laki ng log file ng SENTIENT",
   "2b14b5099033f815": "Magre-restart nang isang beses ang SENTIENT (mga 1 minuto). Nananatili ang data at mga setting.",
   "86a49fd5b03819da": "Patuloy na tumatakbo ang SENTIENT. Nananatili ang data at mga setting.",
   "ceb204534d5dca1c": "Hindi magawa ang {change}: {error}",

@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "De netwerken van Docker buiten het bereik van WSL 2 plaatsen",
   "2247aaf6c8c90777": "ClickHouse dwingt niet langer elke schrijfactie direct naar de schijf, wat harde schijven 100 % bezet hield.",
   "ef501e4d0ae6276f": "De geforceerde schijfschrijfacties van ClickHouse uitschakelen",
+  "be611d7cffc0d929": "Het logbestand van SENTIENT groeit niet meer onbeperkt: oudere delen worden gecomprimeerd en de oudste verwijderd.",
+  "09b2d90215d998fd": "De grootte van het logbestand van SENTIENT beperken",
   "2b14b5099033f815": "SENTIENT herstart eenmaal (ongeveer 1 minuut). Gegevens en instellingen blijven behouden.",
   "86a49fd5b03819da": "SENTIENT blijft draaien. Gegevens en instellingen blijven behouden.",
   "ceb204534d5dca1c": "{change} kon niet worden uitgevoerd: {error}",

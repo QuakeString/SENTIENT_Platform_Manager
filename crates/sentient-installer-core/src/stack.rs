@@ -449,6 +449,14 @@ pub fn clickhouse_config_xml(ch: &ChTuning, http_port: Option<u16>, tcp_port: Op
     <mark_cache_size>{mark}</mark_cache_size>
     <uncompressed_cache_size>{uncompressed}</uncompressed_cache_size>
 
+    <!-- The program's own log files. ClickHouse writes them at level trace,
+         ten old files of 1000 MB each, which fills a small disk. -->
+    <logger>
+        <level>information</level>
+        <size>100M</size>
+        <count>5</count>
+    </logger>
+
     <!-- ClickHouse logs about itself continuously. These are diagnostics for
          tuning ClickHouse itself; query_log and part_log are kept. -->
     <metric_log remove="1"/>

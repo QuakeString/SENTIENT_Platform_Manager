@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Moviendo las redes de Docker fuera del rango de WSL 2",
   "2247aaf6c8c90777": "ClickHouse ya no fuerza cada escritura directamente al disco, lo que mantenía los discos duros ocupados al 100 %.",
   "ef501e4d0ae6276f": "Desactivando las escrituras forzadas a disco de ClickHouse",
+  "be611d7cffc0d929": "El archivo de registro de SENTIENT ya no crece sin límite: las partes antiguas se comprimen y las más antiguas se eliminan.",
+  "09b2d90215d998fd": "Limitando el tamaño del archivo de registro de SENTIENT",
   "2b14b5099033f815": "SENTIENT se reinicia una vez (aproximadamente 1 minuto). Se conservan los datos y la configuración.",
   "86a49fd5b03819da": "SENTIENT sigue en ejecución. Se conservan los datos y la configuración.",
   "ceb204534d5dca1c": "No se ha podido realizar {change}: {error}",

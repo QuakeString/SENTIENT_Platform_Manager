@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Premikanje omrežij Dockerja iz obsega WSL 2",
   "2247aaf6c8c90777": "ClickHouse ne vsiljuje več vsakega zapisa neposredno na disk, kar je trde diske obremenjevalo 100 %.",
   "ef501e4d0ae6276f": "Izklapljanje vsiljenih zapisov na disk v ClickHouse",
+  "be611d7cffc0d929": "Dnevniška datoteka SENTIENT ne raste več brez omejitve: starejši deli se stisnejo, najstarejši pa izbrišejo.",
+  "09b2d90215d998fd": "Omejevanje velikosti dnevniške datoteke SENTIENT",
   "2b14b5099033f815": "SENTIENT se enkrat znova zažene (približno 1 minuta). Podatki in nastavitve se ohranijo.",
   "86a49fd5b03819da": "SENTIENT teče naprej. Podatki in nastavitve se ohranijo.",
   "ceb204534d5dca1c": "{change} ni bilo mogoče izvesti: {error}",

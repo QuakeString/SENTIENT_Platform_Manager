@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Moving Docker's networks out of WSL 2's range",
   "2247aaf6c8c90777": "ClickHouse no longer forces every write straight to the disk, which kept hard disks 100 % busy.",
   "ef501e4d0ae6276f": "Turning off ClickHouse's forced disk writes",
+  "be611d7cffc0d929": "SENTIENT's log file no longer grows without limit: older parts are compressed and the oldest are deleted.",
+  "09b2d90215d998fd": "Limiting the size of SENTIENT's log file",
   "2b14b5099033f815": "SENTIENT restarts once (about 1 minute). Data and settings are kept.",
   "86a49fd5b03819da": "SENTIENT keeps running. Data and settings are kept.",
   "ceb204534d5dca1c": "{change} could not be done: {error}",

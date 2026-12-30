@@ -152,6 +152,8 @@
   "2bd4d950a78c753c": "Đang chuyển các mạng của Docker ra khỏi dải địa chỉ của WSL 2",
   "2247aaf6c8c90777": "ClickHouse không còn buộc mọi thao tác ghi đi thẳng xuống đĩa, điều từng khiến ổ cứng bận 100 %.",
   "ef501e4d0ae6276f": "Đang tắt việc buộc ghi đĩa của ClickHouse",
+  "be611d7cffc0d929": "Tệp nhật ký của SENTIENT không còn tăng vô hạn: các phần cũ được nén và phần cũ nhất bị xóa.",
+  "09b2d90215d998fd": "Đang giới hạn kích thước tệp nhật ký của SENTIENT",
   "2b14b5099033f815": "SENTIENT khởi động lại một lần (khoảng 1 phút). Dữ liệu và cài đặt được giữ nguyên.",
   "86a49fd5b03819da": "SENTIENT tiếp tục chạy. Dữ liệu và cài đặt được giữ nguyên.",
   "ceb204534d5dca1c": "Không thực hiện được {change}: {error}",

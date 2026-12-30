@@ -148,6 +148,9 @@ pub(crate) fn serial_devices() -> Vec<SerialDevice> {
     serial_devices_in(std::path::Path::new("/dev/serial/by-id"), std::path::Path::new("/dev"))
 }
 
+/// Docker keeps a container's output without a limit unless told otherwise.
+const LOG_LIMIT: [&str; 6] = ["--log-driver", "json-file", "--log-opt", "max-size=50m", "--log-opt", "max-file=5"];
+
 /// The `docker run` line for the Platform Manager's gateway container:
 /// the host network, the named volumes, the image's env contract read from
 /// `env_file` (see [`env_lines`]: the access token never goes on a
@@ -162,7 +165,8 @@ pub fn run_command(container: &str, title: &str, image: &str, env_file: &str, de
     let volumes: String = VOLUMES.iter().map(|(v, p)| format!(" -v {stem}-{v}:{p}")).collect();
     let title = if title.trim().is_empty() { String::new() } else { format!(" --label {}", q(&format!("{LABEL_NAME}={}", title.trim()))) };
     format!(
-        "docker run -d --name {container} --restart unless-stopped --network host --add-host {HOST_GATEWAY}{volumes} --label {LABEL_MANAGED}=true{title}{} --env-file {} {}",
+        "docker run -d --name {container} --restart unless-stopped {} --network host --add-host {HOST_GATEWAY}{volumes} --label {LABEL_MANAGED}=true{title}{} --env-file {} {}",
+        LOG_LIMIT.join(" "),
         device_flags(devices),
         q(env_file),
         q(image)
@@ -851,6 +855,9 @@ pub fn run_args(spec: &Spec, env_file: &str) -> Vec<String> {
     }
     if !spec.log_driver.is_empty() {
         a.extend(["--log-driver".into(), spec.log_driver.clone()]);
+    } else if spec.log_opts.is_empty() {
+        // Docker's default without a limit: it gets one.
+        a.extend(LOG_LIMIT.map(String::from));
     }
     for (k, v) in &spec.log_opts {
         a.extend(["--log-opt".into(), format!("{k}={v}")]);
@@ -2352,6 +2359,7 @@ mod tests {
         assert!(!ensure_host_gateway(&mut own), "its own host.docker.internal stays");
         assert!(run_args(&s, "/e").join(" ").contains("--add-host host.docker.internal:host-gateway"));
         assert!(run_command("sentient-gateway", "", "img", "/e", &[]).contains("--add-host host.docker.internal:host-gateway"));
+        assert!(run_command("sentient-gateway", "", "img", "/e", &[]).contains("--log-driver json-file --log-opt max-size=50m --log-opt max-file=5"));
     }
 
     /// Several gateways: each its own container, volumes and name; the one
