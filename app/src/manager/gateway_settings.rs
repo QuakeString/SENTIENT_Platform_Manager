@@ -14,7 +14,8 @@
 //! - Connectors, Storage, Statistics: SENTIENT's, shown locked.
 //! - Logging: SENTIENT's levels locked; the level before SENTIENT
 //!   connects (RUST_LOG) is ours.
-//! - Advanced: restart after a failure, serial ports, environment
+//! - Advanced: restart after a failure, serial ports, a container's open
+//!   ports (for the connectors' own servers), environment
 //!   overrides; remote shell and rate limits locked.
 //!
 //! The card holds the values and the edits; its page reads the settings
@@ -31,7 +32,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use sentient_installer_core::gateway_settings::{self as gs, ApplyPlan, GwSettings};
+use sentient_installer_core::gateway_settings::{self as gs, ApplyPlan, GwSettings, OpenPort};
 
 use crate::ui::{self, SettingRow, Tone};
 
@@ -69,6 +70,8 @@ struct Edit {
     restart_on: bool,
     serial_group: bool,
     serial_devices: Vec<String>,
+    /// A container's open ports, without the web page's.
+    ports: Vec<OpenPort>,
     level: Option<usize>,
 }
 
@@ -111,6 +114,11 @@ pub struct GatewaySettingsCard {
     removed: usize,
     new_name: Option<Entity<InputState>>,
     new_value: Option<Entity<InputState>>,
+    /// The port to open next: on this computer, in the gateway (empty:
+    /// the same), its protocol.
+    new_port: Option<Entity<InputState>>,
+    new_inside: Option<Entity<InputState>>,
+    new_udp: bool,
     test: Option<(Tone, String)>,
     testing: bool,
     busy: bool,
@@ -143,6 +151,9 @@ impl GatewaySettingsCard {
             removed: 0,
             new_name: None,
             new_value: None,
+            new_port: None,
+            new_inside: None,
+            new_udp: false,
             test: None,
             testing: false,
             busy: false,
@@ -191,6 +202,7 @@ impl GatewaySettingsCard {
             restart_on: s.machine.restart_always.unwrap_or(false),
             serial_group: s.machine.serial.in_group,
             serial_devices: s.machine.serial.chosen.clone(),
+            ports: s.machine.ports.clone().unwrap_or_default(),
             level: gs::level_choice(s.machine.rust_log.as_deref()),
         };
         self.edit = self.base.clone();
@@ -222,6 +234,9 @@ impl GatewaySettingsCard {
         self.removed = 0;
         self.new_name = Some(self.input(String::new(), "ST_GW_…", window, cx));
         self.new_value = Some(self.input(String::new(), t!("value"), window, cx));
+        self.new_port = Some(self.input(String::new(), "502", window, cx));
+        self.new_inside = Some(self.input(String::new(), t!("the same"), window, cx));
+        self.new_udp = false;
         let first = self.filled_from.is_none() && self.edit == self.base;
         self.filled_from = Some(s.clone());
         // Screens: SPM_DEBUG_GATEWAY_PENDING=1 changes three settings (the
@@ -274,7 +289,7 @@ impl GatewaySettingsCard {
             + (e.ui_on && (e.listen_mode != b.listen_mode || (e.listen_mode == 2 && Self::text(&self.addr, cx) != self.base_addr))) as usize
             + (e.ui_on && Self::text(&self.port, cx) != self.base_port) as usize;
         let log = (e.level != b.level) as usize;
-        let adv = (e.restart_on != b.restart_on) as usize + (e.serial_group != b.serial_group || e.serial_devices != b.serial_devices) as usize + self.env_changed(cx) as usize;
+        let adv = (e.restart_on != b.restart_on) as usize + (e.serial_group != b.serial_group || e.serial_devices != b.serial_devices) as usize + (e.ports != b.ports) as usize + self.env_changed(cx) as usize;
         (page, log, adv)
     }
 
@@ -358,6 +373,9 @@ impl GatewaySettingsCard {
         }
         if e.serial_devices != b.serial_devices {
             p.serial_devices = Some(e.serial_devices.clone());
+        }
+        if e.ports != b.ports {
+            p.ports = Some(e.ports.clone());
         }
         if e.level != b.level {
             p.rust_log = Some(e.level.map(|i| gs::LEVELS[i].to_string()).unwrap_or_default());
@@ -1081,6 +1099,7 @@ impl GatewaySettingsCard {
             _ => {}
         }
         out.push(ui::group(theme, t!("Service"), service, vec![], cx).into_any_element());
+        out.extend(self.open_ports(theme, s, editable, window, cx));
         // Environment overrides.
         let mut env_rows: Vec<SettingRow> = Vec::new();
         let mut remove: Option<usize> = None;
@@ -1159,6 +1178,140 @@ impl GatewaySettingsCard {
         }
         out.push(ui::group(theme, t!("From SENTIENT"), platform, vec![], cx).into_any_element());
         out
+    }
+}
+
+impl GatewaySettingsCard {
+    /// The port typed to be opened next, or why it cannot be (Err(None):
+    /// nothing typed yet).
+    fn typed_port(&self, cx: &App) -> Result<OpenPort, Option<String>> {
+        let host = Self::text(&self.new_port, cx);
+        let inside = Self::text(&self.new_inside, cx);
+        if host.is_empty() {
+            return Err(None);
+        }
+        let number = |v: &str| v.parse::<u16>().ok().filter(|p| *p > 0);
+        let (Some(h), Some(i)) = (number(&host), number(if inside.is_empty() { &host } else { &inside })) else {
+            return Err(Some(t!("A number from 1 to 65535").into()));
+        };
+        self.may_open(OpenPort::new(h, i, self.new_udp), cx)
+    }
+
+    /// `p`, unless this gateway already has that port of this computer.
+    fn may_open(&self, p: OpenPort, cx: &App) -> Result<OpenPort, Option<String>> {
+        let page = self.edit.ui_on && !p.udp && Self::text(&self.port, cx).parse() == Ok(p.host);
+        if page || self.edit.ports.iter().any(|o| o.collides(&p)) {
+            return Err(Some(t!("Port {port} is open already", port = p.words())));
+        }
+        Ok(p)
+    }
+
+    fn open_port(&mut self, p: OpenPort, cx: &mut Context<Self>) {
+        self.edit.ports.push(p);
+        self.edit.ports.sort();
+        cx.notify();
+    }
+
+    /// The ports of a container opened on this computer.
+    fn open_ports(&mut self, theme: &gpui_kit::component::Theme, s: &GwSettings, editable: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if s.machine.kind != "docker" {
+            return None;
+        }
+        let title = t!("Open ports");
+        let help = t!("Other systems reach a connector's server (Modbus 502, OPC UA 4840) through a port of this computer. The container is created again with the same volumes.");
+        if s.machine.ports.is_none() {
+            // The host's network: nothing to open. An older agent on a
+            // server says neither: nothing is shown.
+            return (s.machine.network.as_deref() == Some("host")).then(|| {
+                let help = t!("The container uses this computer's network: every port of the gateway is open here. A firewall may still block it.");
+                ui::group(theme, title, vec![plain(theme, t!("Ports"), Some(help.into()), t!("All open"))], vec![], cx).into_any_element()
+            });
+        }
+        let changed = self.edit.ports != self.base.ports;
+        let mut rows: Vec<SettingRow> = Vec::new();
+        for (i, p) in self.edit.ports.clone().into_iter().enumerate() {
+            let new = !self.base.ports.contains(&p);
+            let mut value = t!("To port {port} of the gateway", port = p.inside).to_string();
+            if !p.address.is_empty() {
+                // Opened on one address of this computer only.
+                value = format!("{value} ({})", p.address);
+            }
+            let mut row = if editable {
+                let gone = p.clone();
+                let control = h_flex()
+                    .w_full()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(ui::row_text(value).flex_1().min_w_0())
+                    .child(crate::ui::probed(crate::ui::button(SharedString::from(format!("gw-port-rm-{i}"))).ghost().label(t!("Remove")).on_click(cx.listener(move |c, _, _, cx| {
+                        c.edit.ports.retain(|x| x != &gone);
+                        cx.notify();
+                    }))));
+                SettingRow::wide(p.words(), None, control)
+            } else {
+                plain(theme, &p.words(), None, value)
+            };
+            row.changed = new;
+            row.restart = new;
+            rows.push(row);
+        }
+        if rows.is_empty() {
+            let mut none = plain(theme, t!("Ports"), Some(help.into()), t!("none"));
+            none.changed = changed;
+            none.restart = changed;
+            rows.push(none);
+        }
+        let mut extra: Vec<AnyElement> = Vec::new();
+        if let (true, Some(host), Some(inside)) = (editable, self.new_port.clone(), self.new_inside.clone()) {
+            let typed = self.typed_port(cx);
+            let problem = typed.as_ref().err().cloned().flatten();
+            let ok = typed.is_ok();
+            let this = cx.entity().downgrade();
+            let pick: Rc<dyn Fn(usize, &mut Window, &mut App)> = Rc::new(move |i, _, cx| {
+                this.update(cx, |c, cx| {
+                    c.new_udp = i == 1;
+                    cx.notify();
+                })
+                .ok();
+            });
+            let field = |label: &'static str, control: AnyElement| v_flex().gap(px(4.)).child(div().text_size(px(12.)).text_color(theme.muted_foreground).child(label)).child(control);
+            extra.push(
+                h_flex()
+                    .gap(px(12.))
+                    .items_end()
+                    .flex_wrap()
+                    .child(field(t!("Port on this computer"), div().w(px(150.)).child(Input::new(&host)).into_any_element()))
+                    .child(field(t!("Port of the gateway"), div().w(px(150.)).child(Input::new(&inside)).into_any_element()))
+                    .child(ui::chips(theme, "gw-port-protocol", &["TCP", "UDP"], Some(self.new_udp as usize), pick))
+                    .child(crate::ui::probed(crate::ui::button("gw-port-add").outline().label(t!("Add")).disabled(!ok).on_click(cx.listener(|c, _, window, cx| {
+                        if let Ok(p) = c.typed_port(cx) {
+                            c.open_port(p, cx);
+                            for i in [c.new_port.clone(), c.new_inside.clone()].into_iter().flatten() {
+                                i.update(cx, |i, cx| i.set_value("", window, cx));
+                            }
+                        }
+                    }))))
+                    .child(ui::on_control_line(ui::info("gw-port-help".into(), help.into())))
+                    .into_any_element(),
+            );
+            if let Some(why) = problem {
+                extra.push(div().text_size(px(12.)).text_color(theme.danger).child(why).into_any_element());
+            }
+            // The two servers a gateway has itself, one click each.
+            let quick: Vec<AnyElement> = [("gw-port-modbus", "Modbus", 502u16), ("gw-port-opcua", "OPC UA", 4840)]
+                .into_iter()
+                .filter(|(_, _, port)| !self.edit.ports.iter().any(|p| p.inside == *port && !p.udp) && self.may_open(OpenPort::new(*port, *port, false), cx).is_ok())
+                .map(|(id, server, port)| {
+                    let label = t!("Open port {port} for {server}", port = port, server = server);
+                    crate::ui::probed(crate::ui::button(id).outline().label(label).on_click(cx.listener(move |c, _, _, cx| c.open_port(OpenPort::new(port, port, false), cx)))).into_any_element()
+                })
+                .collect();
+            if !quick.is_empty() {
+                extra.push(h_flex().gap(px(12.)).flex_wrap().children(quick).into_any_element());
+            }
+        }
+        let _ = window;
+        Some(ui::group(theme, title, rows, extra, cx).into_any_element())
     }
 }
 
@@ -1274,6 +1427,7 @@ pub fn debug_settings(name: &str) -> Option<GwSettings> {
             s.machine.kind = "docker".into();
             s.machine.network = Some("st_default".into());
             s.machine.restart_word = Some("unless-stopped".into());
+            s.machine.ports = Some(vec![OpenPort::new(5000, 5000, false)]);
         }
         "docker" | "docker-disconnected" | "docker-legacy" => {
             s.conn.host = Some("127.0.0.1".into());
@@ -1284,6 +1438,7 @@ pub fn debug_settings(name: &str) -> Option<GwSettings> {
             s.ui.listen = "0.0.0.0:8642".into();
             s.ui.password_set = Some(false);
             s.machine.kind = "docker".into();
+            s.machine.network = Some("host".into());
             s.machine.restart_word = Some("unless-stopped".into());
             s.machine.serial = gs::Serial { mode: "devices".into(), chosen: vec![], available: vec!["/dev/serial/by-id/usb-Example_RS485_A1-if00-port0".into(), "/dev/ttyACM0".into()], ..gs::Serial::default() };
             s.machine.env = vec![gs::EnvVar { name: "TB_GW_STORAGE_PASSWORD".into(), value: None, editable: true, origin: "container".into() }];
@@ -1292,6 +1447,8 @@ pub fn debug_settings(name: &str) -> Option<GwSettings> {
             s.machine.kind = "docker".into();
             s.connected = Some(true);
             s.machine.not_editable = Some("This container comes from a compose file in /srv/example-site/gateway: change its settings in that file and run docker compose up -d.".into());
+            s.machine.network = Some("gateway_default".into());
+            s.machine.ports = Some(vec![OpenPort::new(502, 502, false), OpenPort::new(47808, 47808, true)]);
         }
         "unreadable" | "native-unreadable" => return Some(GwSettings { source: "none".into(), note: Some("Readable by an administrator only: Read its settings reads them once with your password.".into()), ..GwSettings::default() }),
         _ => return None,

@@ -15,6 +15,13 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Added
+- Gateway in Docker, Advanced: "Open ports" opens a port of this computer for the
+  gateway, so that other systems reach its Modbus server (502) or OPC UA server
+  (4840). Until now only the compose file could do that, and other systems got
+  "Connection refused". A port that another program already uses is refused before
+  the container is touched.
+
 ## [0.9.33] - 2026-12-29
 
 Every log has a size limit now, so none can fill a small disk, and updates work behind a proxy.

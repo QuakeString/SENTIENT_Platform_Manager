@@ -157,6 +157,57 @@ pub struct Serial {
     pub available: Vec<String>,
 }
 
+/// A port of the gateway's container opened on this computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenPort {
+    /// The port others connect to on this computer.
+    pub host: u16,
+    /// The port the gateway listens on.
+    pub inside: u16,
+    pub udp: bool,
+    /// Opened on this address only (empty: on all of them).
+    pub address: String,
+}
+
+impl OpenPort {
+    pub fn new(host: u16, inside: u16, udp: bool) -> OpenPort {
+        OpenPort { host, inside, udp, address: String::new() }
+    }
+
+    /// From a published port as `docker run -p` takes it
+    /// (`[address:]host:inside[/protocol]`). None: no fixed port on this
+    /// computer, a range, or another protocol.
+    pub fn parse(p: &str) -> Option<OpenPort> {
+        let (ports, udp) = match p.split_once('/') {
+            None | Some((_, "tcp")) => (p.split('/').next()?, false),
+            Some((ports, "udp")) => (ports, true),
+            Some(_) => return None,
+        };
+        let mut it = ports.rsplitn(3, ':');
+        let inside = it.next()?.parse().ok()?;
+        let host = it.next()?.parse().ok().filter(|h| *h > 0)?;
+        let address = it.next().unwrap_or_default();
+        let address = if matches!(address, "0.0.0.0" | "[::]" | "::") { "" } else { address };
+        Some(OpenPort { host, inside, udp, address: address.to_string() })
+    }
+
+    /// As `docker run -p` takes it.
+    pub fn arg(&self) -> String {
+        let address = if self.address.is_empty() { String::new() } else { format!("{}:", self.address) };
+        format!("{address}{}:{}/{}", self.host, self.inside, if self.udp { "udp" } else { "tcp" })
+    }
+
+    /// Whether both take the same port of this computer.
+    pub fn collides(&self, other: &OpenPort) -> bool {
+        self.host == other.host && self.udp == other.udp && (self.address == other.address || self.address.is_empty() || other.address.is_empty())
+    }
+
+    pub fn words(&self) -> String {
+        format!("{} ({})", self.host, if self.udp { "UDP" } else { "TCP" })
+    }
+}
+
 /// How the gateway's process runs: the settings that are ours.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -177,6 +228,11 @@ pub struct Machine {
     /// A container's network (host, bridge, a compose network): on its own
     /// network the web page's port is published; on the host's it is not.
     pub network: Option<String>,
+    /// The ports opened for the connectors of a container on its own
+    /// network, without the web page's (that one has its own setting).
+    /// None: every port is open already (the host's network, a service),
+    /// or an older agent that does not say.
+    pub ports: Option<Vec<OpenPort>>,
 }
 
 impl Machine {
@@ -720,6 +776,9 @@ pub struct ApplyPlan {
     pub serial_group: Option<bool>,
     /// A container: the serial devices it is given.
     pub serial_devices: Option<Vec<String>>,
+    /// A container on its own network: its open ports, all of them (without
+    /// the web page's).
+    pub ports: Option<Vec<OpenPort>>,
     /// The editable overrides, all of them (secrets kept as they are).
     pub env: Option<Vec<(String, String)>>,
     /// RUST_LOG: "" removes it.
@@ -774,6 +833,9 @@ impl ApplyPlan {
         if self.serial_group.is_some() || self.serial_devices.is_some() {
             n.push("Serial ports");
         }
+        if self.ports.is_some() {
+            n.push("Open ports");
+        }
         if self.env.is_some() {
             n.push("Environment overrides");
         }
@@ -827,6 +889,15 @@ pub fn mismatches(plan: &ApplyPlan, after: &GwSettings) -> Vec<String> {
         got.sort();
         if want != got {
             out.push("the container's serial devices differ".into());
+        }
+    }
+    if let Some(p) = &plan.ports {
+        let got = after.machine.ports.clone().unwrap_or_default();
+        for m in p.iter().filter(|m| !got.contains(m)) {
+            out.push(format!("port {} is not open", m.words()));
+        }
+        for g in got.iter().filter(|g| !p.contains(g)) {
+            out.push(format!("port {} is still open", g.words()));
         }
     }
     if let Some(l) = &plan.rust_log {
