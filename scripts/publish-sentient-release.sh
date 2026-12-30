@@ -2,13 +2,13 @@
 # Publish a SENTIENT release to github.com/QuakeString/sentient-release, where
 # SENTIENT Setup and the Platform Manager download it from.
 #
-#   scripts/publish-sentient-release.sh <version> <folder> --changelog <SENTIENT/CHANGELOG.md> [--docker-image <image>]
-#   scripts/publish-sentient-release.sh <version> <folder> [--notes "<text>"] [--docker-image <image>]
+#   scripts/publish-sentient-release.sh <version> <folder> --changelog <SENTIENT/CHANGELOG.md> [--docker-image <image>] [--commit <sha>]
+#   scripts/publish-sentient-release.sh <version> <folder> [--notes "<text>"] [--docker-image <image>] [--commit <sha>]
 #     --changelog: the release notes are that version's section of SENTIENT's
 #     CHANGELOG.md, without PR links (scripts/release-notes.py); the section
 #     must exist, with a summary, or nothing is published. The summary is the
 #     manifest's "notes". --notes "<text>" is the old one-paragraph form.
-#   scripts/publish-sentient-release.sh <version> <folder> --add [--docker-image <image>]
+#   scripts/publish-sentient-release.sh <version> <folder> --add [--docker-image <image>] [--commit <sha>]
 #     (add files for another system to a published release: only files it
 #      does not have yet, never replacing one; its manifest is extended)
 #
@@ -27,6 +27,9 @@
 # the license server registers as a known build. Each Linux payload's artifact
 # entry also gets "min_glibc": the highest non-weak GLIBC_x.y any ELF program
 # in its bin/ needs (scripts/elf-min-glibc.sh), the oldest glibc it runs on.
+# Every one of these server programs must carry <version>, and with --commit
+# also that build commit: a payload with another release's program is refused
+# (4.4.3.35 for Windows first went out with the server of 4.4.3.34).
 # The release becomes "latest". A version that is already
 # published is refused: releases are immutable, publish a new version.
 # Needs GITHUB_TOKEN (repo scope), or a github.com credential in git.
@@ -37,12 +40,14 @@ notes=""
 changelog=""
 add=false
 docker_image=""
+commit=""
 shift 2
 while [ $# -gt 0 ]; do
   case "$1" in
     --notes) notes=${2:-}; shift 2 ;;
     --changelog) changelog=${2:?--changelog needs the CHANGELOG.md path}; shift 2 ;;
     --add) add=true; shift ;;
+    --commit) commit=${2:?--commit needs the full commit of the release}; shift 2 ;;
     --docker-image) docker_image=${2:?--docker-image needs an image}; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
@@ -113,9 +118,12 @@ fi
 # SHA-256 of the server program in each payload and the Docker image, as
 # JSON lines {"platform", "sha256"}. Read straight from the tar, nothing is
 # unpacked to disk.
-binaries=$(python3 - "$dir" <<'PY'
+binaries=$(python3 - "$dir" "$here" "$version" "$commit" <<'PY'
 import hashlib, json, os, sys, tarfile
 d = sys.argv[1]
+sys.path.insert(0, sys.argv[2])
+sys.dont_write_bytecode = True
+from server_build import wrong
 payloads = {
     "sentient-payload.tar": ("windows-x86_64", "bin/sentient-server.exe"),
     "sentient-payload-linux-x86_64.tar": ("linux-x86_64", "bin/sentient-server"),
@@ -129,11 +137,11 @@ for name, (platform, member) in payloads.items():
         entry = next((m for m in tar if m.isfile() and m.name.lstrip("./") == member), None)
         if entry is None:
             sys.exit(f"{name}: no {member} inside")
-        h = hashlib.sha256()
-        f = tar.extractfile(entry)
-        for b in iter(lambda: f.read(1 << 20), b""):
-            h.update(b)
-    print(json.dumps({"platform": platform, "sha256": h.hexdigest()}))
+        program = tar.extractfile(entry).read()
+    why = wrong(program, sys.argv[3], sys.argv[4])
+    if why:
+        sys.exit(f"{name}: {member} {why}. Nothing was published.")
+    print(json.dumps({"platform": platform, "sha256": hashlib.sha256(program).hexdigest()}))
 PY
 )
 if [ -n "$docker_image" ]; then
@@ -149,6 +157,7 @@ print(" ".join(sorted({x["platform"]["architecture"] for x in m.get("manifests",
     cid=$(docker create --platform "linux/$arch" "$docker_image")
     tmp=$(mktemp)
     docker cp "$cid:/usr/share/sentient/bin/sentient-server" "$tmp" >/dev/null && docker rm "$cid" >/dev/null || { docker rm "$cid" >/dev/null; rm -f "$tmp"; exit 1; }
+    "$here/server_build.py" "$tmp" "$version" "$commit" || { echo "$docker_image ($arch) is not this release. Nothing was published." >&2; rm -f "$tmp"; exit 1; }
     case "$arch" in amd64) name=x86_64 ;; arm64) name=aarch64 ;; *) name=$arch ;; esac
     binaries+=$'\n'$(python3 -c 'import hashlib,json,sys; print(json.dumps({"platform": "docker-linux-" + sys.argv[2], "sha256": hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()}))' "$tmp" "$name")
     rm -f "$tmp"
