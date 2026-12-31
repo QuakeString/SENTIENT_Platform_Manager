@@ -1893,6 +1893,7 @@
   "63037ade9e97e825": "From SENTIENT",
   "7c890183e74c524f": "Port {port} is open already",
   "8ae95ae27b79bfc5": "Open ports",
+  "07b9a056d16a6389": "Every port of the gateway is open here. A firewall may still block it.",
   "13a1f5898c627654": "Other systems reach a connector's server (Modbus 502, OPC UA 4840) through a port of this computer. The container is created again with the same volumes.",
   "76b4ddb5400d8dba": "The container uses this computer's network: every port of the gateway is open here. A firewall may still block it.",
   "6f37309c3347486c": "All open",

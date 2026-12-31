@@ -15,6 +15,11 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Changed
+- Gateway installed without Docker (Linux or Windows), Advanced: "Open ports" is shown
+  and says that every port of the gateway is open on that computer, and that only a
+  firewall may block it. Until now the section was missing there, with no reason.
+
 ### Fixed
 
 - Settings now has "Update and restart" beside "Update available". Before, a newer Platform Manager could only be installed from the notice or the Update page.
