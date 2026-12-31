@@ -240,6 +240,9 @@ pub struct Offer {
     pub checksum: Option<releases::Asset>,
     /// Its Linux packages (crate::gateway_package) and their SHA256SUMS.
     pub packages: Vec<releases::Asset>,
+    /// Their delta updates from earlier versions (crate::gateway_package::
+    /// delta_name), in SHA256SUMS too.
+    pub deltas: Vec<releases::Asset>,
     pub sums: Option<releases::Asset>,
     /// Its image ({IMAGE}:<version>) is not on Docker Hub yet: a gateway in
     /// Docker cannot take it ([`offer_blocker`]). False when not known.
@@ -249,7 +252,7 @@ pub struct Offer {
 impl Offer {
     /// A version known by its image tag alone.
     pub fn of_tag(version: String) -> Offer {
-        Offer { version, date: String::new(), notes: String::new(), page: String::new(), installer: None, checksum: None, packages: Vec::new(), sums: None, image_missing: false }
+        Offer { version, date: String::new(), notes: String::new(), page: String::new(), installer: None, checksum: None, packages: Vec::new(), deltas: Vec::new(), sums: None, image_missing: false }
     }
 }
 
@@ -461,8 +464,9 @@ fn offer_of(r: &Release) -> Offer {
     let installer = r.assets.iter().find(|a| a.name == format!("SentientGatewaySetup-{v}.exe")).cloned();
     let checksum = r.assets.iter().find(|a| a.name == format!("SentientGatewaySetup-{v}.exe.sha256")).cloned();
     let packages = r.assets.iter().filter(|a| crate::gateway_package::is_package_file(&a.name)).cloned().collect();
+    let deltas = r.assets.iter().filter(|a| a.name.ends_with(".delta")).cloned().collect();
     let sums = r.assets.iter().find(|a| a.name == "SHA256SUMS").cloned();
-    Offer { version: v, date: r.date(), notes: r.summary(), page: r.html_url.clone(), installer, checksum, packages, sums, image_missing: false }
+    Offer { version: v, date: r.date(), notes: r.summary(), page: r.html_url.clone(), installer, checksum, packages, deltas, sums, image_missing: false }
 }
 
 /// Where the Windows service writes its log files, as the gateway resolves

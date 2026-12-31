@@ -9,6 +9,8 @@ Manager checks them before it uses a download.
 |---|---|---|
 | A SENTIENT release's `manifest.json` | `manifest.json.minisig` | Every file the manifest lists, through the SHA-256 it gives each one |
 | Each Platform Manager installer (`SENTIENT-Setup-manager-*`) | `<installer>.minisig` | The installer itself |
+| Each delta update of the Platform Manager (`*.from-<version>.delta`) | `<delta>.minisig` | What the delta makes: the file inside it has its SHA-256 |
+| Delta updates of SENTIENT and the gateway | none of their own | SENTIENT: listed in the signed `manifest.json`, and the result must have the SHA-256 the manifest gives the whole payload. Gateway: listed in `SHA256SUMS`, as its packages are |
 
 The signatures use minisign's format with ed25519. GitHub's SHA-256 shows that a
 file arrived as it was uploaded. The signature shows that the holder of the

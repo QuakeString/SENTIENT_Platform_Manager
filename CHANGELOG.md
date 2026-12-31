@@ -15,6 +15,24 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Added
+- **Updates download only what changed.** Updating SENTIENT, the Platform
+  Manager itself or the gateway's Linux packages takes a small delta file from
+  the release and makes the new version from the installed one: about 20 to 30 MB instead of
+  620 MB for SENTIENT, 9 MB instead of 115 to 150 MB for the Platform Manager, 2 MB
+  instead of 12 to 17 MB for the gateway (sizes of the latest releases). The result is
+  checked against the published release before anything is replaced; when it
+  does not match, or the installed version is too old, the whole file is
+  downloaded as before. Releases published from now on have the delta files.
+- A SENTIENT installation, or an update without a delta, downloads the package
+  compressed: about 220 MB instead of 620 MB.
+
+### Fixed
+- An update of SENTIENT on Windows no longer downloads PostgreSQL,
+  TimescaleDB and the Visual C++ runtime again (360 MB): they are already
+  installed.
+- An update of SENTIENT on Windows now also replaces the report fonts.
+
 ## [0.9.35] - 2026-12-31
 
 A newer Platform Manager can be installed from Settings, also while a server is open.

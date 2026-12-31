@@ -87,7 +87,7 @@ missing = [k for k, p in kinds.items() if not any(re.search(p, n) for n in names
 if missing:
     sys.exit("the source release lacks: " + ", ".join(missing))
 PY
-need=$(python3 -c 'import json,sys; print(sum(a["size"] for a in json.load(open(sys.argv[1]))["assets"]) // 1024 + 10240)' "$work/src.json")
+need=$(python3 -c 'import json,sys; print(sum(a["size"] for a in json.load(open(sys.argv[1]))["assets"]) // 1024 + 10240 + 400 * 1024)' "$work/src.json")
 have=$(df -Pk "$work" | awk 'NR==2{print $4}')
 [ "$have" -ge "$need" ] || { echo "$work has $((have / 1024)) MB free, the files need $((need / 1024)) MB: set TMPDIR to a folder on a bigger disk" >&2; exit 1; }
 mkdir "$work/files"
@@ -106,23 +106,31 @@ for a in json.load(open(sys.argv[1]))["assets"]:
         sys.exit(f'{a["name"]}: downloaded {got} bytes, the release says {a["size"]}')
 PY
 
+# Delta updates from the last releases (scripts/make-deltas.py), signed below
+# like the installers. SENTIENT_DELTA_COUNT=0 leaves them out.
+case "$version" in *-*) ;; *) "$here/make-deltas.py" manager "$version" "$work/files" || echo "warning: some or all delta updates are missing" >&2 ;; esac
+deltas=()
+for f in "$work"/files/*.delta; do [ -f "$f" ] && deltas+=("$f"); done
+
 # Each installer signed with the release key: the Platform Manager refuses an
 # unsigned one once a signed release exists (scripts/sign-release.sh). The
 # AppImage too: it is a program people run as it is downloaded. The .deb,
 # .rpm and Arch packages too: a Platform Manager installed from one updates
 # itself with that kind of package (0.9.7 on) and checks it the same way.
 # (The Flatpak bundle is checked by its SHA-256 below.)
-"$here/sign-release.sh" "$work"/files/SENTIENT-Setup-manager-* "$work"/files/*.AppImage \
+installers=()
+for f in "$work"/files/SENTIENT-Setup-manager-*; do case "$f" in *.delta) ;; *) installers+=("$f") ;; esac; done
+"$here/sign-release.sh" "${installers[@]}" ${deltas[@]+"${deltas[@]}"} "$work"/files/*.AppImage \
   "$work"/files/*.pkg.tar.zst "$work"/files/*_amd64.deb "$work"/files/*.x86_64.rpm
 
 notes=$(python3 "$here/release-notes.py" extract "$root/CHANGELOG.md" "$version" --public)
 table=$'| File | Size | SHA-256 |\n|---|---|---|\n'
 for f in "$work"/files/*; do
   n=$(basename "$f")
-  case "$n" in *.minisig) continue ;; esac
+  case "$n" in *.minisig|*.delta) continue ;; esac
   table+="| \`$n\` | $(du -h "$f" | cut -f1) | \`$(sha256sum "$f" | cut -d' ' -f1)\` |"$'\n'
 done
-body="$notes"$'\n\n'"### Downloads"$'\n\n'"Windows: run \`SENTIENT-Setup-manager-*.exe\`. Linux: the \`.deb\` (Debian 12+, Ubuntu 22.04+), the \`.rpm\` (Fedora, RHEL, openSUSE), the Arch package, the AppImage, the Flatpak bundle, or the plain program \`SENTIENT-Setup-manager-*-linux-x86_64\`."$'\n\n'"$table"
+body="$notes"$'\n\n'"### Downloads"$'\n\n'"Windows: run \`SENTIENT-Setup-manager-*.exe\`. Linux: the \`.deb\` (Debian 12+, Ubuntu 22.04+), the \`.rpm\` (Fedora, RHEL, openSUSE), the Arch package, the AppImage, the Flatpak bundle, or the plain program \`SENTIENT-Setup-manager-*-linux-x86_64\`. The \`.delta\` files are for installed Platform Managers: they download only what changed."$'\n\n'"$table"
 # A final version is a normal release, a -rc (or other suffix) a pre-release;
 # never Latest either way (see the header).
 case "$version" in *-*) pre=true ;; *) pre=false ;; esac
@@ -156,6 +164,7 @@ for a in src["assets"]:
     signed = a["name"].startswith("SENTIENT-Setup-manager-") or a["name"].endswith((".AppImage", ".pkg.tar.zst", "_amd64.deb", ".x86_64.rpm"))
     if signed and a["name"] + ".minisig" not in got:
         bad.append(f'{a["name"]}.minisig is missing')
+bad += [f"{n}.minisig is missing" for n in got if n.endswith(".delta") and n + ".minisig" not in got]
 # Every kind of Linux package is there (the source check above, read back).
 for kind in (".pkg.tar.zst", "_amd64.deb", ".x86_64.rpm", "-x86_64.AppImage", "-x86_64.flatpak"):
     if not any(n.endswith(kind) for n in got):

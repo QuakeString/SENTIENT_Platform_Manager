@@ -119,7 +119,11 @@ pub fn downloads_dir(version: &str) -> PathBuf {
 /// signature is checked first (crate::signing's rule; an unsigned release
 /// from before signing began is used with a warning), then every file by
 /// the SHA-256 the manifest gives.
-pub fn download(version: Option<&str>, sink: &ProgressFn) -> Result<(String, PathBuf), String> {
+///
+/// `update`: the installation the package is for, when it updates one: only
+/// SENTIENT's own file is downloaded then, as a delta when the release has
+/// one from the installed version.
+pub fn download(version: Option<&str>, update: Option<&crate::installation::InstallationRecord>, sink: &ProgressFn) -> Result<(String, PathBuf), String> {
     let feed = releases::fetch(releases::SENTIENT_REPO).ok();
     let started = crate::updates::signing_started(feed.as_deref(), sentient_installer_core::signing::Product::Sentient);
     let url = match version {
@@ -140,7 +144,8 @@ pub fn download(version: Option<&str>, sink: &ProgressFn) -> Result<(String, Pat
     if let Some(w) = trust.warning(&format!("SENTIENT {}", m.version)) {
         sink(sentient_installer_core::progress::Progress::Log { line: w });
     }
-    let dir = m.download_package(sink, &downloads_dir(&m.version))?;
+    let installed = update.map(|r| manifest::Installed { version: r.sentient_version.trim(), root: &r.install_dir });
+    let dir = m.download_package(sink, &downloads_dir(&m.version), installed)?;
     Ok((m.version, dir))
 }
 

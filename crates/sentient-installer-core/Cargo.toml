@@ -22,6 +22,11 @@ path = "src/bin/sicheck.rs"
 name = "sinative"
 path = "src/bin/sinative.rs"
 
+# Makes and applies delta updates (crate::delta); the publish scripts run it.
+[[bin]]
+name = "sidelta"
+path = "src/bin/sidelta.rs"
+
 # Headless driver for the Docker deployment engine.
 [[bin]]
 name = "sidocker"
@@ -39,6 +44,8 @@ chrono.workspace = true  # names of the update and migration snapshots
 getrandom = "0.2"        # secrets from the OS random source
 base64 = "0.22"
 minisign-verify = "0.2"  # release signatures (crate::signing)
+zstd.workspace = true    # packed payloads and delta updates
+qbsdiff = "1.4"          # delta updates of programs (crate::delta)
 
 [target.'cfg(windows)'.dependencies]
 # Automatic sign-in: LogonUserW checks the password, the LSA secret store keeps it.

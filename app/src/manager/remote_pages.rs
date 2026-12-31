@@ -4176,6 +4176,7 @@ fn canned_offer() -> crate::updates::Offer {
         installer: None,
         sha256: None,
         signature: None,
+        delta: None,
         unsigned: false,
         signing_started: true,
         image_missing: false,

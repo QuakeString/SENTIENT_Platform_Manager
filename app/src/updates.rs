@@ -170,6 +170,9 @@ pub struct Offer {
     pub sha256: Option<String>,
     /// The installer's signature file (`<installer>.minisig`).
     pub signature: Option<releases::Asset>,
+    /// The delta update of `installer` from the running version, and its
+    /// signature ([`delta_name`]), when the release has one.
+    pub delta: Option<(releases::Asset, releases::Asset)>,
     /// The release carries no signature: it is from before releases were
     /// signed (crate::signing's rule decides whether it may be used).
     pub unsigned: bool,
@@ -209,6 +212,7 @@ impl Offer {
             installer: None,
             sha256: None,
             signature: None,
+            delta: None,
             unsigned: false,
             signing_started: false,
             between: Vec::new(),
@@ -318,6 +322,7 @@ pub fn check_with(channel: Channel, installed: Option<String>, native: bool, for
             installer: Some(releases::Asset { name: "SENTIENT-Setup-manager".into(), browser_download_url: String::new(), size: 1, digest: None }),
             sha256: None,
             signature: None,
+            delta: None,
             unsigned: true,
             signing_started: kind == "refused",
             between: Vec::new(),
@@ -429,6 +434,7 @@ fn docker_offer_in(tags: &[String], channel: Channel, installed: &str) -> Option
         installer: None,
         sha256: None,
         signature: None,
+        delta: None,
         unsigned: false,
         signing_started: false,
         between: Vec::new(),
@@ -526,10 +532,21 @@ fn newest_manager(all: &[Release], channel: Channel, installed: &str) -> Option<
     }
     offer.sha256 = offer.installer.as_ref().and_then(|a| published_sha256(r, a));
     offer.signature = offer.installer.as_ref().and_then(|a| r.assets.iter().find(|s| s.name == signing::signature_name(&a.name)).cloned());
+    offer.delta = offer.installer.as_ref().and_then(|a| {
+        let name = delta_name(&a.name, installed);
+        let find = |n: &str| r.assets.iter().find(|x| x.name == n).cloned();
+        find(&name).zip(find(&signing::signature_name(&name))).filter(|(d, _)| d.size < a.size)
+    });
     offer.unsigned = offer.signature.is_none();
     offer.signing_started = signing_started(Some(all), Product::Manager);
     offer.between = crate::notes::between(all, installed, &version, |x| releases::is_manager(x) && (channel != Channel::Stable || releases::is_stable(x)), releases::manager_version_of);
     Some(offer)
+}
+
+/// The delta update that makes the release's file `name` from version `from`
+/// (sentient_installer_core::delta, scripts/make-deltas.py).
+pub fn delta_name(name: &str, from: &str) -> String {
+    format!("{name}.from-{from}.delta")
 }
 
 fn installer_for_this_system(name: &str) -> bool {
@@ -559,44 +576,15 @@ pub fn store_updates() -> &'static str {
     t!("Updates come from the Microsoft Store.")
 }
 
-/// Download the Platform Manager `offer` and hand over to it: it replaces
-/// this program and starts the manager again (`--self-update`). Returns
-/// once the new program runs; the caller then quits. The file is checked
-/// against its published SHA-256 before anything is replaced; without one
-/// it is not used.
-pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
-    if crate::store::is_store() {
-        return Err(store_updates().into());
-    }
-    // Installed from a package: updated with that package manager (below);
-    // a Flatpak through Flatpak.
-    #[cfg(target_os = "linux")]
-    let owner = crate::self_install::owner_cached();
-    #[cfg(target_os = "linux")]
-    if let Some(crate::self_install::PackageOwner::Flatpak(_)) = &owner {
-        return Err(t!("This Platform Manager is a Flatpak: Flatpak updates it (Software, or flatpak update).").into());
-    }
-    let [address, downloading, checking, replacing] = SELF_UPDATE_STEPS;
-    sink(Progress::Step { name: address.into() });
-    let asset = offer
-        .installer
-        .clone()
-        .ok_or_else(|| t!("Platform Manager {version} has no installer for this computer. Nothing was changed.", version = offer.version))?;
-    let expected = offer
-        .sha256
-        .clone()
-        .ok_or_else(|| t!("Platform Manager {version} has no published checksum, so its download cannot be checked. Nothing was changed.", version = offer.version))?;
-    let dir = std::env::temp_dir().join(format!("sentient-manager-{}", offer.version));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
-    let file = dir.join(&asset.name);
+/// Download `asset` of the Platform Manager `offer` to `file`.
+fn fetch(offer: &Offer, asset: &releases::Asset, file: &std::path::Path, sink: &ProgressFn) -> Result<(), String> {
     let response = sentient_installer_core::net::agent()
         .get(&asset.browser_download_url)
         .set("User-Agent", "SENTIENT-Platform-Manager")
         .call()
         .map_err(|e| t!("The download of Platform Manager {version} could not start ({error}). Nothing was changed.", version = offer.version, error = e))?;
-    sink(Progress::Step { name: downloading.into() });
     let mut reader = response.into_reader();
-    let mut out = std::fs::File::create(&file).map_err(|e| format!("create {}: {e}", file.display()))?;
+    let mut out = std::fs::File::create(file).map_err(|e| format!("create {}: {e}", file.display()))?;
     let mut copied: u64 = 0;
     let mut buf = vec![0u8; 256 * 1024];
     let incomplete = |copied: u64| {
@@ -632,6 +620,91 @@ pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
     if asset.size > 0 && copied != asset.size {
         return Err(incomplete(copied));
     }
+    Ok(())
+}
+
+/// The new version made from the installed program and the release's delta
+/// `delta` (its file and its signature), checked with the release key before
+/// it is read. `whole` is where the full download would go; gives the file
+/// made: the published program itself, or the package the delta is for,
+/// uncompressed (scripts/plain-package.py).
+fn from_delta(offer: &Offer, (delta, signature): &(releases::Asset, releases::Asset), whole: &std::path::Path, sink: &ProgressFn) -> Result<PathBuf, String> {
+    let package = [".deb", ".rpm", ".pkg.tar.zst"].iter().any(|e| whole.to_string_lossy().ends_with(e));
+    // An uncompressed Arch package is named so.
+    let made = if package { whole.with_file_name(whole.file_name().unwrap_or_default().to_string_lossy().trim_end_matches(".zst")) } else { whole.to_path_buf() };
+    let file = whole.with_file_name(&delta.name);
+    sink(Progress::Step { name: SELF_UPDATE_STEPS[1].into() });
+    sink(Progress::Log { line: format!("Delta update from {}: {} instead of {}.", manager_version(), mb(delta.size), mb(offer.installer.as_ref().map_or(0, |a| a.size))) });
+    fetch(offer, delta, &file, sink)?;
+    let done = (|| {
+        let data = std::fs::read(&file).map_err(|e| format!("read {}: {e}", file.display()))?;
+        let signature = signing::fetch_signature(&signature.browser_download_url)?;
+        // A delta always has a signature: there were none before signing began.
+        signing::check(&delta.name, &data, signature.as_deref(), true)?;
+        drop(data);
+        let sha256 = if package { None } else { offer.sha256.as_deref() };
+        sentient_installer_core::delta::apply(&file, &|_| crate::self_install::manager_exe(), &made, sha256)
+    })();
+    let _ = std::fs::remove_file(&file);
+    done.map(|()| made)
+}
+
+/// Download the Platform Manager `offer` and hand over to it: it replaces
+/// this program and starts the manager again (`--self-update`). Returns
+/// once the new program runs; the caller then quits. The file is checked
+/// against its published SHA-256 before anything is replaced; without one
+/// it is not used.
+pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
+    if crate::store::is_store() {
+        return Err(store_updates().into());
+    }
+    // Installed from a package: updated with that package manager (below);
+    // a Flatpak through Flatpak.
+    #[cfg(target_os = "linux")]
+    let owner = crate::self_install::owner_cached();
+    #[cfg(target_os = "linux")]
+    if let Some(crate::self_install::PackageOwner::Flatpak(_)) = &owner {
+        return Err(t!("This Platform Manager is a Flatpak: Flatpak updates it (Software, or flatpak update).").into());
+    }
+    let [address, downloading, checking, replacing] = SELF_UPDATE_STEPS;
+    sink(Progress::Step { name: address.into() });
+    let asset = offer
+        .installer
+        .clone()
+        .ok_or_else(|| t!("Platform Manager {version} has no installer for this computer. Nothing was changed.", version = offer.version))?;
+    let expected = offer
+        .sha256
+        .clone()
+        .ok_or_else(|| t!("Platform Manager {version} has no published checksum, so its download cannot be checked. Nothing was changed.", version = offer.version))?;
+    let dir = std::env::temp_dir().join(format!("sentient-manager-{}", offer.version));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    let whole = dir.join(&asset.name);
+    // The delta first; whatever is wrong with it, the whole file is downloaded.
+    let file = match offer.delta.as_ref().map(|d| from_delta(offer, d, &whole, sink)) {
+        // A package comes uncompressed: another file than the published one,
+        // checked by its signed delta.
+        #[cfg(target_os = "linux")]
+        Some(Ok(package)) if owner.is_some() => {
+            if let Some(script) = owner.as_ref().and_then(|o| o.install_script(&package)) {
+                sink(Progress::Step { name: checking.into() });
+                sink(Progress::Step { name: replacing.into() });
+                return install_package(offer, &package, &script, sink);
+            }
+            package
+        }
+        Some(Ok(file)) => file,
+        other => {
+            if let Some(Err(e)) = other {
+                if sentient_installer_core::cancel::is_cancelled() {
+                    return Err(e);
+                }
+                sink(Progress::Log { line: format!("No delta update ({e}): downloading the whole program.") });
+            }
+            sink(Progress::Step { name: downloading.into() });
+            fetch(offer, &asset, &whole, sink)?;
+            whole
+        }
+    };
     sink(Progress::Step { name: checking.into() });
     let actual = manifest::sha256_file(&file)?;
     if actual != expected {
@@ -933,7 +1006,7 @@ impl UpdateState {
 #[cfg(test)]
 mod manager_offer_tests {
     // Not `super::*`: gpui's own `test` attribute would shadow the standard one.
-    use super::{docker_offer_in, newest_manager, releases, Channel, Release};
+    use super::{delta_name, docker_offer_in, installer_for_this_system, newest_manager, releases, signing, Channel, Release};
 
     fn rel(tag: &str, pre: bool) -> Release {
         Release {
@@ -988,6 +1061,33 @@ mod manager_offer_tests {
     #[test]
     fn nothing_is_offered_when_up_to_date() {
         assert!(newest_manager(&shared_repository(), Channel::Candidate, "0.8.0-rc11").is_none());
+    }
+
+    /// The delta from the running version, only with its signature, and
+    /// never taken for an installer.
+    #[test]
+    #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
+    fn an_offer_has_the_delta_from_the_running_version() {
+        let installer = if cfg!(windows) { "SENTIENT-Setup-manager-0.9.36.exe" } else { "SENTIENT-Setup-manager-0.9.36-linux-x86_64" };
+        let delta = delta_name(installer, "0.9.35");
+        assert!(!installer_for_this_system(&delta));
+        let with = |names: &[String]| Release {
+            tag_name: "spm-v0.9.36".into(),
+            name: None,
+            body: None,
+            html_url: String::new(),
+            prerelease: false,
+            draft: false,
+            published_at: None,
+            assets: names.iter().map(|n| releases::Asset { name: n.clone(), browser_download_url: String::new(), size: if n == installer { 100 } else { 10 }, digest: None }).collect(),
+        };
+        let signature = signing::signature_name(&delta);
+        let all = [with(&[delta.clone(), signature.clone(), installer.into()])];
+        let offer = newest_manager(&all, Channel::Stable, "0.9.35").unwrap();
+        assert_eq!(offer.installer.unwrap().name, installer);
+        assert_eq!(offer.delta.map(|(d, s)| (d.name, s.name)), Some((delta.clone(), signature)));
+        assert!(newest_manager(&all, Channel::Stable, "0.9.34").unwrap().delta.is_none());
+        assert!(newest_manager(&[with(&[delta, installer.into()])], Channel::Stable, "0.9.35").unwrap().delta.is_none());
     }
 
     #[test]
