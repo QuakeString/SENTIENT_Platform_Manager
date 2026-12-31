@@ -219,6 +219,11 @@ pub fn accept(id: &str, info: &AgentInfo) -> Result<(), String> {
     std::fs::write(&path, serde_json::to_string_pretty(&all).unwrap_or_default()).map_err(|e| t!("write {path}: {error}", path = path.display(), error = e))
 }
 
+/// A Platform Manager of another version does this instance's jobs.
+pub fn other_version(id: &str) -> bool {
+    accepted_all().contains_key(id) && !refused(id)
+}
+
 /// The instance was removed (or its server changed): forget the choice.
 pub fn forget(id: &str) {
     let mut all = accepted_all();

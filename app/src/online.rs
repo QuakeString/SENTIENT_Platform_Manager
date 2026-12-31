@@ -144,7 +144,7 @@ pub fn download(version: Option<&str>, update: Option<&crate::installation::Inst
     if let Some(w) = trust.warning(&format!("SENTIENT {}", m.version)) {
         sink(sentient_installer_core::progress::Progress::Log { line: w });
     }
-    let installed = update.map(|r| manifest::Installed { version: r.sentient_version.trim(), root: &r.install_dir });
+    let installed = update.map(|r| manifest::Installed { version: r.sentient_version.trim(), root: &r.install_dir, delta: sentient_installer_core::delta::enabled() });
     let dir = m.download_package(sink, &downloads_dir(&m.version), installed)?;
     Ok((m.version, dir))
 }

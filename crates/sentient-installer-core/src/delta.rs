@@ -29,6 +29,23 @@ use sha2::{Digest, Sha256};
 
 const MAGIC: &[u8; 8] = b"STDELTA1";
 
+/// The argument that turns delta updates off for one job: the operator's
+/// setting, handed to a job that runs as another user or on a server.
+pub const OFF_ARG: &str = "--no-delta";
+
+/// On unless this process was told otherwise ([`set_enabled`]).
+static ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether an update may use a delta. Off: every update downloads the
+/// complete files.
+pub fn enabled() -> bool {
+    ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_enabled(on: bool) {
+    ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The zstd window: the reference and the rest together fit in it.
 const WINDOW_LOG: u32 = 28;
 

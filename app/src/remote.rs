@@ -990,7 +990,7 @@ fn deploy_locked(inst: &Instance, sink: &ProgressFn) -> Result<(), String> {
 fn upload_agent(inst: &Instance, local: &Path, remote: &str, old: Option<(&str, &str)>, arch: &Arch, sink: &ProgressFn) -> Result<(), String> {
     // A delta update first: only the changes against the agent there.
     #[cfg(feature = "gui")]
-    if let Some((old_path, old_sha)) = old {
+    if let Some((old_path, old_sha)) = old.filter(|_| sentient_installer_core::delta::enabled()) {
         match upload_delta(inst, local, remote, old_path, old_sha, *arch, sink) {
             Ok(()) => return Ok(()),
             Err(e) => {
@@ -1956,6 +1956,7 @@ pub fn start_job(inst: &Instance, args: &[&str]) -> Result<String, String> {
 /// [`start_job`], its id ending in `-<tag>`: a window opened later knows
 /// from the running job's id what it is (crate::remote::install::JOB_TAG).
 pub fn start_job_as(inst: &Instance, args: &[&str], tag: Option<&str>) -> Result<String, String> {
+    let args = &with_delta_setting(args, sentient_installer_core::delta::enabled(), reuse::other_version(&inst.id))[..];
     let id = job_id(chrono::Utc::now(), tag);
     if is_windows(inst) {
         let how = win_run_for(args, user_distro(inst).is_some());
@@ -1990,6 +1991,24 @@ pub fn start_job_as(inst: &Instance, args: &[&str], tag: Option<&str>) -> Result
         )?;
     }
     Ok(id)
+}
+
+/// An update job's arguments with delta updates off as set here
+/// (sentient_installer_core::delta::OFF_ARG): the server does the download.
+/// `older`: a Platform Manager of another version is used there, which may
+/// take the argument for one more gateway in gateway-update-each.
+fn with_delta_setting<'a>(args: &[&'a str], enabled: bool, older: bool) -> Vec<&'a str> {
+    let mut args = args.to_vec();
+    let update = match args.first() {
+        Some(&"gateway-one") => args.get(2) == Some(&"gateway-update"),
+        Some(&"gateway-update-each") => !older,
+        Some(job) => matches!(*job, "update" | "gateway-update"),
+        None => false,
+    };
+    if update && !enabled {
+        args.push(sentient_installer_core::delta::OFF_ARG);
+    }
+    args
 }
 
 /// How a job ended, from its exit code file and the end of its standard
@@ -3298,6 +3317,22 @@ mod tests {
         assert_eq!(ask.kind, "Windows services (SentientServer)");
         assert_eq!(ask.location, "C:\\SENTIENT");
         assert_eq!(take_needs_pg_admin("srv-pg-marker"), None);
+    }
+
+    /// Delta updates off here: the server's update job is told so, and no
+    /// other job.
+    #[test]
+    fn delta_updates_off_reach_the_servers_update_jobs() {
+        let off = |args: &[&'static str]| with_delta_setting(args, false, false).last() == Some(&"--no-delta");
+        assert!(off(&["update", "--latest"]));
+        assert!(off(&["gateway-update", "4.23.2"]));
+        assert!(off(&["gateway-one", "sentient-gateway", "gateway-update", "4.23.2"]));
+        assert!(off(&["gateway-update-each", "4.23.2", "a", "b"]));
+        assert!(!off(&["gateway-one", "sentient-gateway", "gateway-control", "stop"]));
+        assert!(!off(&["control", "restart"]));
+        assert_eq!(with_delta_setting(&["update", "--latest"], true, false), ["update", "--latest"]);
+        // Another version there would read it as a gateway's name.
+        assert_eq!(with_delta_setting(&["gateway-update-each", "4.23.2", "a"], false, true).len(), 3);
     }
 
     #[test]

@@ -91,6 +91,10 @@ pub struct Prefs {
     /// Unix seconds of the last check that reached the release site.
     #[serde(default)]
     pub last_check: u64,
+    /// Updates download only what changed (sentient_installer_core::delta);
+    /// off: always the complete files.
+    #[serde(default = "yes")]
+    pub delta: bool,
     /// "light", "dark" or "system" (the default).
     #[serde(default)]
     pub theme: Option<String>,
@@ -102,7 +106,7 @@ fn yes() -> bool {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { channel: Channel::Stable, daily: true, dismissed_sentient: None, dismissed_manager: None, dismissed_gateway: None, last_check: 0, theme: None }
+        Prefs { channel: Channel::Stable, daily: true, dismissed_sentient: None, dismissed_manager: None, dismissed_gateway: None, last_check: 0, delta: true, theme: None }
     }
 }
 
@@ -680,7 +684,7 @@ pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     let whole = dir.join(&asset.name);
     // The delta first; whatever is wrong with it, the whole file is downloaded.
-    let file = match offer.delta.as_ref().map(|d| from_delta(offer, d, &whole, sink)) {
+    let file = match offer.delta.as_ref().filter(|_| sentient_installer_core::delta::enabled()).map(|d| from_delta(offer, d, &whole, sink)) {
         // A package comes uncompressed: another file than the published one,
         // checked by its signed delta.
         #[cfg(target_os = "linux")]
@@ -936,6 +940,14 @@ impl UpdateState {
     pub fn set_daily(&mut self, daily: bool, cx: &mut Context<Self>) {
         self.prefs.daily = daily;
         self.prefs.save();
+        cx.notify();
+    }
+
+    /// Delta updates on or off, for the next update already.
+    pub fn set_delta(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.prefs.delta = on;
+        self.prefs.save();
+        sentient_installer_core::delta::set_enabled(on);
         cx.notify();
     }
 

@@ -91,6 +91,8 @@ pub struct Delta {
 pub struct Installed<'a> {
     pub version: &'a str,
     pub root: &'a Path,
+    /// A delta from it may be used (crate::delta::enabled).
+    pub delta: bool,
 }
 
 /// The newest release's manifest.
@@ -272,7 +274,7 @@ pub fn download(sink: &ProgressFn, art: &Artifact, dir: &Path) -> Result<PathBuf
 /// The installed release's delta for `art`, if it has one that saves anything.
 fn delta_for<'a>(art: &'a Artifact, installed: Option<Installed>) -> Option<&'a Delta> {
     let whole = art.packed.as_ref().map_or(art.size, |p| p.size);
-    art.deltas.iter().find(|d| installed.is_some_and(|i| d.from == i.version) && d.file.size < whole)
+    art.deltas.iter().find(|d| installed.is_some_and(|i| i.delta && d.from == i.version) && d.file.size < whole)
 }
 
 /// Bytes [`obtain`] downloads for `art`.
@@ -472,8 +474,9 @@ mod tests {
             .unwrap()
         };
         let (d, p, wrong) = (sha(&delta), sha(&packed), "0".repeat(64));
-        let one = Installed { version: "1.0", root: &root };
-        let other = Installed { version: "0.9", root: &root };
+        let one = Installed { version: "1.0", root: &root, delta: true };
+        let other = Installed { version: "0.9", root: &root, delta: true };
+        let off = Installed { delta: false, ..one };
         let run = |art: &Artifact, from: Option<Installed>| {
             let to = dir.join("out");
             let _ = std::fs::remove_dir_all(&to);
@@ -489,6 +492,10 @@ mod tests {
         assert_eq!(run(&art(&d, &p), None), "/packed");
         assert_eq!(run(&art(&wrong, &p), Some(one)), "/delta /packed");
         assert_eq!(run(&art(&wrong, &wrong), Some(one)), "/delta /packed /tar");
+        // Delta updates off: the compressed file, and what is installed still
+        // counts as installed.
+        assert_eq!(run(&art(&d, &p), Some(off)), "/packed");
+        assert_eq!(size_of(&art(&d, &p), Some(off)), packed.len() as u64);
         // A changed program: the delta does not fit.
         std::fs::write(root.join("bin/server"), vec![1; old.len()]).unwrap();
         assert_eq!(run(&art(&d, &p), Some(one)), "/delta /packed");
@@ -521,7 +528,7 @@ mod tests {
                 assert_eq!(hash_file(&to.join(&a.file)).unwrap(), a.sha256);
                 Ok(to.join(&a.file))
             };
-            for installed in [Some(Installed { version: &from, root: &root }), None] {
+            for installed in [Some(Installed { version: &from, root: &root, delta: true }), None] {
                 asked.borrow_mut().clear();
                 let made = obtain(&crate::progress::noop(), &art, &out, installed, &get).unwrap();
                 assert_eq!(hash_file(&made).unwrap(), art.sha256);

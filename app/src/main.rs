@@ -157,6 +157,8 @@ fn main() {
     // files: a new process (a job, the next start) asks GitHub again only
     // after 30 minutes (sentient_installer_core::fetch_cache).
     sentient_installer_core::fetch_cache::set_dir(updates::prefs_dir());
+    // Delta updates on or off, as set in About.
+    sentient_installer_core::delta::set_enabled(updates::Prefs::load().delta);
     // The window (not a `--job`, whose relative paths are the caller's):
     // on Windows always its own folder, whatever started it (Setup, a
     // shortcut, an update), so its administrator steps can reach it.
@@ -209,7 +211,12 @@ fn main() {
         std::process::exit(remote::askpass());
     }
     if args.get(1).map(String::as_str) == Some("--job") {
-        std::process::exit(headless::run(&args[2..]));
+        // --no-delta, anywhere after --job: no job sees it.
+        let (job, off): (Vec<String>, Vec<String>) = args[2..].iter().cloned().partition(|a| a != sentient_installer_core::delta::OFF_ARG);
+        if !off.is_empty() {
+            sentient_installer_core::delta::set_enabled(false);
+        }
+        std::process::exit(headless::run(&job));
     }
     #[cfg(not(feature = "gui"))]
     {

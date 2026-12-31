@@ -48,6 +48,10 @@ pub fn run_with_input(args: &[String], input: Option<&str>, sink: &ProgressFn) -
     };
     let mut argv = vec![exe.display().to_string(), "--job".to_string(), "--json".to_string()];
     argv.extend(args.iter().cloned());
+    // The setting is this user's; the job runs as root.
+    if !sentient_installer_core::delta::enabled() {
+        argv.push(sentient_installer_core::delta::OFF_ARG.into());
+    }
     let mut lines = Vec::new();
     let mut failure = None;
     let mut stderr = String::new();
