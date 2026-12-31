@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.36] - 2026-12-31
+
+Updates download only what changed: about 20 MB instead of 600 MB for SENTIENT without Docker.
+
 ### Added
 - **Updates download only what changed.** Updating SENTIENT, the Platform
   Manager itself or the gateway's Linux packages takes a small delta file from
