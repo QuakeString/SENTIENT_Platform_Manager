@@ -37,7 +37,7 @@ mod platform {
     use super::super::{APP_SERVICE, NativeConfig, sc, service_state};
     use crate::sys;
 
-    pub const ITEMS: &[&str] = &["bin", "ui", "data"];
+    pub const ITEMS: &[&str] = &["bin", "ui", "data", "fonts"];
 
     pub fn psql(cfg: &NativeConfig, db: &str, sql: &str) -> Result<String, String> {
         super::super::psql(cfg, db, sql)

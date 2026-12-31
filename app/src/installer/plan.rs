@@ -707,7 +707,7 @@ pub fn run(mut plan: InstallPlan, sink: ProgressFn) -> Result<(), String> {
     }
     if plan.bundle.is_none() && plan.engine == Engine::Native {
         if let Some(version) = plan.download.clone() {
-            let (_, dir) = crate::online::download(Some(&version), &sink)?;
+            let (_, dir) = crate::online::download(Some(&version), None, &sink)?;
             plan.bundle = Some(dir);
         }
     }

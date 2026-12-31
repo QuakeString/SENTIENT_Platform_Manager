@@ -421,25 +421,15 @@ impl Drop for WorkDir {
     }
 }
 
-/// Download `offer`'s package for this computer, check it (the release's
-/// SHA256SUMS, and the digest GitHub recorded for it) and install it.
-fn put_package(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
-    if !crate::exec::is_root() {
-        return Err("Installing the gateway's package needs administrator rights.".into());
-    }
-    let package = package_here().map_err(|n| n.to_string())?;
-    let asset = package.find(&offer.packages, &offer.version).ok_or_else(|| format!("Gateway {} has no package for this computer ({}).", offer.version, package.word()))?;
-    let dir = WorkDir::new()?;
-    let file = dir.0.join(&asset.name);
-    sink(Progress::Step { name: format!("Downloading Sentient Gateway {} ({} MB)", offer.version, asset.size >> 20) });
+/// `asset` of `offer` in `dir`, checked: against the release's SHA256SUMS
+/// (`sums`) and the digest GitHub recorded for it.
+fn fetch_checked(sink: &ProgressFn, offer: &Offer, asset: &crate::releases::Asset, sums: Option<&str>, dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let file = dir.join(&asset.name);
     let mut to = std::fs::File::create(&file).map_err(|e| format!("create {}: {e}", file.display()))?;
     std::io::copy(&mut get(&asset.browser_download_url)?.into_reader(), &mut to).map_err(|e| format!("download {}: {e}", asset.name))?;
     drop(to);
-    let listed = match &offer.sums {
-        Some(s) => {
-            let text = get(&s.browser_download_url)?.into_string().map_err(|e| format!("read {}: {e}", s.name))?;
-            Some(gateway_package::sum_of(&text, &asset.name).ok_or_else(|| format!("{} is not in the release's SHA256SUMS; it was not installed.", asset.name))?)
-        }
+    let listed = match sums {
+        Some(text) => Some(gateway_package::sum_of(text, &asset.name).ok_or_else(|| format!("{} is not in the release's SHA256SUMS; it was not installed.", asset.name))?),
         None => None,
     };
     let expected: Vec<String> = listed.into_iter().chain(crate::gateway::installer_sha256(None, asset.digest.as_deref())).collect();
@@ -451,6 +441,48 @@ fn put_package(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
         return Err(format!("{} did not match its checksum ({actual} instead of {e}); it was not installed.", asset.name));
     }
     sink(Progress::Log { line: format!("{}: SHA-256 checked.", asset.name) });
+    Ok(file)
+}
+
+/// `offer`'s package `asset` made from the installed program and `delta`: the
+/// same package, uncompressed (scripts/plain-package.py). The delta is
+/// checked like a package, and says the SHA-256 of what it makes.
+fn from_delta(sink: &ProgressFn, offer: &Offer, asset: &crate::releases::Asset, delta: &crate::releases::Asset, sums: Option<&str>, dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    sink(Progress::Step { name: format!("Downloading Sentient Gateway {} ({})", offer.version, crate::size::label(delta.size)) });
+    sink(Progress::Log { line: format!("Delta update: {} instead of {}.", crate::size::label(delta.size), crate::size::label(asset.size)) });
+    let file = fetch_checked(sink, offer, delta, sums, dir)?;
+    let package = dir.join(asset.name.trim_end_matches(".zst"));
+    crate::delta::apply(&file, &|_| std::path::PathBuf::from(PROGRAMS[0]), &package, None)?;
+    Ok(package)
+}
+
+/// Download `offer`'s package for this computer, check it (the release's
+/// SHA256SUMS, and the digest GitHub recorded for it) and install it.
+fn put_package(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
+    if !crate::exec::is_root() {
+        return Err("Installing the gateway's package needs administrator rights.".into());
+    }
+    let package = package_here().map_err(|n| n.to_string())?;
+    let asset = package.find(&offer.packages, &offer.version).ok_or_else(|| format!("Gateway {} has no package for this computer ({}).", offer.version, package.word()))?;
+    let dir = WorkDir::new()?;
+    let sums = match &offer.sums {
+        Some(s) => Some(get(&s.browser_download_url)?.into_string().map_err(|e| format!("read {}: {e}", s.name))?),
+        None => None,
+    };
+    // The smaller download first: only what changed against the installed
+    // version. Whatever is wrong with it, the whole package is downloaded.
+    let delta = status().version.and_then(|v| offer.deltas.iter().find(|d| d.name == gateway_package::delta_name(&asset.name, &v) && d.size < asset.size));
+    let file = match delta.map(|d| from_delta(sink, offer, asset, d, sums.as_deref(), &dir.0)) {
+        Some(Ok(file)) => file,
+        Some(Err(e)) if crate::cancel::is_cancelled() => return Err(e),
+        other => {
+            if let Some(Err(e)) = other {
+                sink(Progress::Log { line: format!("No delta update ({e}): downloading the whole package.") });
+            }
+            sink(Progress::Step { name: format!("Downloading Sentient Gateway {} ({} MB)", offer.version, asset.size >> 20) });
+            fetch_checked(sink, offer, asset, sums.as_deref(), &dir.0)?
+        }
+    };
     if crate::cancel::is_cancelled() {
         return Err("Cancelled.".into());
     }

@@ -30,6 +30,10 @@
 # Every one of these server programs must carry <version>, and with --commit
 # also that build commit: a payload with another release's program is refused
 # (4.4.3.35 for Windows first went out with the server of 4.4.3.34).
+# Each payload also goes out in the smaller forms the Platform Manager takes
+# first (scripts/make-deltas.py): zstd-compressed, and as delta updates from
+# the last releases; the payload's manifest entry lists them ("packed",
+# "deltas"). SENTIENT_DELTA_COUNT=0 leaves the delta updates out.
 # The release becomes "latest". A version that is already
 # published is refused: releases are immutable, publish a new version.
 # Needs GITHUB_TOKEN (repo scope), or a github.com credential in git.
@@ -183,6 +187,26 @@ for f in sentient-payload-linux-x86_64.tar sentient-payload-linux-aarch64.tar; d
   python3 -c 'import json,sys; print(json.dumps({"file": sys.argv[1], "min_glibc": sys.argv[2]}))' "$f" "$v" >> "$dir/glibc.jsonl"
 done
 
+# The smaller forms of the payloads that go up (ways.json: file -> how).
+make_ways() {
+  local list=() f
+  rm -f "$dir"/*.from-*.delta "$dir"/sentient-payload-*.tar.zst "$dir/ways.json"
+  local t; t=$(mktemp -d -p "$dir" .ways.XXXXXX)
+  for f in "$@"; do
+    case "$f" in sentient-payload-*.tar) ln "$dir/$f" "$t/$f"; list+=("$f") ;; esac
+  done
+  echo '{}' > "$t/ways.json"
+  # Without them the release is complete all the same.
+  [ ${#list[@]} -eq 0 ] || "$here/make-deltas.py" sentient "$version" "$t" ||
+    { echo "warning: no compressed payloads and no delta updates in this release" >&2; rm -f "$t"/*.zst "$t"/*.delta; echo '{}' > "$t/ways.json"; }
+  smaller=()
+  for f in "$t"/*.tar.zst "$t"/*.delta; do
+    [ -f "$f" ] && smaller+=("$(basename "$f")") && mv "$f" "$dir/"
+  done
+  mv "$t/ways.json" "$dir/ways.json"
+  rm -rf "$t"
+}
+
 if $add; then
   have=$(printf '%s' "$existing" | python3 -c 'import json,sys; print(" ".join(a["name"] for a in json.load(sys.stdin)["assets"]))')
   new=()
@@ -190,6 +214,7 @@ if $add; then
     case " $have " in *" $f "*) echo "skipping $f: the release already has it" ;; *) new+=("$f") ;; esac
   done
   [ ${#new[@]} -gt 0 ] || { echo "nothing to add" >&2; exit 1; }
+  make_ways "${new[@]}"
   curl -fsSL "https://github.com/$repo/releases/download/$version/manifest.json" -o "$dir/manifest.old.json"
   python3 - "$version" "$dir" "$repo" "${new[@]}" > "$dir/manifest.json" <<'PY'
 import hashlib, json, os, sys
@@ -202,11 +227,13 @@ def sha(p):
             h.update(b)
     return h.hexdigest()
 glibc = {g["file"]: g["min_glibc"] for g in map(json.loads, open(os.path.join(d, "glibc.jsonl")))}
+ways = json.load(open(os.path.join(d, "ways.json")))
 for f in files:
     a = {"file": f, "url": f"https://github.com/{repo}/releases/download/{version}/{f}",
          "sha256": sha(os.path.join(d, f)), "size": os.path.getsize(os.path.join(d, f))}
     if f in glibc:
         a["min_glibc"] = glibc[f]
+    a.update(ways.get(f, {}))
     m["artifacts"].append(a)
 # Top level too: what SPM 0.9.3+ reads (Manifest.min_glibc) is the x86_64
 # Linux payload's.
@@ -221,7 +248,7 @@ for line in open(os.path.join(d, "binaries.jsonl")):
 print(json.dumps(m, indent=2))
 PY
   upload=$(printf '%s' "$existing" | python3 -c 'import json,sys; print(json.load(sys.stdin)["upload_url"].split("{")[0])')
-  for f in "${new[@]}"; do
+  for f in "${new[@]}" ${smaller[@]+"${smaller[@]}"}; do
     echo "uploading $f ($(du -h "$dir/$f" | cut -f1))"
     curl -fsS "${auth[@]}" -H "Content-Type: application/octet-stream" --data-binary "@$dir/$f" "$upload?name=$f" >/dev/null
   done
@@ -234,11 +261,12 @@ PY
   done
   curl -fsS "${auth[@]}" -H "Content-Type: application/octet-stream" --data-binary "@$dir/manifest.json.minisig" "$upload?name=manifest.json.minisig" >/dev/null
   curl -fsS "${auth[@]}" -H "Content-Type: application/octet-stream" --data-binary "@$dir/manifest.json" "$upload?name=manifest.json" >/dev/null
-  rm -f "$dir/manifest.old.json" "$dir/binaries.jsonl" "$dir/glibc.jsonl"
+  rm -f "$dir/manifest.old.json" "$dir/binaries.jsonl" "$dir/glibc.jsonl" "$dir/ways.json"
   echo "added to https://github.com/$repo/releases/tag/$version: ${new[*]}"
   exit 0
 fi
 
+make_ways "${files[@]}"
 # manifest.json: what Setup reads to know what to download and how to check it.
 python3 - "$version" "$dir" "$repo" "$notes" "${files[@]}" > "$dir/manifest.json" <<'PY'
 import hashlib, json, os, sys, datetime
@@ -256,9 +284,11 @@ arts = [{
     "size": os.path.getsize(os.path.join(d, f)),
 } for f in files]
 glibc = {g["file"]: g["min_glibc"] for g in map(json.loads, open(os.path.join(d, "glibc.jsonl")))}
+ways = json.load(open(os.path.join(d, "ways.json")))
 for a in arts:
     if a["file"] in glibc:
         a["min_glibc"] = glibc[a["file"]]
+    a.update(ways.get(a["file"], {}))
 binaries = [json.loads(line) for line in open(os.path.join(d, "binaries.jsonl"))]
 out = {"product": "SENTIENT", "version": version,
        "released": datetime.date.today().isoformat(), "notes": notes,
@@ -269,7 +299,7 @@ if "sentient-payload-linux-x86_64.tar" in glibc:
     out["min_glibc"] = glibc["sentient-payload-linux-x86_64.tar"]
 print(json.dumps(out, indent=2))
 PY
-rm -f "$dir/binaries.jsonl" "$dir/glibc.jsonl"
+rm -f "$dir/binaries.jsonl" "$dir/glibc.jsonl" "$dir/ways.json"
 echo "manifest:"; cat "$dir/manifest.json"
 # Signed with the release key (scripts/sign-release.sh): the Platform Manager
 # checks it before it downloads anything the manifest lists.
@@ -286,6 +316,7 @@ if [ -n "$body_notes" ]; then
     esac
   done
   [ -n "$docker_image" ] && downloads+="- Docker: \`$docker_image\`"$'\n'
+  downloads+="- The \`.tar.zst\` files are the same packages compressed, and the \`.delta\` files what changed since an earlier release: the Platform Manager picks the smallest one by itself."$'\n'
   downloads+="- \`manifest.json\` lists every file with its SHA-256, and \`manifest.json.minisig\` is its signature (minisign, the key in the Platform Manager's packaging/release-signing.pub). Install and update with the SENTIENT Platform Manager."
   body_notes+=$'\n\n'"$downloads"
 fi
@@ -295,7 +326,7 @@ body=$(python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "
 release=$(curl -fsS "${auth[@]}" -X POST "$api/releases" -d "$body")
 id=$(printf '%s' "$release" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 upload=$(printf '%s' "$release" | python3 -c 'import json,sys; print(json.load(sys.stdin)["upload_url"].split("{")[0])')
-for f in "${files[@]}" manifest.json.minisig manifest.json; do
+for f in "${files[@]}" ${smaller[@]+"${smaller[@]}"} manifest.json.minisig manifest.json; do
   echo "uploading $f ($(du -h "$dir/$f" | cut -f1))"
   curl -fsS "${auth[@]}" -H "Content-Type: application/octet-stream" --data-binary "@$dir/$f" "$upload?name=$f" >/dev/null
 done

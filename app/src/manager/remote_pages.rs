@@ -4176,6 +4176,7 @@ fn canned_offer() -> crate::updates::Offer {
         installer: None,
         sha256: None,
         signature: None,
+        delta: None,
         unsigned: false,
         signing_started: true,
         image_missing: false,
@@ -4264,7 +4265,7 @@ mod windows_gateway_tests {
 
     fn offer(installer: bool, image_missing: bool) -> Offer {
         let asset = Asset { name: "SentientGatewaySetup-4.16.3.exe".into(), browser_download_url: String::new(), size: 1, digest: None };
-        Offer { version: "4.16.3".into(), date: String::new(), notes: String::new(), page: String::new(), installer: installer.then_some(asset), checksum: None, packages: Vec::new(), sums: None, image_missing }
+        Offer { version: "4.16.3".into(), date: String::new(), notes: String::new(), page: String::new(), deltas: Vec::new(), installer: installer.then_some(asset), checksum: None, packages: Vec::new(), sums: None, image_missing }
     }
 
     /// SENTIENT stays refused on a Windows server; the gateway does not.

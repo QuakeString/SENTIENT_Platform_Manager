@@ -115,6 +115,12 @@ pub fn is_package_file(name: &str) -> bool {
     name.starts_with("sentient-gateway") && (name.ends_with(".deb") || name.ends_with(".rpm") || name.ends_with(".pkg.tar.zst"))
 }
 
+/// The delta update of the package file `name` from version `from`
+/// (crate::delta, scripts/make-deltas.py).
+pub fn delta_name(name: &str, from: &str) -> String {
+    format!("{name}.from-{from}.delta")
+}
+
 /// [`Package::word`] / [`NoPackage::word`] (after `no/`) read back. None:
 /// an agent that does not say.
 pub fn of_word(word: &str) -> Option<Result<Package, NoPackage>> {

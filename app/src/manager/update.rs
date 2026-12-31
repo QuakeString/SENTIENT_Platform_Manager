@@ -441,7 +441,7 @@ impl UpdatePage {
         self.job.update(cx, |job, cx| {
             job.start("Downloading SENTIENT",
                 move |sink| {
-                    let (_, dir) = crate::online::download(Some(&version), &sink)?;
+                    let (_, dir) = crate::online::download(Some(&version), Some(&record), &sink)?;
                     if crate::rootjob::needed(&record) {
                         let mut args = vec!["update".to_string(), dir.display().to_string()];
                         if accept {

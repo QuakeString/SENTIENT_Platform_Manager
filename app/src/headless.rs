@@ -1328,7 +1328,7 @@ fn run_job(args: &[String]) -> i32 {
                     }
                 }
                 if record.platform().needs_package() {
-                    match crate::online::download(Some(v), &sink) {
+                    match crate::online::download(Some(v), Some(&record), &sink) {
                         Ok((_, dir)) => package = Some(dir),
                         Err(e) => {
                             failed(format!("{e}"));
@@ -1343,7 +1343,7 @@ fn run_job(args: &[String]) -> i32 {
             }
             // --latest: the newest release from the releases repository.
             if package.is_none() && args.iter().any(|a| a == "--latest") && record.platform().needs_package() {
-                match crate::online::download(None, &sink) {
+                match crate::online::download(None, Some(&record), &sink) {
                     Ok((_, dir)) => package = Some(dir),
                     Err(e) => {
                         failed(format!("{e}"));

@@ -54,6 +54,11 @@ for f in "$gw"/target/linux-packages/*; do
   case "$(basename "$f")" in *"$version"*|SHA256SUMS) cp "$f" "$work/"; n=$((n + 1)) ;; esac
 done
 [ "$n" -ge 2 ] || { echo "no Linux packages for $version in $gw/target/linux-packages (packaging/linux/build.sh)" >&2; exit 1; }
+# Delta updates of the Linux packages from the last releases
+# (scripts/make-deltas.py), listed in SHA256SUMS like the packages: the
+# Platform Manager takes none that is not. SENTIENT_DELTA_COUNT=0: none.
+case "$version" in *-*) ;; *) "$here/make-deltas.py" gateway "$version" "$work" || echo "warning: some or all delta updates are missing" >&2 ;; esac
+( cd "$work" && for f in *.delta; do if [ -f "$f" ]; then sha256sum "$f"; fi; done >> SHA256SUMS )
 
 body=$(python3 "$here/release-notes.py" body "$gw/CHANGELOG.md" "$version" --product gateway)
 payload=$(python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "target_commitish": "main", "name": "Sentient Gateway " + sys.argv[2], "body": sys.argv[3], "prerelease": False, "make_latest": "false"}))' "$tag" "$version" "$body")

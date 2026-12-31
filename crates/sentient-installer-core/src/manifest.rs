@@ -41,6 +41,56 @@ pub struct Artifact {
     /// For "targz": where its contents go, relative to the install directory.
     #[serde(default)]
     pub into: String,
+    /// The same file zstd-compressed: what is downloaded and unpacked to
+    /// `file`, when the release has it (`file` itself stays published for
+    /// Platform Managers from before it).
+    #[serde(default)]
+    pub packed: Option<Download>,
+    /// Delta updates that make this file from an installed release
+    /// (crate::delta).
+    #[serde(default)]
+    pub deltas: Vec<Delta>,
+}
+
+/// Another way to get an [`Artifact`]: a file to download, with its hash.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Download {
+    pub file: String,
+    pub url: String,
+    pub sha256: String,
+    #[serde(default)]
+    pub size: u64,
+}
+
+impl Download {
+    fn artifact(&self) -> Artifact {
+        Artifact {
+            file: self.file.clone(),
+            url: self.url.clone(),
+            sha256: self.sha256.clone(),
+            size: self.size,
+            kind: String::new(),
+            into: String::new(),
+            packed: None,
+            deltas: Vec::new(),
+        }
+    }
+}
+
+/// A delta update of an [`Artifact`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct Delta {
+    /// The installed release it is for.
+    pub from: String,
+    #[serde(flatten)]
+    pub file: Download,
+}
+
+/// What an update starts from: the installed release and its folder.
+#[derive(Debug, Clone, Copy)]
+pub struct Installed<'a> {
+    pub version: &'a str,
+    pub root: &'a Path,
 }
 
 /// The newest release's manifest.
@@ -219,6 +269,75 @@ pub fn download(sink: &ProgressFn, art: &Artifact, dir: &Path) -> Result<PathBuf
     Ok(dest)
 }
 
+/// The installed release's delta for `art`, if it has one that saves anything.
+fn delta_for<'a>(art: &'a Artifact, installed: Option<Installed>) -> Option<&'a Delta> {
+    let whole = art.packed.as_ref().map_or(art.size, |p| p.size);
+    art.deltas.iter().find(|d| installed.is_some_and(|i| d.from == i.version) && d.file.size < whole)
+}
+
+/// Bytes [`obtain`] downloads for `art`.
+fn size_of(art: &Artifact, installed: Option<Installed>) -> u64 {
+    delta_for(art, installed).map(|d| d.file.size).or(art.packed.as_ref().map(|p| p.size)).unwrap_or(art.size)
+}
+
+/// How a file is fetched and checked: [`download`].
+type Get<'a> = &'a dyn Fn(&ProgressFn, &Artifact, &Path) -> Result<PathBuf, String>;
+
+/// `art` in `dir`, the smallest way there is: made from the installed
+/// release and its delta, else the compressed file, else the file itself.
+/// Whichever it was, the file has the manifest's SHA-256.
+fn obtain(sink: &ProgressFn, art: &Artifact, dir: &Path, installed: Option<Installed>, get: Get) -> Result<PathBuf, String> {
+    let dest = dir.join(&art.file);
+    let here = || dest.exists() && hash_file(&dest).is_ok_and(|h| h.eq_ignore_ascii_case(&art.sha256));
+    if (art.packed.is_some() || delta_for(art, installed).is_some()) && !here() {
+        if let (Some(d), Some(i)) = (delta_for(art, installed), installed) {
+            match from_delta(sink, art, d, i, dir, get) {
+                Ok(()) => return Ok(dest),
+                Err(e) if crate::cancel::is_cancelled() => return Err(e),
+                Err(e) => sink(Progress::Log { line: format!("No delta update ({e}): downloading the whole package.") }),
+            }
+        }
+        if let Some(p) = &art.packed {
+            match from_packed(sink, art, p, dir, get) {
+                Ok(()) => return Ok(dest),
+                Err(e) if crate::cancel::is_cancelled() => return Err(e),
+                Err(e) => sink(Progress::Log { line: format!("The compressed package could not be used ({e}): downloading it uncompressed.") }),
+            }
+        }
+    }
+    get(sink, art, dir)
+}
+
+fn from_delta(sink: &ProgressFn, art: &Artifact, d: &Delta, installed: Installed, dir: &Path, get: Get) -> Result<(), String> {
+    sink(Progress::Log { line: format!("Delta update from {}: {} instead of {}.", d.from, crate::size::label(d.file.size), crate::size::label(size_of(art, None))) });
+    let delta = get(sink, &d.file.artifact(), dir)?;
+    let made = crate::delta::apply(&delta, &|name| installed.root.join(name), &dir.join(&art.file), Some(&art.sha256));
+    let _ = std::fs::remove_file(&delta);
+    made
+}
+
+fn from_packed(sink: &ProgressFn, art: &Artifact, p: &Download, dir: &Path, get: Get) -> Result<(), String> {
+    let packed = get(sink, &p.artifact(), dir)?;
+    let part = dir.join(format!("{}.part", art.file));
+    let unpacked = unpack_checked(&packed, &part, art).and_then(|()| {
+        let dest = dir.join(&art.file);
+        std::fs::rename(&part, &dest).map_err(|e| format!("rename {}: {e}", part.display()))
+    });
+    let _ = std::fs::remove_file(&packed);
+    let _ = std::fs::remove_file(&part);
+    unpacked
+}
+
+fn unpack_checked(packed: &Path, part: &Path, art: &Artifact) -> Result<(), String> {
+    let file = std::fs::File::open(packed).map_err(|e| format!("open {}: {e}", packed.display()))?;
+    let mut from = zstd::stream::read::Decoder::new(file).map_err(|e| e.to_string())?;
+    let mut to = std::fs::File::create(part).map_err(|e| format!("create {}: {e}", part.display()))?;
+    std::io::copy(&mut from, &mut to).map_err(|e| format!("unpack {}: {e}", packed.display()))?;
+    drop(to);
+    let got = hash_file(part)?;
+    if got.eq_ignore_ascii_case(&art.sha256) { Ok(()) } else { Err(format!("{} is not the file the release lists", art.file)) }
+}
+
 impl Manifest {
     /// The glibc this release's Linux server needs (None: not known).
     pub fn min_glibc(&self) -> Option<crate::glibc::GlibcVersion> {
@@ -246,21 +365,33 @@ impl Manifest {
         Ok(out)
     }
 
-    /// Bytes `wanted` downloads.
+    /// The one file an update uses, SENTIENT's own: PostgreSQL, TimescaleDB
+    /// and the Visual C++ runtime are for an install, and an update leaves
+    /// them as they are.
+    fn wanted_for_update(&self) -> Result<Vec<&Artifact>, String> {
+        let payload = if cfg!(windows) { crate::native::WINDOWS_PAYLOAD.to_string() } else { crate::native::linux_payload_name() };
+        let names = crate::native::names_of(&payload);
+        Ok(self.wanted()?.into_iter().filter(|a| names.contains(&a.file.as_str())).collect())
+    }
+
+    /// Bytes an install downloads.
     pub fn download_size(&self) -> u64 {
-        self.wanted().map(|w| w.iter().map(|a| a.size).sum()).unwrap_or(0)
+        self.wanted().map(|w| w.iter().map(|a| size_of(a, None)).sum()).unwrap_or(0)
     }
 
     /// Download what this computer needs into `dir`, each file checked
-    /// against its SHA-256, and write its VERSION: `dir` is then an offline
-    /// package like the one SENTIENT Setup ships in.
-    pub fn download_package(&self, sink: &ProgressFn, dir: &Path) -> Result<PathBuf, String> {
-        let wanted = self.wanted()?;
+    /// against its SHA-256, and write its VERSION. For an install
+    /// (`installed` None) `dir` is then an offline package like the one
+    /// SENTIENT Setup ships in; for an update of `installed` it holds
+    /// SENTIENT's own file only.
+    pub fn download_package(&self, sink: &ProgressFn, dir: &Path, installed: Option<Installed>) -> Result<PathBuf, String> {
+        let wanted = if installed.is_some() { self.wanted_for_update()? } else { self.wanted()? };
+        std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         for (i, art) in wanted.iter().enumerate() {
             sink(Progress::Step {
-                name: format!("Downloading SENTIENT {} ({} of {}: {}, {} MB)", self.version, i + 1, wanted.len(), art.file, art.size >> 20),
+                name: format!("Downloading SENTIENT {} ({} of {}: {}, {} MB)", self.version, i + 1, wanted.len(), art.file, size_of(art, installed) >> 20),
             });
-            download(sink, art, dir)?;
+            obtain(sink, art, dir, installed, &download)?;
         }
         std::fs::write(dir.join("VERSION"), format!("{}\n", self.version)).map_err(|e| format!("write VERSION: {e}"))?;
         Ok(dir.to_path_buf())
@@ -294,5 +425,120 @@ mod tests {
         assert!(old.wanted().unwrap().iter().any(|x| x.file == "sentient-payload.tar"));
         let none = parse(&format!(r#"{{"product":"SENTIENT","version":"4.4.1.1","artifacts":[{pg}]}}"#)).unwrap();
         assert!(none.wanted().is_err());
+    }
+
+    /// A release served from a folder: an update takes the delta, one from
+    /// another version the compressed file, and a damaged delta or packed
+    /// file falls back to the next way. The result is always the same file.
+    #[test]
+    fn an_update_downloads_the_smallest_way_that_works() {
+        let dir = std::env::temp_dir().join(format!("spm-obtain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = dir.join("installed");
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        let old: Vec<u8> = (0..400_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8).collect();
+        std::fs::write(root.join("bin/server"), &old).unwrap();
+        let mut new = b"start".to_vec();
+        new.extend_from_slice(&old);
+        new.extend_from_slice(b"end");
+        let part = crate::delta::Part { name: "bin/server".into(), offset: 5, len: old.len() };
+        let delta = crate::delta::make("1.0", &[("bin/server".into(), &old[..])], &new, &[part]).unwrap();
+        let packed = zstd::bulk::compress(&new, 3).unwrap();
+        let sha = |b: &[u8]| {
+            let f = dir.join("sha");
+            std::fs::write(&f, b).unwrap();
+            hash_file(&f).unwrap()
+        };
+        let served = std::cell::RefCell::new(Vec::<String>::new());
+        let files = [("/tar", new.clone()), ("/packed", packed.clone()), ("/delta", delta.clone())];
+        // [`download`] without the network: the file, if its hash is right.
+        let get = |_: &ProgressFn, a: &Artifact, to: &Path| {
+            served.borrow_mut().push(a.url.clone());
+            let file = to.join(&a.file);
+            std::fs::write(&file, &files.iter().find(|(p, _)| *p == a.url).unwrap().1).unwrap();
+            if hash_file(&file)? == a.sha256 {
+                return Ok(file);
+            }
+            std::fs::remove_file(&file).unwrap();
+            Err("wrong hash".to_string())
+        };
+        let art = |delta_sha: &str, packed_sha: &str| -> Artifact {
+            serde_json::from_str(&format!(
+                r#"{{"file":"p.tar","url":"/tar","sha256":"{}","size":{},
+                    "packed":{{"file":"p.tar.zst","url":"/packed","sha256":"{packed_sha}","size":{}}},
+                    "deltas":[{{"from":"1.0","file":"p.delta","url":"/delta","sha256":"{delta_sha}","size":{}}}]}}"#,
+                sha(&new), new.len(), packed.len(), delta.len()
+            ))
+            .unwrap()
+        };
+        let (d, p, wrong) = (sha(&delta), sha(&packed), "0".repeat(64));
+        let one = Installed { version: "1.0", root: &root };
+        let other = Installed { version: "0.9", root: &root };
+        let run = |art: &Artifact, from: Option<Installed>| {
+            let to = dir.join("out");
+            let _ = std::fs::remove_dir_all(&to);
+            std::fs::create_dir_all(&to).unwrap();
+            served.borrow_mut().clear();
+            let file = obtain(&crate::progress::noop(), art, &to, from, &get).unwrap();
+            assert!(std::fs::read(&file).unwrap() == new);
+            assert_eq!(std::fs::read_dir(&to).unwrap().count(), 1, "only the file itself stays");
+            served.borrow().join(" ")
+        };
+        assert_eq!(run(&art(&d, &p), Some(one)), "/delta");
+        assert_eq!(run(&art(&d, &p), Some(other)), "/packed");
+        assert_eq!(run(&art(&d, &p), None), "/packed");
+        assert_eq!(run(&art(&wrong, &p), Some(one)), "/delta /packed");
+        assert_eq!(run(&art(&wrong, &wrong), Some(one)), "/delta /packed /tar");
+        // A changed program: the delta does not fit.
+        std::fs::write(root.join("bin/server"), vec![1; old.len()]).unwrap();
+        assert_eq!(run(&art(&d, &p), Some(one)), "/delta /packed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Real files: what scripts/make-deltas.py wrote (SPM_WAYS: its folder,
+    /// with ways.json and the payload) over an installed release (SPM_FROM:
+    /// its version, SPM_ROOT: its folder).
+    #[test]
+    #[ignore]
+    fn a_releases_own_files_work() {
+        let var = |n: &str| std::env::var(n).unwrap_or_else(|_| panic!("{n}"));
+        let (folder, from, root) = (PathBuf::from(var("SPM_WAYS")), var("SPM_FROM"), PathBuf::from(var("SPM_ROOT")));
+        let ways: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(folder.join("ways.json")).unwrap()).unwrap();
+        for (file, way) in ways.as_object().unwrap() {
+            let mut a = way.clone();
+            a["file"] = file.clone().into();
+            a["url"] = "".into();
+            a["sha256"] = hash_file(&folder.join(file)).unwrap().into();
+            a["size"] = std::fs::metadata(folder.join(file)).unwrap().len().into();
+            let art: Artifact = serde_json::from_value(a).unwrap();
+            let out = folder.join("out");
+            let _ = std::fs::remove_dir_all(&out);
+            std::fs::create_dir_all(&out).unwrap();
+            let asked = std::cell::RefCell::new(Vec::new());
+            let get = |_: &ProgressFn, a: &Artifact, to: &Path| {
+                asked.borrow_mut().push(a.file.clone());
+                std::fs::copy(folder.join(&a.file), to.join(&a.file)).unwrap();
+                assert_eq!(hash_file(&to.join(&a.file)).unwrap(), a.sha256);
+                Ok(to.join(&a.file))
+            };
+            for installed in [Some(Installed { version: &from, root: &root }), None] {
+                asked.borrow_mut().clear();
+                let made = obtain(&crate::progress::noop(), &art, &out, installed, &get).unwrap();
+                assert_eq!(hash_file(&made).unwrap(), art.sha256);
+                assert!(asked.borrow().len() == 1 && asked.borrow()[0] != art.file, "{:?}", asked.borrow());
+                println!("{file}: {:?}", asked.borrow());
+                std::fs::remove_file(made).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn an_update_takes_sentients_own_file_only() {
+        let a = |f: &str| format!(r#"{{"file":"{f}","url":"u","sha256":"x","size":10}}"#);
+        let names: Vec<String> = crate::native::required_bundle_files().iter().map(|f| a(f)).chain([a(crate::native::VC_REDIST_EXE)]).collect();
+        let m = parse(&format!(r#"{{"product":"SENTIENT","version":"4.4.4.0","artifacts":[{}]}}"#, names.join(","))).unwrap();
+        let update: Vec<&str> = m.wanted_for_update().unwrap().into_iter().map(|a| a.file.as_str()).collect();
+        assert_eq!(update.len(), 1);
+        assert!(update[0].starts_with("sentient-payload"));
     }
 }

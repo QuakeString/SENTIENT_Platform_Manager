@@ -1,5 +1,5 @@
 {
- "cargo_lock": "5e5a49528e9c6bb7",
+ "cargo_lock": "ba1256c2baca0eeb",
  "crates": [
   {
    "name": "accesskit",
@@ -482,6 +482,12 @@
    "repository": "https://github.com/tokio-rs/bytes"
   },
   {
+   "name": "bzip2",
+   "version": "0.6.1",
+   "license": "MIT OR Apache-2.0",
+   "repository": "https://github.com/trifectatechfoundation/bzip2-rs"
+  },
+  {
    "name": "calloop",
    "version": "0.14.5",
    "license": "MIT",
@@ -498,6 +504,12 @@
    "version": "0.1.2",
    "license": "MIT OR Apache-2.0",
    "repository": "https://github.com/RustCrypto/block-modes"
+  },
+  {
+   "name": "cdivsufsort",
+   "version": "2.0.0",
+   "license": "MIT",
+   "repository": "https://github.com/fasterthanlime/stringsearch"
   },
   {
    "name": "cfg-if",
@@ -1772,6 +1784,12 @@
    "repository": "https://github.com/johannesvollmer/lebe"
   },
   {
+   "name": "libbz2-rs-sys",
+   "version": "0.2.8",
+   "license": "bzip2-1.0.6",
+   "repository": "https://github.com/trifectatechfoundation/libbzip2-rs"
+  },
+  {
    "name": "libc",
    "version": "0.2.190",
    "license": "MIT OR Apache-2.0",
@@ -2480,6 +2498,12 @@
    "repository": "https://github.com/awxkee/pxfm"
   },
   {
+   "name": "qbsdiff",
+   "version": "1.4.4",
+   "license": "MIT",
+   "repository": "https://github.com/hucsmn/qbsdiff"
+  },
+  {
    "name": "qoi",
    "version": "0.4.1",
    "license": "MIT OR Apache-2.0",
@@ -2802,6 +2826,12 @@
    "version": "1.0.23",
    "license": "Apache-2.0 OR BSL-1.0",
    "repository": "https://github.com/dtolnay/ryu"
+  },
+  {
+   "name": "sacabase",
+   "version": "2.0.0",
+   "license": "MIT",
+   "repository": "https://github.com/fasterthanlime/stringsearch"
   },
   {
    "name": "salsa20",
@@ -3156,6 +3186,12 @@
    "version": "2.6.1",
    "license": "BSD-3-Clause",
    "repository": "https://github.com/dalek-cryptography/subtle"
+  },
+  {
+   "name": "suffix_array",
+   "version": "0.5.0",
+   "license": "MIT",
+   "repository": "https://github.com/hucsmn/suffix_array"
   },
   {
    "name": "svg_fmt",
