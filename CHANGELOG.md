@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.37] - 2026-12-31
+
+Delta updates can be turned off, on this computer and for the servers you manage.
+
 ### Added
 - **Delta updates** can be turned off, in About under Preferences. They are on
   by default. When off, SENTIENT, the Platform Manager and the gateway's
