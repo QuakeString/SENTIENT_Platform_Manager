@@ -279,6 +279,7 @@ impl Render for AboutPage {
         let checking = u.checking;
         let channel = u.prefs.channel;
         let daily = u.prefs.daily;
+        let delta = u.prefs.delta;
         let last = u.last_checked();
         // Only two pills: "Up to date" or, where it cannot be installed from
         // here (a Flatpak), "Update available". Before a check
@@ -442,6 +443,15 @@ impl Render for AboutPage {
                 p.child(pref_row(&theme, t!("Update channel"), Some(t!("Release candidates arrive earlier and are less tested.")), channels))
                     .child(pref_row(&theme, t!("Check for updates"), None, checks))
             })
+            .child(pref_row(
+                &theme,
+                t!("Delta updates"),
+                Some(t!("An update downloads only what changed since the installed version. When this is off, updates download the complete files.")),
+                gpui_kit::component::switch::Switch::new("about-delta").checked(delta).on_click(cx.listener(|this, v: &bool, _, cx| {
+                    let v = *v;
+                    this.updates.update(cx, |u, cx| u.set_delta(v, cx));
+                })),
+            ))
             .children(self.background_rows(&theme, cx));
         crate::ui::set_stacked(f32::from(_window.viewport_size().width) < crate::ui::ROW_STACK_W);
         let company = self.company_panel(&theme, cx);

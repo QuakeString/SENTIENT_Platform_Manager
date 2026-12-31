@@ -15,6 +15,13 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Added
+- **Delta updates** can be turned off, in About under Preferences. They are on
+  by default. When off, SENTIENT, the Platform Manager and the gateway's
+  packages are updated with the complete files, on this computer and on the
+  servers you manage. In a terminal: `--no-delta` after `--job update` or
+  `--job gateway-update`.
+
 ## [0.9.36] - 2026-12-31
 
 Updates download only what changed: about 20 MB instead of 600 MB for SENTIENT without Docker.

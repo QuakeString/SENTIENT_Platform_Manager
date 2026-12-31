@@ -471,7 +471,7 @@ fn put_package(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
     };
     // The smaller download first: only what changed against the installed
     // version. Whatever is wrong with it, the whole package is downloaded.
-    let delta = status().version.and_then(|v| offer.deltas.iter().find(|d| d.name == gateway_package::delta_name(&asset.name, &v) && d.size < asset.size));
+    let delta = status().version.filter(|_| crate::delta::enabled()).and_then(|v| offer.deltas.iter().find(|d| d.name == gateway_package::delta_name(&asset.name, &v) && d.size < asset.size));
     let file = match delta.map(|d| from_delta(sink, offer, asset, d, sums.as_deref(), &dir.0)) {
         Some(Ok(file)) => file,
         Some(Err(e)) if crate::cancel::is_cancelled() => return Err(e),
