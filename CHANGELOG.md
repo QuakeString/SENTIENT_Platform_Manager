@@ -15,6 +15,11 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Changed
+- Gateway installed without Docker (Linux or Windows), Advanced: "Open ports" is shown
+  and says that every port of the gateway is open on that computer, and that only a
+  firewall may block it. Until now the section was missing there, with no reason.
+
 ## [0.9.34] - 2026-12-31
 
 Open ports for a gateway in Docker, so that other systems reach its OPC UA server or Modbus server.
