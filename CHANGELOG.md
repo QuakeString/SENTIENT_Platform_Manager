@@ -15,6 +15,11 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Fixed
+
+- Settings now has "Update and restart" beside "Update available". Before, a newer Platform Manager could only be installed from the notice or the Update page.
+- "Update", "View" and "What's new" in the notices, and the Update pill in the menu, open this computer's Update page also while a server is open. Before, they opened the server's page, which does not list the Platform Manager.
+
 ## [0.9.34] - 2026-12-31
 
 Open ports for a gateway in Docker, so that other systems reach its OPC UA server or Modbus server.
