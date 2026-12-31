@@ -15,13 +15,16 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.35] - 2026-12-31
+
+A newer Platform Manager can be installed from Settings, also while a server is open.
+
 ### Changed
 - Gateway installed without Docker (Linux or Windows), Advanced: "Open ports" is shown
   and says that every port of the gateway is open on that computer, and that only a
   firewall may block it. Until now the section was missing there, with no reason.
 
 ### Fixed
-
 - Settings now has "Update and restart" beside "Update available". Before, a newer Platform Manager could only be installed from the notice or the Update page.
 - "Update", "View" and "What's new" in the notices, and the Update pill in the menu, open this computer's Update page also while a server is open. Before, they opened the server's page, which does not list the Platform Manager.
 
