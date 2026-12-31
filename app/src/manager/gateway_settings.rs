@@ -1214,10 +1214,15 @@ impl GatewaySettingsCard {
 
     /// The ports of a container opened on this computer.
     fn open_ports(&mut self, theme: &gpui_kit::component::Theme, s: &GwSettings, editable: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let title = t!("Open ports");
+        if matches!(s.machine.kind.as_str(), "service" | "process" | "windows-service") {
+            // Not in a container: nothing to open, and the page says so.
+            let help = t!("Every port of the gateway is open here. A firewall may still block it.");
+            return Some(ui::group(theme, title, vec![plain(theme, t!("Ports"), None, help)], vec![], cx).into_any_element());
+        }
         if s.machine.kind != "docker" {
             return None;
         }
-        let title = t!("Open ports");
         let help = t!("Other systems reach a connector's server (Modbus 502, OPC UA 4840) through a port of this computer. The container is created again with the same volumes.");
         if s.machine.ports.is_none() {
             // The host's network: nothing to open. An older agent on a
