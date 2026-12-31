@@ -15,6 +15,8 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.38] - 2026-12-31
+
 SENTIENT can be installed on another Windows computer from here.
 
 ### Added
