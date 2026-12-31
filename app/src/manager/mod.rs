@@ -1688,7 +1688,17 @@ impl Manager {
         self.update.get_or_insert_with(|| cx.new(|cx| update::UpdatePage::new(record, updates, manager_job, cx))).clone()
     }
 
-    /// Open the Update screen on a product's release notes.
+    /// This computer's Update screen, for the notices and the menu's Update
+    /// pill: they are about this computer, and with a server open the page
+    /// would be that server's, without the Platform Manager's own update.
+    fn open_local_update(&mut self, cx: &mut Context<Self>) {
+        if self.open_remote.is_some() {
+            self.open_instance(None, cx);
+        }
+        self.page = Page::Update;
+        cx.notify();
+    }
+
     /// About's "What's new": the notes in a dialog over About, without
     /// switching to Update. With a newer version offered, its notes (as on
     /// Update); else this version's own.
@@ -1699,11 +1709,11 @@ impl Manager {
         }
     }
 
+    /// Open the Update screen on a product's release notes.
     fn whats_new(&mut self, product: update::Product, cx: &mut Context<Self>) {
         let page = self.update_page(cx);
         page.update(cx, |p, cx| p.show_notes(product, cx));
-        self.page = Page::Update;
-        cx.notify();
+        self.open_local_update(cx);
     }
 
     /// The notices above every screen: what this run follows (a self-update,
@@ -1721,7 +1731,9 @@ impl Manager {
             crate::jobs::JobState::Failed(e) => Some(Err(e.to_string())),
             _ => None,
         };
-        let self_update_to = manager.as_ref().map(|m| m.version.clone()).unwrap_or_default();
+        // From the offer itself: after "Not now" it can still be started on
+        // About or Update, and `manager` is None then.
+        let self_update_to = self.updates.read(cx).manager().map(|m| m.version.clone()).unwrap_or_default();
         if self_update.is_some() {
             manager = None;
         }
@@ -1843,8 +1855,7 @@ impl Manager {
                 bar("notice-updated", crate::ui::Tone::Good, text)
                     .when(pending > 0, |b| {
                         b.child(crate::ui::probed(crate::ui::button("notice-updated-changes").primary().label(t!("Show the changes")).on_click(cx.listener(|this, _, _, cx| {
-                            this.page = Page::Update;
-                            cx.notify();
+                            this.open_local_update(cx);
                         }))))
                     })
                     .child(crate::ui::probed(crate::ui::button("notice-updated-close").ghost().label(t!("Close")).on_click(cx.listener(|this, _, _, cx| {
@@ -1876,8 +1887,7 @@ impl Manager {
             col = col.child(
                 bar("notice-several", crate::ui::Tone::Neutral, t!("{n} updates available", n = several))
                     .child(crate::ui::probed(crate::ui::button("notice-several-go").primary().label(t!("View")).on_click(cx.listener(|this, _, _, cx| {
-                        this.page = Page::Update;
-                        cx.notify();
+                        this.open_local_update(cx);
                     }))))
                     .child(crate::ui::probed(crate::ui::button("notice-several-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {
                         let (mv, sv, gv) = (mv.clone(), sv.clone(), gv.clone());
@@ -1948,8 +1958,7 @@ impl Manager {
                 col = col.child(
                     bar("notice-sentient", crate::ui::Tone::Neutral, if s.date.is_empty() { t!("SENTIENT {version} is available.", version = s.version) } else { t!("SENTIENT {version} is available, released {date}.", version = s.version, date = s.date) })
                         .child(crate::ui::probed(crate::ui::button("notice-sentient-go").primary().label(t!("Update")).on_click(cx.listener(|this, _, _, cx| {
-                            this.page = Page::Update;
-                            cx.notify();
+                            this.open_local_update(cx);
                         }))))
                         .child(crate::ui::probed(crate::ui::button("notice-sentient-notes").ghost().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.whats_new(update::Product::Sentient, cx)))))
                         .child(crate::ui::probed(crate::ui::button("notice-sentient-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {

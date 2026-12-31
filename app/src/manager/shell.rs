@@ -729,9 +729,8 @@ impl Manager {
                                                         .cursor_pointer()
                                                         .child(t!("Update"))
                                                         .on_click(cx.listener(|this, _, _, cx| {
-                                                            this.page = Page::Update;
                                                             this.menu_overlay = false;
-                                                            cx.notify();
+                                                            this.open_local_update(cx);
                                                         })),
                                                 )
                                             }),

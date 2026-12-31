@@ -280,7 +280,8 @@ impl Render for AboutPage {
         let channel = u.prefs.channel;
         let daily = u.prefs.daily;
         let last = u.last_checked();
-        // Only two pills: "Up to date" or "Update available". Before a check
+        // Only two pills: "Up to date" or, where it cannot be installed from
+        // here (a Flatpak), "Update available". Before a check
         // has answered in this run there is no pill and the line says so.
         // The Microsoft Store build is updated by the Store: no check, pill,
         // channel or schedule for it here (SENTIENT's own updates keep
@@ -304,6 +305,19 @@ impl Render for AboutPage {
             _ => t!("Version {version}", version = version),
         };
         let _ = &last;
+        // The newer version, installed from here as on Update and in the
+        // notice (which "Not now" hides): its progress shows in the notice.
+        let offer = u.manager().filter(|_| !store).cloned();
+        let blocked = offer.as_ref().is_some_and(|o| o.unsigned && o.signing_started);
+        let can_install = offer.as_ref().is_some_and(|o| o.installer.is_some());
+        // The button says it already: no "Update available" pill beside it.
+        let state = state.filter(|_| !can_install);
+        // A Flatpak has no file to install: say what updates it.
+        #[cfg(target_os = "linux")]
+        let elsewhere = (offer.is_some() && matches!(crate::self_install::owner_cached(), Some(crate::self_install::PackageOwner::Flatpak(_))))
+            .then(|| t!("This Platform Manager is a Flatpak: Flatpak updates it (Software, or flatpak update)."));
+        #[cfg(not(target_os = "linux"))]
+        let elsewhere: Option<&'static str> = None;
         // The mockup's K6: one centred column; the product line with its
         // state and buttons on the right; captioned groups; icon tiles; the
         // paths as a footer line.
@@ -318,12 +332,15 @@ impl Render for AboutPage {
                         .flex_1()
                         .min_w(px(200.))
                         .child(div().text_size(px(16.)).font_weight(FontWeight::MEDIUM).child("SENTIENT Platform Manager"))
-                        .child(div().text_sm().text_color(theme.muted_foreground).child(version_line)),
+                        .child(div().text_sm().text_color(theme.muted_foreground).child(version_line))
+                        .children(elsewhere.map(|e| div().text_sm().text_color(theme.muted_foreground).child(e))),
                 )
                 .child(
                     h_flex()
                         .gap(crate::ui::button_gap())
                         .flex_wrap()
+                        .ml_auto()
+                        .justify_end()
                         .items_center()
                         .when_some(state, |r, (tone, text)| r.child(ui::pill(&theme, tone, text)))
                         .child(crate::ui::probed(crate::ui::button("about-notes").outline().label(t!("What's new")).on_click(cx.listener(|_, _, _, cx| cx.emit(ShowWhatsNew)))))
@@ -334,6 +351,21 @@ impl Render for AboutPage {
                                     .label(if checking { t!("Checking") } else { t!("Check for updates") })
                                     .disabled(checking)
                                     .on_click(cx.listener(|this, _, _, cx| this.updates.update(cx, |u, cx| u.check_now(cx)))),
+                            ))
+                        })
+                        .when(can_install, |r| {
+                            r.child(crate::ui::probed(
+                                crate::ui::button("about-install")
+                                    .primary()
+                                    .label(if updating { t!("Updating") } else { t!("Update and restart") })
+                                    .disabled(updating || blocked)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let offer = this.updates.read(cx).manager().cloned();
+                                        if let Some(job) = cx.try_global::<crate::manager::update::SelfUpdateJob>().map(|j| j.0.clone()) {
+                                            crate::manager::update::start_manager_update(&job, offer, cx);
+                                        }
+                                        cx.notify();
+                                    })),
                             ))
                         }),
                 ),
