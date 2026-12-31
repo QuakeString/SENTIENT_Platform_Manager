@@ -122,7 +122,7 @@ impl ServerFacts {
 /// the (i)'s text (a title line, a blank line, why and what to do).
 pub fn engine_offer(f: &ServerFacts, engine: Engine, server: &str) -> Result<(), String> {
     match engine {
-        Engine::Docker if f.windows => Err(windows_docker(server)),
+        Engine::Docker if f.windows => Err(needs_wsl("Docker")),
         Engine::Native if f.windows => Ok(()),
         Engine::Docker if !f.docker => Err(t!(
             "Docker is not on this server\n\n“docker” was not found on {server}. Install Docker Engine on the server and press Check again, or install in the system.",
@@ -147,11 +147,11 @@ pub fn engine_offer(f: &ServerFacts, engine: Engine, server: &str) -> Result<(),
     }
 }
 
-/// Docker on a Windows server runs in WSL 2, which Windows gives to a
-/// signed-in account and may need a restart to turn on: Setup does that on
-/// the computer itself.
-fn windows_docker(server: &str) -> String {
-    t!("Not from another computer\n\nOn Windows, Docker runs in WSL 2, which can only be set up on {server} itself. To use it, install SENTIENT with the Platform Manager on {server}.", server = server)
+/// Docker and ClickHouse on a Windows server run in WSL 2, which Windows
+/// gives to a signed-in account and may need a restart to turn on: Setup
+/// does that on the computer itself.
+fn needs_wsl(product: &str) -> String {
+    t!("Not from another computer\n\nOn Windows, {product} runs in WSL 2, which can only be set up on the computer itself. To use it, install SENTIENT with the Platform Manager on that computer.", product = product)
 }
 
 /// Whether `flavor` can be installed with `engine` on the server: Err is
@@ -160,9 +160,7 @@ pub fn flavor_offer(f: &ServerFacts, engine: Engine, flavor: Flavor) -> Result<(
     match (engine, flavor) {
         // PostgreSQL's Windows build with TimescaleDB is Setup's own.
         (Engine::Native, Flavor::Timescaledb) if f.windows => Ok(()),
-        (Engine::Native, Flavor::Clickhouse) if f.windows => Err(t!(
-            "Not from another computer\n\nOn Windows, ClickHouse runs in WSL 2, which can only be set up on the server itself. To use it, install SENTIENT with the Platform Manager on that server."
-        ).into()),
+        (Engine::Native, Flavor::Clickhouse) if f.windows => Err(needs_wsl("ClickHouse")),
         (Engine::Native, Flavor::Timescaledb) => Err(if engine_offer(f, Engine::Docker, "").is_ok() {
             t!(
                 "Not with “In the system” on {os}\n\nTimescaleDB is not in the distribution’s packages. Docker is on this server: choose Docker on System check to use it.",
@@ -364,9 +362,27 @@ pub fn debug_facts() -> Option<ServerFacts> {
     let v = std::env::var("SPM_DEBUG_INSTALL_FACTS").ok()?;
     let docker = v == "docker";
     let row = |id: &str, label: &str, status: &str, detail: &str| FactCheck { id: id.into(), label: label.into(), status: status.into(), detail: detail.into(), state: None };
+    if v == "windows" {
+        return Some(ServerFacts {
+            windows: true,
+            os_name: "Windows 10 Pro".into(),
+            distro: "windows".into(),
+            arch: "x86_64".into(),
+            disk_free: Some(182_000_000_000),
+            mem_total: Some(16_000_000_000),
+            native_checks: vec![
+                row("windows", "Windows version", "pass", "Build 19045 supports WSL2."),
+                row("admin", "Administrator", "pass", "Running elevated."),
+                row("disk", "Disk space", "pass", "182 GB free on C:."),
+                row("ports", "Ports", "pass", "8080, 1883, 5683, 5432 are free."),
+                row("postgres-conflict", "Existing PostgreSQL", "pass", "No other PostgreSQL service found."),
+            ],
+            ..ServerFacts::default()
+        });
+    }
     Some(ServerFacts {
         docker,
-        windows: v == "windows",
+        windows: false,
         docker_version: if docker { "Docker version 27.3.1".into() } else { String::new() },
         compose: docker,
         systemd: true,
@@ -483,7 +499,7 @@ mod tests {
     fn a_windows_server_installs_in_the_system_without_clickhouse() {
         let f = ServerFacts { windows: true, os_name: "Windows 10 Pro".into(), ..ServerFacts::default() };
         assert_eq!(default_engine(&f), Engine::Native);
-        assert!(engine_offer(&f, Engine::Docker, "PLANT_B").is_err_and(|e| e.contains("PLANT_B")));
+        assert!(engine_offer(&f, Engine::Docker, "PLANT_B").is_err_and(|e| e.contains("Docker")));
         assert!(flavor_offer(&f, Engine::Native, Flavor::Stock).is_ok() && flavor_offer(&f, Engine::Native, Flavor::Timescaledb).is_ok());
         assert!(flavor_offer(&f, Engine::Native, Flavor::Clickhouse).is_err());
         assert_eq!(default_flavor(&f, Engine::Native), Flavor::Stock);

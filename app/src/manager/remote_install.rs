@@ -796,7 +796,7 @@ impl InstallFlow {
                 }
             }
         };
-        let native = card(Engine::Native, t!("In the system"), if self.windows() { t!("SENTIENT and its database as Windows services.") } else { t!("Services from the distribution's packages, run by systemd.") }, true, cx);
+        let native = card(Engine::Native, t!("In the system"), if self.windows() { t!("SENTIENT server and PostgreSQL as Windows services") } else { t!("Services from the distribution's packages, run by systemd.") }, true, cx);
         let docker = card(Engine::Docker, "Docker", t!("SENTIENT and its databases as containers. Every database type."), false, cx);
         let rows: Div = match &self.facts {
             None => ui::panel(&theme).child(div().text_sm().text_color(theme.muted_foreground).child(t!("Checking {server}…", server = name))),
@@ -907,7 +907,7 @@ impl InstallFlow {
                 }
             })
             .collect();
-        let checked = [Some(if facts.os_name.is_empty() { t!("its packages").to_string() } else { t!("{os} packages", os = facts.os_name) }), (!self.free_text().is_empty()).then(|| self.free_text())]
+        let checked = [Some(if self.windows() && !facts.os_name.is_empty() { facts.os_name.clone() } else if facts.os_name.is_empty() { t!("its packages").to_string() } else { t!("{os} packages", os = facts.os_name) }), (!self.free_text().is_empty()).then(|| self.free_text())]
             .into_iter()
             .flatten()
             .collect::<Vec<_>>()
