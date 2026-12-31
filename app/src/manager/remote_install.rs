@@ -76,6 +76,8 @@ pub enum Close {
 
 struct Fields {
     install_dir: Entity<InputState>,
+    /// PostgreSQL and its data (Windows servers).
+    data_dir: Entity<InputState>,
     pg_db: Entity<InputState>,
     pg_user: Entity<InputState>,
     pg_password: Entity<InputState>,
@@ -97,9 +99,9 @@ struct Fields {
 }
 
 impl Fields {
-    fn all(&self) -> [&Entity<InputState>; 19] {
+    fn all(&self) -> [&Entity<InputState>; 20] {
         [
-            &self.install_dir, &self.pg_db, &self.pg_user, &self.pg_password, &self.pg_admin_password, &self.pg_port, &self.ch_db, &self.ch_user, &self.ch_password, &self.ch_http_port, &self.ch_native_port,
+            &self.install_dir, &self.data_dir, &self.pg_db, &self.pg_user, &self.pg_password, &self.pg_admin_password, &self.pg_port, &self.ch_db, &self.ch_user, &self.ch_password, &self.ch_http_port, &self.ch_native_port,
             &self.http_port, &self.mqtt_port, &self.mqtts_port, &self.coap_port, &self.coaps_port, &self.admin_email, &self.admin_password, &self.admin_confirm,
         ]
     }
@@ -144,7 +146,8 @@ impl InstallFlow {
             cx.new(|cx| InputState::new(window, cx).masked(true).default_value(v))
         };
         let fields = Fields {
-            install_dir: input(window, cx, "/opt/sentient"),
+            install_dir: input(window, cx, if remote::is_windows(&inst) { r"C:\Program Files\SENTIENT" } else { "/opt/sentient" }),
+            data_dir: input(window, cx, if remote::is_windows(&inst) { r"C:\PostgreSQL\18" } else { "" }),
             pg_db: input(window, cx, &d.db_name),
             pg_user: input(window, cx, &d.db_user),
             pg_password: secret(window, cx, &crate::installer::new_db_password()),
@@ -252,7 +255,7 @@ impl InstallFlow {
             }
             if flow.step == INSTALL {
                 let plan = flow.plan(cx).ok();
-                let steps = plan.map(|p| job_plan(&p)).unwrap_or_default();
+                let steps = plan.map(|p| job_plan(&p, flow.windows())).unwrap_or_default();
                 crate::manager::jobview::debug_job(&flow.job, steps, cx);
             }
         }
@@ -339,6 +342,10 @@ impl InstallFlow {
         Ok(v)
     }
 
+    fn windows(&self) -> bool {
+        remote::is_windows(&self.inst)
+    }
+
     fn facts_got(&self) -> Option<&ServerFacts> {
         self.facts.as_ref().and_then(|r| r.as_ref().ok())
     }
@@ -405,6 +412,14 @@ impl InstallFlow {
                 }
             }
             LOCATION => {
+                if self.windows() {
+                    for (field, name) in [(&f.install_dir, t!("Program folder")), (&f.data_dir, t!("Database folder"))] {
+                        if !windows_folder(&self.value(field, cx)) {
+                            return Err(t!("{name}: a full path on the server, such as {example}.", name = name, example = r"C:\SENTIENT"));
+                        }
+                    }
+                    return Ok(());
+                }
                 let dir = self.value(&f.install_dir, cx);
                 if !dir.starts_with('/') || dir.contains(['\'', '"', '\n']) {
                     Err(t!("Program folder: a full path on the server, such as /opt/sentient.").into())
@@ -482,7 +497,7 @@ impl InstallFlow {
             engine: self.engine,
             sentient_version: version.clone(),
             install_dir: self.value(&f.install_dir, cx).into(),
-            data_dir: Default::default(),
+            data_dir: self.value(&f.data_dir, cx).into(),
             stack,
             pg_superuser_password: f.pg_admin_password.read(cx).value().to_string(),
             admin_email: self.value(&f.admin_email, cx),
@@ -590,7 +605,7 @@ impl InstallFlow {
         self.problem = None;
         let inst = self.inst.clone();
         let me = cx.entity().downgrade();
-        let steps = job_plan(&plan);
+        let steps = job_plan(&plan, self.windows());
         self.job.update(cx, |job, cx| {
             job.set_plan(steps);
             job.set_label(t!("Installing SENTIENT on {server}", server = inst.name));
@@ -781,7 +796,7 @@ impl InstallFlow {
                 }
             }
         };
-        let native = card(Engine::Native, t!("In the system"), t!("Services from the distribution's packages, run by systemd."), true, cx);
+        let native = card(Engine::Native, t!("In the system"), if self.windows() { t!("SENTIENT and its database as Windows services.") } else { t!("Services from the distribution's packages, run by systemd.") }, true, cx);
         let docker = card(Engine::Docker, "Docker", t!("SENTIENT and its databases as containers. Every database type."), false, cx);
         let rows: Div = match &self.facts {
             None => ui::panel(&theme).child(div().text_sm().text_color(theme.muted_foreground).child(t!("Checking {server}…", server = name))),
@@ -823,7 +838,7 @@ impl InstallFlow {
     }
 
     fn free_text(&self) -> String {
-        self.facts_got().and_then(|f| f.disk_free).map(|b| t!("{size} free on /", size = crate::dbstatus::bytes_label(b))).unwrap_or_default()
+        self.facts_got().and_then(|f| f.disk_free).map(|b| if self.windows() { t!("{size} free on {drive}", size = crate::dbstatus::bytes_label(b), drive = "C:") } else { t!("{size} free on /", size = crate::dbstatus::bytes_label(b)) }).unwrap_or_default()
     }
 
     fn location_page(&self, cx: &mut Context<Self>) -> Div {
@@ -835,7 +850,7 @@ impl InstallFlow {
         };
         ui::panel(&theme)
             .child(Self::field(&theme, t!("Program folder"), &f.install_dir))
-            .child(ui::fact(&theme, t!("Database folder"), data))
+            .map(|p| if self.windows() { p.child(Self::field(&theme, t!("Database folder (PostgreSQL and its data)"), &f.data_dir)) } else { p.child(ui::fact(&theme, t!("Database folder"), data)) })
             .when(!self.free_text().is_empty(), |p| p.child(ui::fact(&theme, t!("Disk"), self.free_text())))
     }
 
@@ -972,6 +987,7 @@ impl InstallFlow {
             (
                 t!("Runs as"),
                 match (self.engine, self.flavor.uses_clickhouse()) {
+                    (Engine::Native, _) if self.windows() => t!("SENTIENT server and PostgreSQL as Windows services").into(),
                     (Engine::Native, true) => t!("SENTIENT server, PostgreSQL and ClickHouse with systemd").into(),
                     (Engine::Native, false) => t!("SENTIENT server and PostgreSQL with systemd").into(),
                     (Engine::Docker, _) => t!("Containers in Docker on the server").into(),
@@ -979,9 +995,14 @@ impl InstallFlow {
                 CHECK,
             ),
             (t!("Program folder"), v(&f.install_dir), LOCATION),
+        ];
+        if self.windows() {
+            rows.push((t!("Database folder"), v(&f.data_dir), LOCATION));
+        }
+        rows.extend([
             (t!("Database"), flavor_label(self.flavor).to_string(), DATABASE),
             ("PostgreSQL", t!("{database} as {user} on port {port}", database = v(&f.pg_db), user = v(&f.pg_user), port = v(&f.pg_port)), DB_SETTINGS),
-        ];
+        ]);
         if self.flavor.uses_clickhouse() {
             rows.push(("ClickHouse", t!("{database} as {user} on port {port}", database = v(&f.ch_db), user = v(&f.ch_user), port = v(&f.ch_http_port)), DB_SETTINGS));
         }
@@ -1120,11 +1141,18 @@ fn headline(why: &str) -> String {
     why.split("\n\n").next().unwrap_or(why).trim().to_string()
 }
 
+/// A full path on a Windows server's drive (`C:\\SENTIENT`), without
+/// characters a folder's name cannot have.
+fn windows_folder(p: &str) -> bool {
+    let b = p.as_bytes();
+    b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/') && !p[3..].contains(['"', '\'', '\n', '<', '>', '|', '?', '*', ':', '%'])
+}
+
 /// The install job's steps as the window shows them before the agent sends
 /// its own: reaching the server, then Setup's steps for a server install.
-pub fn job_plan(plan: &crate::installer::InstallPlan) -> Vec<PlanStep> {
+pub fn job_plan(plan: &crate::installer::InstallPlan, windows: bool) -> Vec<PlanStep> {
     let mut v = vec![PlanStep::new(crate::jobplan::CONNECT).weight(0.5)];
-    v.extend(crate::installer::plan_steps_on(plan, crate::installer::PlanHost { windows: false, wsl_ready: true, manager_in_place: true }));
+    v.extend(crate::installer::plan_steps_on(plan, crate::installer::PlanHost { windows, wsl_ready: true, manager_in_place: true }));
     v
 }
 
@@ -1175,6 +1203,7 @@ impl Render for InstallFlow {
 
 #[cfg(test)]
 mod tests {
+    use super::windows_folder;
     use super::{DeployConfig, Engine, Flavor, FINISH, INSTALL, STEPS, SUMMARY, job_plan};
 
     #[test]
@@ -1184,6 +1213,14 @@ mod tests {
             assert!(!STEPS.contains(&left_out));
         }
         assert_eq!((STEPS[SUMMARY], STEPS[INSTALL], STEPS[FINISH]), ("Summary", "Install", "Finish"));
+    }
+
+    #[test]
+    fn a_windows_folder_is_a_full_path() {
+        assert!(windows_folder(r"C:\Program Files\SENTIENT") && windows_folder("d:/sentient"));
+        for bad in ["", "C:", r"C:\", "/opt/sentient", r"\\server\share", r"C:\a|b", r"C:\%TEMP%"] {
+            assert!(!windows_folder(bad), "{bad}");
+        }
     }
 
     #[test]
@@ -1208,7 +1245,7 @@ mod tests {
             wsl_restarted: false,
             remote: true,
         };
-        let names: Vec<String> = job_plan(&plan).into_iter().map(|s| s.name).collect();
+        let names: Vec<String> = job_plan(&plan, false).into_iter().map(|s| s.name).collect();
         assert_eq!(names, [crate::jobplan::CONNECT, "Downloading SENTIENT 4.4.0.3", "Installing SENTIENT and its database", "Setting the administrator sign-in", "Saving the installation record"]);
     }
 }

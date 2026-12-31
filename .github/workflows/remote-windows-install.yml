@@ -1,0 +1,70 @@
+# SENTIENT installed on a Windows server from a Platform Manager: the job a
+# window on another computer runs, against this runner's own OpenSSH Server,
+# with a released (older) Platform Manager installed on it. By hand.
+name: Remote install on Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-40rbqc]
+permissions:
+  contents: read
+jobs:
+  install:
+    name: ${{ matrix.flavor }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [stock, timescaledb]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          key: remote-install
+      - name: Clean machine (no PostgreSQL)
+        shell: pwsh
+        run: |
+          Get-Service postgresql* -ErrorAction SilentlyContinue | ForEach-Object { Stop-Service $_ -Force; sc.exe delete $_.Name }
+          if (Test-Path 'C:\Program Files\PostgreSQL') { Remove-Item 'C:\Program Files\PostgreSQL' -Recurse -Force }
+          Remove-Item 'HKLM:\SOFTWARE\PostgreSQL*' -Recurse -Force -ErrorAction SilentlyContinue
+      - name: OpenSSH Server with a key for this account
+        shell: powershell
+        run: |
+          if (-not (Get-Service sshd -ErrorAction SilentlyContinue)) { Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null }
+          New-Item -ItemType Directory -Force C:\e2e | Out-Null
+          & cmd /c 'ssh-keygen -q -t ed25519 -N "" -f C:\e2e\key'
+          Start-Service sshd
+          $f = 'C:\ProgramData\ssh\administrators_authorized_keys'
+          Get-Content C:\e2e\key.pub | Set-Content -Encoding ascii $f
+          icacls $f /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F'
+          icacls C:\e2e\key /inheritance:r /grant "$($env:USERNAME):F"
+          Restart-Service sshd
+          Get-Service sshd
+      - name: The released Platform Manager, installed
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download spm-v0.9.36 -R QuakeString/sentient-release -p 'SENTIENT-Setup-manager-*.exe' -D C:\e2e
+          $p = Start-Process (Get-ChildItem C:\e2e\SENTIENT-Setup-manager-*.exe).FullName -ArgumentList '--job','install-manager','--no-shortcuts' -Wait -PassThru
+          "exit $($p.ExitCode)"
+          Get-ChildItem 'C:\Program Files\SENTIENT Platform Manager'
+      - name: Build the agent
+        working-directory: app
+        run: |
+          cargo build --locked --no-default-features
+          New-Item -ItemType Directory -Force C:\e2e\agents | Out-Null
+          Copy-Item target\debug\sentient-platform-manager.exe C:\e2e\agents\sentient-platform-manager-agent-windows-x86_64.exe
+      - name: Install SENTIENT over SSH, check it, remove it
+        working-directory: app
+        env:
+          SPM_E2E: "22"
+          SPM_E2E_KEY: C:\e2e\key
+          SPM_AGENT_DIR: C:\e2e\agents
+          SPM_E2E_FLAVOR: ${{ matrix.flavor }}
+        run: |
+          $env:SPM_E2E_USER = $env:USERNAME
+          cargo test --locked --no-default-features installs_sentient_on_a_windows_server -- --ignored --nocapture

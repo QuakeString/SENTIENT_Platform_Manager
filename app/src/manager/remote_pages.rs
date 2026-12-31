@@ -56,36 +56,14 @@ pub(crate) fn take_go_status() -> bool {
     GO_STATUS.swap(false, std::sync::atomic::Ordering::SeqCst)
 }
 
-/// Installing SENTIENT on a Windows server from here is not built yet (the
-/// owner's decision for 0.9.3); the gateway installs there (its own
-/// installer, run by the server's agent).
-pub(crate) fn windows_remote_install() -> &'static str {
-    t!("Remote install of SENTIENT is not supported on Windows servers yet.")
-}
-
-/// Why Install SENTIENT cannot start on this server (its tooltip), or None.
-fn install_blocked(inst: &Instance, busy: bool) -> Option<&'static str> {
-    sentient_install_blocked(remote::is_windows(inst), busy)
-}
 
 fn busy_text() -> &'static str {
     t!("Another job is running on this server.")
 }
 
-/// [`install_blocked`] for a server's system: SENTIENT is refused on Windows.
-fn sentient_install_blocked(windows: bool, busy: bool) -> Option<&'static str> {
-    if windows {
-        Some(windows_remote_install())
-    } else if busy {
-        Some(busy_text())
-    } else {
-        None
-    }
-}
-
-/// Why the empty server's "Install the gateway" cannot start, or None: only
-/// another job (Linux and Windows servers alike).
-fn gateway_offer_blocked(_windows: bool, busy: bool) -> Option<&'static str> {
+/// Why the empty server's "Install SENTIENT" and "Install the gateway"
+/// cannot start, or None: only another job (Linux and Windows alike).
+fn install_blocked(busy: bool) -> Option<&'static str> {
     busy.then(busy_text)
 }
 
@@ -1799,7 +1777,7 @@ impl RemotePages {
             // instance's record is the one the install wrote there, and the
             // window opens its Status.
             let mut det = self.inst.detected.clone().unwrap_or_default();
-            det.install = if engine == crate::installation::Engine::Docker { t!("Docker") } else { t!("systemd services") }.into();
+            det.install = if engine == crate::installation::Engine::Docker { t!("Docker") } else if remote::is_windows(&self.inst) { t!("Windows services") } else { t!("systemd services") }.into();
             self.inst.detected = Some(det.clone());
             let mut list = remote::load();
             if let Some(i) = list.iter_mut().find(|i| i.id == self.inst.id) {
@@ -1827,7 +1805,7 @@ impl RemotePages {
         let busy = self.job.read(cx).is_running();
         let b = crate::ui::button("r-install-sentient").label(t!("Install SENTIENT"));
         let b = if primary { b.primary() } else { b.outline() };
-        match install_blocked(&self.inst, busy) {
+        match install_blocked(busy) {
             Some(why) => div().id("r-install-sentient-why").child(b.disabled(true)).tooltip(crate::ui::tooltip(why)).into_any_element(),
             None => b.on_click(cx.listener(|this, _, window, cx| this.open_install(None, window, cx))).into_any_element(),
         }
@@ -1886,7 +1864,7 @@ impl RemotePages {
                 t!("Sentient Gateway"),
                 t!("Reads the plant's devices next to this server and sends their data to a SENTIENT, here or elsewhere."),
                 {
-                    let why = gateway_offer_blocked(remote::is_windows(&self.inst), busy);
+                    let why = install_blocked(busy);
                     let b = crate::ui::button("r-go-gateway").outline().label(t!("Install the gateway")).disabled(why.is_some()).on_click(|_, _, cx| go_gateway(cx));
                     match why {
                         Some(why) => div().id("r-go-gateway-why").flex_shrink_0().child(b).tooltip(crate::ui::tooltip(why)).into_any_element(),
@@ -4294,7 +4272,7 @@ mod reopen_tests {
 mod windows_gateway_tests {
     use crate::manager::gateway::{install_blocker, install_runs_as, CanRun};
     use sentient_installer_core::gateway_package::RunsAs;
-    use super::{gateway_install_steps, gateway_offer_blocked, sentient_install_blocked, busy_text, windows_remote_install};
+    use super::{gateway_install_steps, install_blocked, busy_text};
     use sentient_installer_core::gateway::Offer;
     use sentient_installer_core::releases::Asset;
 
@@ -4303,17 +4281,11 @@ mod windows_gateway_tests {
         Offer { version: "4.16.3".into(), date: String::new(), notes: String::new(), page: String::new(), deltas: Vec::new(), installer: installer.then_some(asset), checksum: None, packages: Vec::new(), sums: None, image_missing }
     }
 
-    /// SENTIENT stays refused on a Windows server; the gateway does not.
+    /// Only another job holds the two installs, on Windows as on Linux.
     #[test]
-    fn windows_refuses_sentient_but_not_the_gateway() {
-        assert_eq!(sentient_install_blocked(true, false), Some(windows_remote_install()));
-        assert_eq!(sentient_install_blocked(true, true), Some(windows_remote_install()));
-        assert!(windows_remote_install().contains("SENTIENT"));
-        assert_eq!(sentient_install_blocked(false, false), None);
-        assert_eq!(sentient_install_blocked(false, true), Some(busy_text()));
-        assert_eq!(gateway_offer_blocked(true, false), None);
-        assert_eq!(gateway_offer_blocked(false, false), None);
-        assert_eq!(gateway_offer_blocked(true, true), Some(busy_text()));
+    fn only_a_running_job_blocks_an_install() {
+        assert_eq!(install_blocked(false), None);
+        assert_eq!(install_blocked(true), Some(busy_text()));
     }
 
     /// The Gateway page's Install on Windows: open with the installer,

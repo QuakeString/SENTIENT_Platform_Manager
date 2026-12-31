@@ -15,7 +15,13 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
-SENTIENT can be installed on a server that already has a Platform Manager of its own.
+SENTIENT can be installed on another Windows computer from here.
+
+### Added
+- **Install SENTIENT on another Windows computer** over SSH, as on a Linux
+  server: Status, "Install SENTIENT". SENTIENT and PostgreSQL (with or without
+  TimescaleDB) run there as Windows services. Docker and ClickHouse need WSL 2,
+  which can only be set up on that computer itself.
 
 ### Fixed
 - **Server with its own Platform Manager, key sign-in**: when sudo there asks for
