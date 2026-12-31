@@ -56,36 +56,14 @@ pub(crate) fn take_go_status() -> bool {
     GO_STATUS.swap(false, std::sync::atomic::Ordering::SeqCst)
 }
 
-/// Installing SENTIENT on a Windows server from here is not built yet (the
-/// owner's decision for 0.9.3); the gateway installs there (its own
-/// installer, run by the server's agent).
-pub(crate) fn windows_remote_install() -> &'static str {
-    t!("Remote install of SENTIENT is not supported on Windows servers yet.")
-}
-
-/// Why Install SENTIENT cannot start on this server (its tooltip), or None.
-fn install_blocked(inst: &Instance, busy: bool) -> Option<&'static str> {
-    sentient_install_blocked(remote::is_windows(inst), busy)
-}
 
 fn busy_text() -> &'static str {
     t!("Another job is running on this server.")
 }
 
-/// [`install_blocked`] for a server's system: SENTIENT is refused on Windows.
-fn sentient_install_blocked(windows: bool, busy: bool) -> Option<&'static str> {
-    if windows {
-        Some(windows_remote_install())
-    } else if busy {
-        Some(busy_text())
-    } else {
-        None
-    }
-}
-
-/// Why the empty server's "Install the gateway" cannot start, or None: only
-/// another job (Linux and Windows servers alike).
-fn gateway_offer_blocked(_windows: bool, busy: bool) -> Option<&'static str> {
+/// Why the empty server's "Install SENTIENT" and "Install the gateway"
+/// cannot start, or None: only another job (Linux and Windows alike).
+fn install_blocked(busy: bool) -> Option<&'static str> {
     busy.then(busy_text)
 }
 
@@ -172,6 +150,9 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
     }
     impl Render for SudoPrompt {
         fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            // An installed Platform Manager does the work there, as root:
+            // no agent in the account's home stands in for it.
+            let home_agent = remote::reuse::found(&self.inst.id).is_none();
             v_flex()
                 .gap_3()
                 .child(
@@ -179,10 +160,10 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
                         .gap_1()
                         .items_center()
                         .child(div().text_sm().child(t!("sudo on {server} asks for {user}'s password.", server = self.inst.name, user = self.inst.user)))
-                        .child(crate::ui::info(
+                        .when(home_agent, |r| r.child(crate::ui::info(
                             "sudo-help".into(),
                             t!("It is kept in this computer's secret store, never in a log.\n\nIf the account has no sudo, the agent is set up in its home folder instead, and jobs that need root say so.").into(),
-                        )),
+                        ))),
                 )
                 .child(Input::new(&self.input).mask_toggle())
                 .child(
@@ -191,7 +172,7 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
                         .justify_end()
                         // An account without sudo: the agent goes in its home
                         // folder (crate::remote::choose_user_install).
-                        .child(crate::ui::probed(crate::ui::button("sudo-none").label(t!("This account has no sudo")).on_click(cx.listener(|p, _, _, cx| {
+                        .when(home_agent, |r| r.child(crate::ui::probed(crate::ui::button("sudo-none").label(t!("This account has no sudo")).on_click(cx.listener(|p, _, _, cx| {
                             let inst = p.inst.clone();
                             let then = p.then.clone();
                             crate::modal::close(cx);
@@ -203,7 +184,7 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
                                 });
                             })
                             .detach();
-                        }))))
+                        })))))
                         .child(div().flex_1())
                         .child(crate::ui::probed(crate::ui::button("sudo-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
                         .child(crate::ui::probed(crate::ui::button("sudo-save").primary().label(t!("Save and retry")).on_click(cx.listener(|p, _, _, cx| {
@@ -211,7 +192,7 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
                             if pw.is_empty() {
                                 return;
                             }
-                            remote::set_secret(&remote::sudo_key(&p.inst.id), &pw);
+                            remote::set_sudo_password(&p.inst, &pw);
                             crate::modal::close(cx);
                             (p.then)(cx);
                         })))),
@@ -1796,7 +1777,7 @@ impl RemotePages {
             // instance's record is the one the install wrote there, and the
             // window opens its Status.
             let mut det = self.inst.detected.clone().unwrap_or_default();
-            det.install = if engine == crate::installation::Engine::Docker { t!("Docker") } else { t!("systemd services") }.into();
+            det.install = if engine == crate::installation::Engine::Docker { t!("Docker") } else if remote::is_windows(&self.inst) { t!("Windows services") } else { t!("systemd services") }.into();
             self.inst.detected = Some(det.clone());
             let mut list = remote::load();
             if let Some(i) = list.iter_mut().find(|i| i.id == self.inst.id) {
@@ -1824,7 +1805,7 @@ impl RemotePages {
         let busy = self.job.read(cx).is_running();
         let b = crate::ui::button("r-install-sentient").label(t!("Install SENTIENT"));
         let b = if primary { b.primary() } else { b.outline() };
-        match install_blocked(&self.inst, busy) {
+        match install_blocked(busy) {
             Some(why) => div().id("r-install-sentient-why").child(b.disabled(true)).tooltip(crate::ui::tooltip(why)).into_any_element(),
             None => b.on_click(cx.listener(|this, _, window, cx| this.open_install(None, window, cx))).into_any_element(),
         }
@@ -1883,7 +1864,7 @@ impl RemotePages {
                 t!("Sentient Gateway"),
                 t!("Reads the plant's devices next to this server and sends their data to a SENTIENT, here or elsewhere."),
                 {
-                    let why = gateway_offer_blocked(remote::is_windows(&self.inst), busy);
+                    let why = install_blocked(busy);
                     let b = crate::ui::button("r-go-gateway").outline().label(t!("Install the gateway")).disabled(why.is_some()).on_click(|_, _, cx| go_gateway(cx));
                     match why {
                         Some(why) => div().id("r-go-gateway-why").flex_shrink_0().child(b).tooltip(crate::ui::tooltip(why)).into_any_element(),
@@ -3911,6 +3892,34 @@ impl RemotePages {
             })
     }
 
+    /// The server's agent needs sudo's password: ask for it, then read the
+    /// server again.
+    fn sudo_panel(&self, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        let why = match &self.status {
+            Read::Failed(e) if e.contains("sudo refused") => e.clone(),
+            _ => t!("sudo on {server} asks for {user}'s password.", server = self.inst.name, user = self.inst.user),
+        };
+        ui::panel(&theme)
+            .child(div().font_weight(FontWeight::MEDIUM).child(t!("Administrator password needed")))
+            .child(div().text_sm().text_color(theme.muted_foreground).child(why))
+            .child(h_flex().justify_end().child(crate::ui::probed(crate::ui::button("r-sudo").primary().label(t!("Enter the sudo password")).on_click(cx.listener(|this, _, _, cx| {
+                let me = cx.entity().downgrade();
+                ask_sudo_password(
+                    this.inst.clone(),
+                    std::rc::Rc::new(move |cx: &mut App| {
+                        me.update(cx, |p, cx| {
+                            p.ready = Read::Loading;
+                            p.reload(cx);
+                            cx.notify();
+                        })
+                        .ok();
+                    }),
+                    cx,
+                );
+            })))))
+    }
+
     /// "Use it anyway": the installed Platform Manager does the jobs.
     fn use_installed(&mut self, cx: &mut Context<Self>) {
         match remote::use_installed(&self.inst) {
@@ -4011,6 +4020,10 @@ impl Render for RemotePages {
             // While Set up runs or shows its result, only its panel.
             Read::Failed(_) if self.job_label.is_some() => Some(div()),
             Read::Failed(e) => Some(self.gate_panel(e.clone(), cx)),
+            // It answers, but its agent runs as root and sudo's password is
+            // not known here (a key sign-in where a Platform Manager is
+            // installed already: no Set up ran that would have asked).
+            Read::Got(()) if self.job_label.is_none() && matches!(&self.status, Read::Failed(e) if needs_sudo_password(e)) => Some(self.sudo_panel(cx)),
             // A gateway-only server: its Logs are the gateway's and the agent's.
             Read::Got(()) if self.kind != Kind::Status && self.kind != Kind::Gateway && matches!(&self.status, Read::Got(s) if !s.installed && !(s.gateway_only() && self.kind == Kind::Logs)) => {
                 Some(if self.job_label.is_some() { div() } else { self.not_added_panel(cx) })
@@ -4259,7 +4272,7 @@ mod reopen_tests {
 mod windows_gateway_tests {
     use crate::manager::gateway::{install_blocker, install_runs_as, CanRun};
     use sentient_installer_core::gateway_package::RunsAs;
-    use super::{gateway_install_steps, gateway_offer_blocked, sentient_install_blocked, busy_text, windows_remote_install};
+    use super::{gateway_install_steps, install_blocked, busy_text};
     use sentient_installer_core::gateway::Offer;
     use sentient_installer_core::releases::Asset;
 
@@ -4268,17 +4281,11 @@ mod windows_gateway_tests {
         Offer { version: "4.16.3".into(), date: String::new(), notes: String::new(), page: String::new(), deltas: Vec::new(), installer: installer.then_some(asset), checksum: None, packages: Vec::new(), sums: None, image_missing }
     }
 
-    /// SENTIENT stays refused on a Windows server; the gateway does not.
+    /// Only another job holds the two installs, on Windows as on Linux.
     #[test]
-    fn windows_refuses_sentient_but_not_the_gateway() {
-        assert_eq!(sentient_install_blocked(true, false), Some(windows_remote_install()));
-        assert_eq!(sentient_install_blocked(true, true), Some(windows_remote_install()));
-        assert!(windows_remote_install().contains("SENTIENT"));
-        assert_eq!(sentient_install_blocked(false, false), None);
-        assert_eq!(sentient_install_blocked(false, true), Some(busy_text()));
-        assert_eq!(gateway_offer_blocked(true, false), None);
-        assert_eq!(gateway_offer_blocked(false, false), None);
-        assert_eq!(gateway_offer_blocked(true, true), Some(busy_text()));
+    fn only_a_running_job_blocks_an_install() {
+        assert_eq!(install_blocked(false), None);
+        assert_eq!(install_blocked(true), Some(busy_text()));
     }
 
     /// The Gateway page's Install on Windows: open with the installer,

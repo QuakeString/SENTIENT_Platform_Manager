@@ -65,6 +65,10 @@ pub struct ServerFacts {
     pub compose: bool,
     /// systemd runs the server (PID 1).
     pub systemd: bool,
+    /// A Windows server: services, no systemd. False from an agent that
+    /// does not install SENTIENT on Windows yet (0.9.37 and older).
+    #[serde(default)]
+    pub windows: bool,
     #[serde(default)]
     pub os_name: String,
     #[serde(default)]
@@ -103,6 +107,9 @@ impl ServerFacts {
     /// the server's C library. Alpine is musl even when the agent did not
     /// say (an older one).
     pub fn native_glibc(&self, version: &str, min: Option<GlibcVersion>) -> NativeGlibc {
+        if self.windows {
+            return NativeGlibc::Allowed;
+        }
         let libc = match &self.libc {
             Libc::Unknown if self.distro == "alpine" => Libc::Musl { version: String::new() },
             l => l.clone(),
@@ -115,6 +122,8 @@ impl ServerFacts {
 /// the (i)'s text (a title line, a blank line, why and what to do).
 pub fn engine_offer(f: &ServerFacts, engine: Engine, server: &str) -> Result<(), String> {
     match engine {
+        Engine::Docker if f.windows => Err(needs_wsl("Docker")),
+        Engine::Native if f.windows => Ok(()),
         Engine::Docker if !f.docker => Err(t!(
             "Docker is not on this server\n\n“docker” was not found on {server}. Install Docker Engine on the server and press Check again, or install in the system.",
             server = server
@@ -138,10 +147,20 @@ pub fn engine_offer(f: &ServerFacts, engine: Engine, server: &str) -> Result<(),
     }
 }
 
+/// Docker and ClickHouse on a Windows server run in WSL 2, which Windows
+/// gives to a signed-in account and may need a restart to turn on: Setup
+/// does that on the computer itself.
+fn needs_wsl(product: &str) -> String {
+    t!("Not from another computer\n\nOn Windows, {product} runs in WSL 2, which can only be set up on the computer itself. To use it, install SENTIENT with the Platform Manager on that computer.", product = product)
+}
+
 /// Whether `flavor` can be installed with `engine` on the server: Err is
 /// the (i)'s text.
 pub fn flavor_offer(f: &ServerFacts, engine: Engine, flavor: Flavor) -> Result<(), String> {
     match (engine, flavor) {
+        // PostgreSQL's Windows build with TimescaleDB is Setup's own.
+        (Engine::Native, Flavor::Timescaledb) if f.windows => Ok(()),
+        (Engine::Native, Flavor::Clickhouse) if f.windows => Err(needs_wsl("ClickHouse")),
         (Engine::Native, Flavor::Timescaledb) => Err(if engine_offer(f, Engine::Docker, "").is_ok() {
             t!(
                 "Not with “In the system” on {os}\n\nTimescaleDB is not in the distribution’s packages. Docker is on this server: choose Docker on System check to use it.",
@@ -201,6 +220,9 @@ pub fn parse_ports(arg: &str) -> Vec<(u16, String)> {
 /// none, the defaults).
 pub fn gather(ports: &[(u16, String)]) -> ServerFacts {
     use sentient_installer_core::checks;
+    if cfg!(windows) {
+        return gather_windows(ports);
+    }
     let quiet = |prog: &str, args: &[&str]| {
         std::process::Command::new(prog).args(args).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
     };
@@ -211,10 +233,9 @@ pub fn gather(ports: &[(u16, String)]) -> ServerFacts {
     let field = |k: &str| release.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).map(|v| v.trim_matches('"').to_string()).unwrap_or_default();
     let mon = crate::sysmon::sample(std::path::Path::new("/"));
     let ports = (!ports.is_empty()).then_some(ports);
-    let rows = |mode: &str| -> Vec<FactCheck> {
-        checks::run_for(mode, false, ports).into_iter().filter_map(|c| serde_json::to_value(&c).ok().and_then(|v| serde_json::from_value(v).ok())).collect()
-    };
+    let rows = |mode: &str| check_rows(checks::run_for(mode, false, ports));
     ServerFacts {
+        windows: false,
         docker: docker_version.is_some(),
         docker_version: docker_version.unwrap_or_default(),
         compose,
@@ -227,6 +248,26 @@ pub fn gather(ports: &[(u16, String)]) -> ServerFacts {
         native_checks: if systemd { rows("linux-native") } else { Vec::new() },
         docker_checks: if compose { rows("linux-docker") } else { Vec::new() },
         libc: glibc::local(),
+    }
+}
+
+fn check_rows(checks: Vec<sentient_installer_core::checks::Check>) -> Vec<FactCheck> {
+    checks.into_iter().filter_map(|c| serde_json::to_value(&c).ok().and_then(|v| serde_json::from_value(v).ok())).collect()
+}
+
+/// [`gather`] on a Windows server: Setup's checks for "In the system".
+fn gather_windows(ports: &[(u16, String)]) -> ServerFacts {
+    let mon = crate::sysmon::sample(std::path::Path::new("C:\\"));
+    let ports = (!ports.is_empty()).then_some(ports);
+    ServerFacts {
+        windows: true,
+        os_name: sysinfo::System::long_os_version().unwrap_or_else(|| "Windows".into()),
+        distro: "windows".into(),
+        arch: std::env::consts::ARCH.to_string(),
+        disk_free: (mon.disk_total > 0).then_some(mon.disk_free),
+        mem_total: (mon.mem_total > 0).then_some(mon.mem_total),
+        native_checks: check_rows(sentient_installer_core::checks::run_for("windows-native", false, ports)),
+        ..ServerFacts::default()
     }
 }
 
@@ -302,7 +343,17 @@ pub fn facts(inst: &super::Instance, ports: &[(u16, &str)]) -> Result<ServerFact
         return Ok(f);
     }
     let job = if ports.is_empty() { "install-facts-json".to_string() } else { format!("install-facts-json {}", ports_arg(ports)) };
-    super::read_json(inst, &job)
+    let facts: ServerFacts = super::read_json(inst, &job)?;
+    // An agent of 0.9.37 or older on Windows does not install SENTIENT
+    // there: this version's agent is set up (beside an installed Platform
+    // Manager, which is not changed) and asked again.
+    if super::is_windows(inst) && !facts.windows {
+        super::reuse::refuse(&inst.id);
+        super::deploy(inst, &(std::sync::Arc::new(|_| {}) as sentient_installer_core::progress::ProgressFn))?;
+        let facts: ServerFacts = super::read_json(inst, &job)?;
+        return if facts.windows { Ok(facts) } else { Err(super::AGENT_OLD.to_string()) };
+    }
+    Ok(facts)
 }
 
 /// Screens: canned facts (SPM_DEBUG_INSTALL_FACTS=nodocker|docker).
@@ -311,8 +362,27 @@ pub fn debug_facts() -> Option<ServerFacts> {
     let v = std::env::var("SPM_DEBUG_INSTALL_FACTS").ok()?;
     let docker = v == "docker";
     let row = |id: &str, label: &str, status: &str, detail: &str| FactCheck { id: id.into(), label: label.into(), status: status.into(), detail: detail.into(), state: None };
+    if v == "windows" {
+        return Some(ServerFacts {
+            windows: true,
+            os_name: "Windows 10 Pro".into(),
+            distro: "windows".into(),
+            arch: "x86_64".into(),
+            disk_free: Some(182_000_000_000),
+            mem_total: Some(16_000_000_000),
+            native_checks: vec![
+                row("windows", "Windows version", "pass", "Build 19045 supports WSL2."),
+                row("admin", "Administrator", "pass", "Running elevated."),
+                row("disk", "Disk space", "pass", "182 GB free on C:."),
+                row("ports", "Ports", "pass", "8080, 1883, 5683, 5432 are free."),
+                row("postgres-conflict", "Existing PostgreSQL", "pass", "No other PostgreSQL service found."),
+            ],
+            ..ServerFacts::default()
+        });
+    }
     Some(ServerFacts {
         docker,
+        windows: false,
         docker_version: if docker { "Docker version 27.3.1".into() } else { String::new() },
         compose: docker,
         systemd: true,
@@ -421,6 +491,21 @@ mod tests {
         assert!(!path.exists());
         assert!(take_private_at::<InstallSecrets>(&path).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Windows: PostgreSQL and TimescaleDB as services; what runs in WSL 2
+    /// is set up on the computer itself.
+    #[test]
+    fn a_windows_server_installs_in_the_system_without_clickhouse() {
+        let f = ServerFacts { windows: true, os_name: "Windows 10 Pro".into(), ..ServerFacts::default() };
+        assert_eq!(default_engine(&f), Engine::Native);
+        assert!(engine_offer(&f, Engine::Docker, "PLANT_B").is_err_and(|e| e.contains("Docker")));
+        assert!(flavor_offer(&f, Engine::Native, Flavor::Stock).is_ok() && flavor_offer(&f, Engine::Native, Flavor::Timescaledb).is_ok());
+        assert!(flavor_offer(&f, Engine::Native, Flavor::Clickhouse).is_err());
+        assert_eq!(default_flavor(&f, Engine::Native), Flavor::Stock);
+        assert!(matches!(f.native_glibc("4.4.3.37", None), NativeGlibc::Allowed));
+        // An older agent does not say it is Windows: asked for a newer one.
+        assert!(!serde_json::from_str::<ServerFacts>(r#"{"docker":false,"systemd":false}"#).unwrap().windows);
     }
 
     fn facts(docker: bool, compose: bool, systemd: bool) -> ServerFacts {
@@ -589,6 +674,88 @@ mod tests {
             let pat = format!("'{a}''{b}'");
             let hits = sudo_run(&inst, &format!("grep -rl -- {pat} /var/lib/sentient-platform-manager /home/ops 2>/dev/null; journalctl --no-pager 2>/dev/null | grep -c -- {pat}; true"), None).unwrap();
             assert!(hits.lines().all(|l| l.trim() == "0" || l.trim().is_empty()), "{s} found: {hits}");
+        }
+        if std::env::var_os("SPM_E2E_KEEP").is_none() {
+            let id = start_job(&inst, &["uninstall", "--delete-data"]).unwrap();
+            follow(&inst, &id, &sink).unwrap();
+            assert!(!status(&inst).unwrap().installed);
+        }
+    }
+
+    /// End to end on a bare Windows machine with OpenSSH Server and an
+    /// installed, older Platform Manager that the operator chose to use:
+    /// SPM_E2E="port", SPM_E2E_USER (an administrator), SPM_E2E_KEY,
+    /// SPM_AGENT_DIR (this build's Windows agent), SPM_E2E_FLAVOR
+    /// (stock|timescaledb). Installs SENTIENT as the flow does and removes
+    /// it again (SPM_E2E_KEEP=1 keeps it).
+    #[test]
+    #[ignore]
+    fn installs_sentient_on_a_windows_server() {
+        use super::super::*;
+        let port: u16 = std::env::var("SPM_E2E").expect("SPM_E2E").parse().unwrap();
+        let host = std::env::var("SPM_E2E_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+        let mut inst = Instance {
+            id: format!("e2ewin{port}"),
+            name: "PLANT_W".into(),
+            color: PALETTE[0].into(),
+            os: Os::Windows,
+            host: host.clone(),
+            port,
+            user: std::env::var("SPM_E2E_USER").expect("SPM_E2E_USER"),
+            auth: Auth::Key,
+            key_file: Some(std::env::var("SPM_E2E_KEY").unwrap().into()),
+            key_has_passphrase: false,
+            host_key: None,
+            detected: None,
+        };
+        let (keys, fp) = scan(&host, port).unwrap();
+        trust(&keys).unwrap();
+        inst.host_key = Some(fp);
+        let d = detect(&inst, None).unwrap();
+        eprintln!("detected: {d:?}");
+        assert_eq!(d.os, Os::Windows);
+        inst.detected = Some(d);
+        let sink: ProgressFn = std::sync::Arc::new(|p| eprintln!("  {p:?}"));
+        eprintln!("before: {:?}", status(&inst));
+        if let Some(found) = reuse::found(&inst.id) {
+            eprintln!("installed there: {found:?}");
+            use_installed(&inst).unwrap();
+        }
+        deploy(&inst, &sink).unwrap();
+        let facts = super::facts(&inst, &[]).unwrap();
+        eprintln!("facts: os={} disk={:?} mem={:?}", facts.os_name, facts.disk_free, facts.mem_total);
+        for c in &facts.native_checks {
+            eprintln!("  check {} {} {}", c.status, c.label, c.detail);
+        }
+        assert!(facts.windows && facts.disk_free.is_some());
+        assert!(!facts.native_checks.iter().any(|c| c.blocks()), "{:?}", facts.native_checks);
+        let busy = super::facts(&inst, &[(port, "SSH")]).unwrap();
+        assert!(busy.native_checks.iter().any(|c| c.id == "ports" && c.status != "pass"), "the SSH port is in use there: {:?}", busy.native_checks);
+        let version = std::env::var("SPM_E2E_VERSION").ok().or_else(|| crate::updates::newest_sentient(sentient_installer_core::releases::Channel::Stable).unwrap()).expect("a SENTIENT release");
+        let mut p = plan();
+        p.stack.flavor = if std::env::var("SPM_E2E_FLAVOR").as_deref() == Ok("timescaledb") { Flavor::Timescaledb } else { Flavor::Stock };
+        assert!(flavor_offer(&facts, Engine::Native, p.stack.flavor).is_ok());
+        p.install_dir = r"C:\Program Files\SENTIENT".into();
+        p.data_dir = r"C:\PostgreSQL\18".into();
+        p.shortcuts.autostart = true;
+        p.sentient_version = version.clone();
+        p.download = Some(version.clone());
+        let id = start(&inst, p).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(8));
+        let st = status(&inst).unwrap();
+        assert_eq!(running_install(st.running_job.as_deref()), Some(id.as_str()), "{st:?}");
+        let left = win::ps(&inst, r"Get-ChildItem -Recurse -Force -ErrorAction SilentlyContinue 'C:\ProgramData\SENTIENT' -Filter install.secret | ForEach-Object FullName; Get-ChildItem -Force $HOME -Filter '.spm-install-plan-*' | ForEach-Object FullName").unwrap();
+        assert!(left.trim().is_empty(), "left on the server: {left}");
+        follow(&inst, &id, &sink).unwrap();
+        let st = status(&inst).unwrap();
+        eprintln!("after: {st:?}");
+        assert!(st.installed && st.serving && st.sentient_version.contains(&version), "{st:?}");
+        eprintln!("services: {:?}", services(&inst));
+        eprintln!("database: {:?}", dbstatus(&inst).map(|_| "read"));
+        for s in [ADMIN, DB, PG_ADMIN] {
+            let (a, b) = s.split_at(s.len() / 2);
+            let hits = win::ps(&inst, &format!("Get-ChildItem -Recurse -File -Force -ErrorAction SilentlyContinue '{}' | Select-String -SimpleMatch -List -Pattern ('{a}'+'{b}') -ErrorAction SilentlyContinue | ForEach-Object Path", win::DIR)).unwrap();
+            assert!(hits.trim().is_empty(), "{s} found: {hits}");
         }
         if std::env::var_os("SPM_E2E_KEEP").is_none() {
             let id = start_job(&inst, &["uninstall", "--delete-data"]).unwrap();

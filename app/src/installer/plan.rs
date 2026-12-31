@@ -833,7 +833,10 @@ pub fn run(mut plan: InstallPlan, sink: ProgressFn) -> Result<(), String> {
     }
 
     // SENTIENT's Apps & features entry covers the manager installed alone before.
-    self_install::remove_manager_entry();
+    // A server's install makes no such entry, so an installed manager keeps its own.
+    if !plan.remote {
+        self_install::remove_manager_entry();
+    }
     step(&sink, "Saving the installation record");
     let json = serde_json::to_string_pretty(&plan.record()).map_err(|e| e.to_string())?;
     self_install::write_record(&crate::installation::record_path(), &json)?;

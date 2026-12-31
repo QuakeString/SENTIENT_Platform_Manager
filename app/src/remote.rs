@@ -223,7 +223,7 @@ pub fn forget_named(name: &str) {
     forget_one(name);
 }
 
-fn forget_one(id: &str) {
+pub fn forget_one(id: &str) {
     SESSION.lock().map(|mut g| g.get_or_insert_with(HashMap::new).remove(id)).ok();
     #[cfg(windows)]
     crate::secrets::forget_named(&format!("instance-{id}"));
@@ -799,7 +799,8 @@ fn sudo_password(inst: &Instance) -> Option<String> {
         return None;
     }
     match inst.auth {
-        Auth::Password => secret(&inst.id),
+        // One entered for sudo itself (it can differ from the sign-in one).
+        Auth::Password => secret(&sudo_key(&inst.id)).or_else(|| secret(&inst.id)),
         Auth::Key => secret(&sudo_key(&inst.id)),
     }
 }
@@ -807,6 +808,13 @@ fn sudo_password(inst: &Instance) -> Option<String> {
 /// Where an instance's sudo password is kept.
 pub fn sudo_key(id: &str) -> String {
     format!("{id}-sudo")
+}
+
+/// Keep the sudo password the operator entered; the open connection, whose
+/// agent started without it (or not at all), is made again.
+pub fn set_sudo_password(inst: &Instance, password: &str) {
+    set_secret(&sudo_key(&inst.id), password);
+    conn::close(&inst.id);
 }
 
 /// Put this Platform Manager's build for the server's system on the
@@ -1262,9 +1270,9 @@ fn agent_failure(inst: &Instance, user: bool, password: impl FnOnce() -> bool, e
 fn sudo_error(inst: &Instance, password: bool, err: &str) -> String {
     if err.contains("a password is required") || err.contains("sudo:") {
         return if password {
-            format!("sudo refused the administrator password for {} on the server. Enter it again with Edit.", inst.user)
+            format!("sudo refused the administrator password for {} on the server. Enter it again.", inst.user)
         } else {
-            format!("{} needs administrator rights on the server: enter its sudo password with Edit, sign in as root, or allow it sudo without a password.", inst.user)
+            format!("{} needs administrator rights on the server: enter its sudo password, sign in as root, or allow it sudo without a password.", inst.user)
         };
     }
     explain(err).unwrap_or(err.to_string())
