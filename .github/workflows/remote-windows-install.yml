@@ -4,8 +4,6 @@
 name: Remote install on Windows
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-40rbqc]
 permissions:
   contents: read
 jobs:
