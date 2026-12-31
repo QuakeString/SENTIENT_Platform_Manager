@@ -172,6 +172,9 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
     }
     impl Render for SudoPrompt {
         fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            // An installed Platform Manager does the work there, as root:
+            // no agent in the account's home stands in for it.
+            let home_agent = remote::reuse::found(&self.inst.id).is_none();
             v_flex()
                 .gap_3()
                 .child(
@@ -179,10 +182,10 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
                         .gap_1()
                         .items_center()
                         .child(div().text_sm().child(t!("sudo on {server} asks for {user}'s password.", server = self.inst.name, user = self.inst.user)))
-                        .child(crate::ui::info(
+                        .when(home_agent, |r| r.child(crate::ui::info(
                             "sudo-help".into(),
                             t!("It is kept in this computer's secret store, never in a log.\n\nIf the account has no sudo, the agent is set up in its home folder instead, and jobs that need root say so.").into(),
-                        )),
+                        ))),
                 )
                 .child(Input::new(&self.input).mask_toggle())
                 .child(
@@ -191,7 +194,7 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
                         .justify_end()
                         // An account without sudo: the agent goes in its home
                         // folder (crate::remote::choose_user_install).
-                        .child(crate::ui::probed(crate::ui::button("sudo-none").label(t!("This account has no sudo")).on_click(cx.listener(|p, _, _, cx| {
+                        .when(home_agent, |r| r.child(crate::ui::probed(crate::ui::button("sudo-none").label(t!("This account has no sudo")).on_click(cx.listener(|p, _, _, cx| {
                             let inst = p.inst.clone();
                             let then = p.then.clone();
                             crate::modal::close(cx);
@@ -203,7 +206,7 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
                                 });
                             })
                             .detach();
-                        }))))
+                        })))))
                         .child(div().flex_1())
                         .child(crate::ui::probed(crate::ui::button("sudo-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
                         .child(crate::ui::probed(crate::ui::button("sudo-save").primary().label(t!("Save and retry")).on_click(cx.listener(|p, _, _, cx| {
@@ -211,7 +214,7 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
                             if pw.is_empty() {
                                 return;
                             }
-                            remote::set_secret(&remote::sudo_key(&p.inst.id), &pw);
+                            remote::set_sudo_password(&p.inst, &pw);
                             crate::modal::close(cx);
                             (p.then)(cx);
                         })))),
@@ -3911,6 +3914,34 @@ impl RemotePages {
             })
     }
 
+    /// The server's agent needs sudo's password: ask for it, then read the
+    /// server again.
+    fn sudo_panel(&self, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        let why = match &self.status {
+            Read::Failed(e) if e.contains("sudo refused") => e.clone(),
+            _ => t!("sudo on {server} asks for {user}'s password.", server = self.inst.name, user = self.inst.user),
+        };
+        ui::panel(&theme)
+            .child(div().font_weight(FontWeight::MEDIUM).child(t!("Administrator password needed")))
+            .child(div().text_sm().text_color(theme.muted_foreground).child(why))
+            .child(h_flex().justify_end().child(crate::ui::probed(crate::ui::button("r-sudo").primary().label(t!("Enter the sudo password")).on_click(cx.listener(|this, _, _, cx| {
+                let me = cx.entity().downgrade();
+                ask_sudo_password(
+                    this.inst.clone(),
+                    std::rc::Rc::new(move |cx: &mut App| {
+                        me.update(cx, |p, cx| {
+                            p.ready = Read::Loading;
+                            p.reload(cx);
+                            cx.notify();
+                        })
+                        .ok();
+                    }),
+                    cx,
+                );
+            })))))
+    }
+
     /// "Use it anyway": the installed Platform Manager does the jobs.
     fn use_installed(&mut self, cx: &mut Context<Self>) {
         match remote::use_installed(&self.inst) {
@@ -4011,6 +4042,10 @@ impl Render for RemotePages {
             // While Set up runs or shows its result, only its panel.
             Read::Failed(_) if self.job_label.is_some() => Some(div()),
             Read::Failed(e) => Some(self.gate_panel(e.clone(), cx)),
+            // It answers, but its agent runs as root and sudo's password is
+            // not known here (a key sign-in where a Platform Manager is
+            // installed already: no Set up ran that would have asked).
+            Read::Got(()) if self.job_label.is_none() && matches!(&self.status, Read::Failed(e) if needs_sudo_password(e)) => Some(self.sudo_panel(cx)),
             // A gateway-only server: its Logs are the gateway's and the agent's.
             Read::Got(()) if self.kind != Kind::Status && self.kind != Kind::Gateway && matches!(&self.status, Read::Got(s) if !s.installed && !(s.gateway_only() && self.kind == Kind::Logs)) => {
                 Some(if self.job_label.is_some() { div() } else { self.not_added_panel(cx) })

@@ -15,6 +15,15 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+SENTIENT can be installed on a server that already has a Platform Manager of its own.
+
+### Fixed
+- **Server with its own Platform Manager, key sign-in**: when sudo there asks for
+  a password, the Platform Manager never asked for it and offered no
+  "Install SENTIENT". The server's card and pages now have
+  "Enter the sudo password"; after that SENTIENT can be installed as on any
+  other server.
+
 ## [0.9.37] - 2026-12-31
 
 Delta updates can be turned off, on this computer and for the servers you manage.

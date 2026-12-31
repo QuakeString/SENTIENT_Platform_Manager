@@ -443,6 +443,10 @@ impl InstancesPage {
                         inst.detected = Some(d);
                         if !secret.is_empty() {
                             remote::set_secret(&inst.id, &secret);
+                            // sudo follows a new sign-in password again.
+                            if inst.auth == remote::Auth::Password {
+                                remote::forget_one(&remote::sudo_key(&inst.id));
+                            }
                         }
                         if !sudo_secret.is_empty() {
                             remote::set_secret(&remote::sudo_key(&inst.id), &sudo_secret);
@@ -729,7 +733,9 @@ impl InstancesPage {
                     .item(item(Lucide::RefreshCw, t!("Check again"), true, Box::new(move |p, _, cx| p.refresh(&i4, cx))))
             }
         });
-        let unreachable = view.stale.is_some() || matches!(&status, Some(Err(e)) if !remote::needs_setup(e) && e != remote::FORGOTTEN && !e.contains("administrator rights"));
+        // Its agent runs as root and sudo's password is not known here.
+        let needs_sudo = matches!(&status, Some(Err(e)) if !remote::is_windows(inst) && crate::manager::remote_pages::needs_sudo_password(e));
+        let unreachable = !needs_sudo && (view.stale.is_some() || matches!(&status, Some(Err(e)) if !remote::needs_setup(e) && e != remote::FORGOTTEN && !e.contains("administrator rights")));
         let current = self.open.as_deref() == Some(id.as_str());
         let primary: AnyElement = if unreachable {
             crate::ui::button(SharedString::from(format!("retry-{id}"))).primary().label(t!("Try again")).loading(refreshing).on_click(cx.listener({
@@ -745,6 +751,16 @@ impl InstancesPage {
             crate::ui::button(SharedString::from(format!("setup-{id}"))).primary().label(t!("Set up")).disabled(busy).on_click(cx.listener({
                 let id = id.clone();
                 move |this, _, _, cx| this.set_up(&id, cx)
+            })).into_any_element()
+        } else if needs_sudo {
+            crate::ui::button(SharedString::from(format!("sudo-{id}"))).primary().label(t!("Enter the sudo password")).disabled(busy).on_click(cx.listener({
+                let inst = inst.clone();
+                move |_, _, _, cx| {
+                    let (me, id) = (cx.entity().downgrade(), inst.id.clone());
+                    crate::manager::remote_pages::ask_sudo_password(inst.clone(), std::rc::Rc::new(move |cx: &mut App| {
+                        me.update(cx, |p, cx| p.refresh(&id, cx)).ok();
+                    }), cx);
+                }
             })).into_any_element()
         } else if current {
             open_now_tag(&inst.color).into_any_element()
@@ -1330,7 +1346,7 @@ impl Render for InstancesPage {
                 Some(Ok(s)) if s.installed => 1,
                 Some(Ok(_)) => 2,
                 Some(Err(e)) if remote::needs_setup(e) => 3,
-                Some(Err(e)) if e == remote::FORGOTTEN || e.contains("administrator rights") => 5,
+                Some(Err(e)) if e == remote::FORGOTTEN || e.contains("administrator rights") || crate::manager::remote_pages::needs_sudo_password(e) => 5,
                 Some(Err(_)) => 4,
                 None => 6,
             };
@@ -1442,11 +1458,17 @@ const CARD_MIN_W: f32 = 340.;
 /// "Open" and "Open now" share one width, so Edit and Remove stay put.
 const OPEN_W: f32 = 78.;
 
+/// The server answers, but its agent runs as root and sudo's password is
+/// not known here (or was refused): asked for, not "Not reachable".
+fn sudo_missing(v: &status_cache::View) -> bool {
+    [v.stale.as_ref(), v.status.as_ref().and_then(|s| s.as_ref().err())].into_iter().flatten().any(|e| crate::manager::remote_pages::needs_sudo_password(e))
+}
+
 /// A server card's state label: its last answer's, "Checking…" while
 /// that is the one kept from before the start, "Not reachable" when the
 /// server stopped answering (its last answer stays below).
 fn remote_state(v: &status_cache::View) -> (Tone, String) {
-    if v.stale.is_some() {
+    if v.stale.is_some() && !sudo_missing(v) {
         return (Tone::Bad, t!("Not reachable").into());
     }
     if v.checking {
@@ -1469,7 +1491,7 @@ pub(crate) fn state_of(status: Option<&Result<RemoteStatus, String>>, refreshing
         None => (Tone::Neutral, t!("Not checked")),
         Some(Err(e)) if remote::needs_setup(e) => (Tone::Warn, t!("Not set up")),
         Some(Err(e)) if e == remote::FORGOTTEN => (Tone::Warn, t!("Sign-in needed")),
-        Some(Err(e)) if e.contains("administrator rights") => (Tone::Warn, t!("Needs sudo")),
+        Some(Err(e)) if e.contains("administrator rights") || crate::manager::remote_pages::needs_sudo_password(e) => (Tone::Warn, t!("Needs sudo")),
         Some(Err(e)) if remote::is_not_admin(e) => (Tone::Warn, t!("Not an administrator")),
         Some(Err(_)) => (Tone::Bad, t!("Not reachable")),
         Some(Ok(s)) if !s.installed => (Tone::Neutral, t!("No SENTIENT")),
