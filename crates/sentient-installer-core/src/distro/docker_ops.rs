@@ -493,7 +493,11 @@ pub fn reconfigure(sink: &ProgressFn, cfg: &DeployConfig) -> Result<(), String> 
     step(sink, "Writing the SENTIENT configuration");
     write_stack_files(sink, cfg)?;
     step(sink, "Recreating what changed");
-    run_stream(sink, &cfg.compose_cmd("up -d"))
+    run_stream(sink, &cfg.compose_cmd("up -d"))?;
+    match super::drop_video_relay(cfg) {
+        Some(cmd) => run(sink, &cmd),
+        None => Ok(()),
+    }
 }
 
 // ---------------------------------------------------------------------------
