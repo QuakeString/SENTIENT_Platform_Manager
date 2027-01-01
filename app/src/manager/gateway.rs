@@ -842,7 +842,7 @@ impl Render for RemoveDialog {
                     .justify_end()
                     .child(crate::ui::probed(crate::ui::button("gw-remove-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
                     .child(crate::ui::probed(
-                        crate::ui::solid_button("gw-remove-ok", ok.into(), theme.danger, gpui_kit::white(), move |_, _, cx| {
+                        crate::modal::danger_button(&theme, "gw-remove-ok", ok.into(), move |_, _, cx| {
                             crate::modal::close(cx);
                             on_ok(keep, image, cx);
                         }),
@@ -1573,7 +1573,7 @@ impl InstallForm {
             .when_some(self.version(versions), |p, chosen| {
                 let need = need.clone();
                 let items: Vec<(String, String, bool)> = versions.iter().map(|o| (o.version.clone(), version_label(o, need.as_ref()), o.version == chosen.version)).collect();
-                let menu = ui::fitted_dropdown("gw-version", crate::ui::button("gw-version").outline().label(format!("{} ▾", chosen.version)), move |menu, _, _| {
+                let menu = ui::fitted_dropdown("gw-version", crate::ui::button("gw-version").outline().label(chosen.version.clone()).dropdown_caret(true), move |menu, _, _| {
                     items.iter().fold(menu, |menu, (v, label, checked)| {
                         let (v, on_change) = (v.clone(), on_change.clone());
                         menu.item(PopupMenuItem::new(label.clone()).checked(*checked).on_click(move |_, _, cx| on_change(FormChange::Version(v.clone()), cx)))

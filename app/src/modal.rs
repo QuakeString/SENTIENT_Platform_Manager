@@ -378,6 +378,17 @@ pub fn danger_button(theme: &gpui_kit::component::Theme, id: &'static str, label
     crate::ui::solid_button(id, label, theme.danger, gpui_kit::white(), on_click)
 }
 
+/// [`danger_button`], or the same button off while something is missing
+/// (the name to type, a choice).
+pub fn danger_confirm(theme: &gpui_kit::component::Theme, id: &'static str, label: impl Into<SharedString>, on: bool, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {
+    use gpui_kit::component::Disableable as _;
+    if on {
+        danger_button(theme, id, label.into(), on_click).into_any_element()
+    } else {
+        crate::ui::button(id).danger().label(label.into()).disabled(true).into_any_element()
+    }
+}
+
 struct AlertBody {
     a: Alert,
 }

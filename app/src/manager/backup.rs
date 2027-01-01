@@ -975,7 +975,7 @@ impl Render for BackupDialog {
         v_flex()
             .gap_3()
             .children(body)
-            .child(h_flex().justify_end().child(crate::ui::button("bk-dialog-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
+            .child(h_flex().justify_end().child(crate::ui::button("bk-dialog-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
     }
 }
 
@@ -1047,6 +1047,7 @@ impl BackupPage {
                         
                         .disabled(!on || busy)
                         .label(if on { t!("Every day at {time}", time = time) } else { t!("Off").to_string() })
+                        .dropdown_caret(on)
                         .dropdown_menu(move |menu, _, _| {
                             let mut menu = menu;
                             for h in 0..24 {
@@ -1540,7 +1541,7 @@ pub(crate) fn free_label(b: u64) -> String {
 /// A choice as a menu button (the card's segments on a narrow window).
 pub(crate) fn choice_menu(id: &'static str, disabled: bool, items: Vec<(&'static str, bool, std::rc::Rc<dyn Fn(&mut Window, &mut App)>)>) -> impl IntoElement {
     let current = items.iter().find(|i| i.1).map(|i| i.0).unwrap_or(t!("Choose"));
-    crate::ui::button(id).outline().disabled(disabled).label(current).icon(IconName::ChevronDown).dropdown_menu(move |menu, _, _| {
+    crate::ui::button(id).outline().disabled(disabled).label(current).dropdown_caret(true).dropdown_menu(move |menu, _, _| {
         let mut menu = menu;
         for (label, on, f) in items.iter().cloned() {
             menu = menu.item(PopupMenuItem::new(label).checked(on).on_click(move |_, window, cx| f(window, cx)));
@@ -1764,13 +1765,13 @@ impl Render for DetailsFooter {
         h_flex()
             .gap(crate::ui::button_gap())
             .justify_end()
+            .child(crate::ui::probed(crate::ui::button("bk-details-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
             .when_some(restore, |r, f| {
-                r.child(crate::ui::probed(crate::ui::button("bk-details-restore").outline().label(t!("Restore")).on_click(move |_, window, cx| {
+                r.child(crate::ui::probed(crate::ui::button("bk-details-restore").primary().label(t!("Restore")).on_click(move |_, window, cx| {
                     crate::modal::close(cx);
                     f(window, cx);
                 })))
             })
-            .child(crate::ui::probed(crate::ui::button("bk-details-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
     }
 }
 

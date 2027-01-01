@@ -422,13 +422,7 @@ impl EarlierPage {
                 cx.notify();
             }))))
             .child(crate::ui::probed(
-                crate::ui::button("remove-fresh")
-                    .danger()
-                    
-                    
-                    .label(t!("Remove and install fresh"))
-                    .disabled(!self.understood)
-                    .on_click(cx.listener(|this, _, _, cx| this.start(Run::Remove, cx))),
+                crate::modal::danger_confirm(theme, "remove-fresh", t!("Remove and install fresh"), self.understood, cx.listener(|this, _, _, cx| this.start(Run::Remove, cx))),
             ))
     }
 

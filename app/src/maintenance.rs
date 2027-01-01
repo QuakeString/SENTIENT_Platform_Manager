@@ -712,13 +712,13 @@ impl Maintenance {
             h_flex()
                 .gap(crate::ui::button_gap())
                 .justify_end()
+                .child(crate::ui::probed(crate::ui::button("close").outline().label(t!("Close")).on_click(|_, window, _| window.remove_window())))
                 .child(crate::ui::probed(crate::ui::button("update").primary().label(self.update_label()).disabled(nothing).on_click(cx.listener(|this, _, _, cx| {
                     if !this.manager_tickable() {
                         this.tick_manager = false;
                     }
                     this.run_update(cx);
                 }))))
-                .child(crate::ui::probed(crate::ui::button("close").outline().label(t!("Close")).on_click(|_, window, _| window.remove_window())))
                 .into_any_element(),
         );
         out.push(self.other_choices(theme, cx).into_any_element());
@@ -893,7 +893,7 @@ impl Maintenance {
     /// Repair and Uninstall, as before.
     fn action_screen(&self, theme: &gpui_kit::component::Theme, action: Action, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let _ = theme;
-        let close = crate::ui::button("close").primary().label(t!("Close")).on_click(|_, window, _| window.remove_window()).into_any_element();
+        let close = crate::ui::button("close").outline().label(t!("Close")).on_click(|_, window, _| window.remove_window()).into_any_element();
         vec![crate::manager::jobview::JobView::new("maint-action", action.title(), &self.job).actions([close]).render(cx).into_any_element()]
     }
 }

@@ -338,7 +338,7 @@ impl Render for Body {
                 h_flex()
                     .gap(ui::button_gap())
                     .justify_end()
-                    .when(done.is_some(), |r| r.child(ui::probed(ui::button("sc-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx)))))
+                    .when(done.is_some(), |r| r.child(ui::probed(ui::button("sc-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx)))))
                     .when(done.is_none(), |r| {
                         r.child(ui::probed(ui::button("sc-cancel").outline().label(t!("Cancel")).disabled(busy).on_click(|_, _, cx| crate::modal::close(cx))))
                             .child(ui::probed(ui::button("sc-update").primary().label(if busy { t!("Updating") } else if self.signed_in { t!("Update") } else { t!("Sign in and update") }).disabled(busy).on_click(cx.listener(|p, _, window, cx| p.go(window, cx)))))

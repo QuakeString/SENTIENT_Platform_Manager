@@ -1731,7 +1731,7 @@ impl Render for SkipFooter {
             .gap(crate::ui::button_gap())
             .justify_end()
             .child(crate::ui::probed(ui::button("rs-skip-back").outline().label(t!("Back")).on_click(|_, _, cx| crate::modal::close(cx))))
-            .child(crate::ui::probed(ui::button("rs-skip-go").danger().label(t!("Restore without it")).disabled(!ok).on_click(move |_, _, cx| {
+            .child(crate::ui::probed(crate::modal::danger_confirm(cx.theme(), "rs-skip-go", t!("Restore without it"), ok, move |_, _, cx| {
                 crate::modal::close(cx);
                 flow.update(cx, |f, cx| {
                     f.skip_safety = true;
@@ -1902,8 +1902,8 @@ impl Render for RestoreFlow {
         let busy = self.check.read(cx).is_running() || self.pre.read(cx).is_running();
         let next: AnyElement = if self.step == Step::Confirm {
             let label = if self.into_live() { t!("Add the telemetry") } else { t!("Replace the data") };
-            let b = ui::button("rs-next").label(label).disabled(!can_next || busy).on_click(cx.listener(|f, _, _, cx| f.next(cx)));
-            if self.into_live() { b.primary() } else { b.danger() }.into_any_element()
+            let (on, go) = (can_next && !busy, cx.listener(|f: &mut Self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>| f.next(cx)));
+            if self.into_live() { ui::button("rs-next").primary().label(label).disabled(!on).on_click(go).into_any_element() } else { crate::modal::danger_confirm(&theme, "rs-next", label, on, go) }
         } else {
             ui::button("rs-next").primary().label(t!("Next")).disabled(!can_next || busy).on_click(cx.listener(|f, _, _, cx| f.next(cx))).into_any_element()
         };
@@ -2451,7 +2451,7 @@ impl Render for RestoreFrom {
                 let others: Vec<Instance> = self.instances.clone();
                 let label = self.src.as_ref().map(|s| format!("{} · {}", s.name, s.host)).unwrap_or_else(|| t!("No other instance").into());
                 let this = cx.entity().downgrade();
-                let picker = ui::button("rf-src").outline().label(label).icon(IconName::ChevronDown).disabled(others.is_empty() || matches!(self.copy, Transfer::Running { .. })).dropdown_menu(move |menu, _, _| {
+                let picker = ui::button("rf-src").outline().label(label).dropdown_caret(true).disabled(others.is_empty() || matches!(self.copy, Transfer::Running { .. })).dropdown_menu(move |menu, _, _| {
                     let mut m = menu;
                     for i in others.clone() {
                         let this = this.clone();
@@ -2734,7 +2734,7 @@ impl Render for HistoryFooter {
                 .detach();
             })))
             .child(div().flex_1())
-            .child(crate::ui::probed(ui::button("rh-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
+            .child(crate::ui::probed(ui::button("rh-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
     }
 }
 

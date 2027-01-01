@@ -629,8 +629,8 @@ impl Render for JobDetails {
         };
         let retry = matches!(job.state(), JobState::Failed(_)).then(|| job.retry()).flatten();
         let again = match job.state() {
-            JobState::Failed(m) => crate::ui::retry_label(m, t!("Retry")),
-            _ => t!("Retry"),
+            JobState::Failed(m) => crate::ui::retry_label(m, t!("Try again")),
+            _ => t!("Try again"),
         };
         let lines: Vec<SharedString> = job.steps().iter().map(|s| SharedString::from(format!("▸ {s}"))).chain(job.log().iter().cloned()).collect();
         let mut text = lines.iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n");
@@ -662,13 +662,13 @@ impl Render for JobDetails {
                     .justify_end()
                     .child(crate::ui::probed(crate::ui::button("job-details-copy").outline().label(t!("Copy")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))))
                     .when(job.is_running() && job.cancel_token().is_some(), |r| r.child(crate::manager::jobview::cancel_button("job-details", crate::manager::jobview::cancel_of(&self.job, cx))))
+                    .child(crate::ui::probed(crate::ui::button("job-details-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
                     .when_some(retry.clone(), |r, retry| {
-                        r.child(crate::ui::probed(crate::ui::button("job-details-retry").outline().label(again).on_click(move |_, _, cx| {
+                        r.child(crate::ui::probed(crate::ui::button("job-details-retry").primary().label(again).on_click(move |_, _, cx| {
                             crate::modal::close(cx);
                             retry(cx);
                         })))
-                    })
-                    .child(crate::ui::probed(crate::ui::button("job-details-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx)))),
+                    }),
             )
     }
 }

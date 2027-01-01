@@ -1544,7 +1544,7 @@ impl RemotePages {
                         .items_center()
                         .min_w_0()
                         .child(div().min_w_0().text_sm().text_color(theme.danger).overflow_hidden().whitespace_nowrap().text_ellipsis().child(t!("Not saved: {error}", error = e)))
-                        .child(crate::ui::button(SharedString::from(format!("{section}-retry"))).outline().label(t!("Retry")).on_click(cx.listener(move |this, _, _, cx| this.run_quiet(section, args.clone(), cx))))
+                        .child(crate::ui::button(SharedString::from(format!("{section}-retry"))).outline().label(t!("Try again")).on_click(cx.listener(move |this, _, _, cx| this.run_quiet(section, args.clone(), cx))))
                         .into_any_element(),
                 )
             }
@@ -2121,7 +2121,7 @@ impl RemotePages {
                 &theme,
                 Tone::Warn,
                 t!("The database's size and state could not be read.\n{error}", error = e),
-                Some(crate::ui::button("db-retry").outline().label(t!("Retry")).on_click(cx.listener(|p, _, _, cx| p.reload(cx))).into_any_element()),
+                Some(crate::ui::button("db-retry").outline().label(t!("Try again")).on_click(cx.listener(|p, _, _, cx| p.reload(cx))).into_any_element()),
             ),
             Read::Got(d) => {
                 // From the server's status (the same as its tile); "None" only
@@ -2352,7 +2352,7 @@ impl RemotePages {
         let this = cx.entity().downgrade();
         row = row.child(crate::ui::fitted_dropdown(
             "r-other",
-            crate::ui::button("r-other").outline().label(t!("Other version")).disabled(busy || versions.is_empty()),
+            crate::ui::button("r-other").outline().label(t!("Other version")).dropdown_caret(true).disabled(busy || versions.is_empty()),
             move |menu, _, _| {
                 let mut menu = menu;
                 for (v, is_running, note) in &versions {
@@ -2471,6 +2471,10 @@ impl RemotePages {
                         }))
                         // Whether the licence covers it (not for the version running).
                         .when(!pin_only, |r| r.child(crate::manager::licence_gate::pill(&theme, &licence, &sentient_installer_core::licence_version::build_version(None, &v))))
+                        .child(crate::ui::probed(crate::ui::button("r-pick-no").ghost().label(t!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+                            this.pick = None;
+                            cx.notify();
+                        }))))
                         .child(crate::ui::probed(crate::ui::button("r-pick-go").primary().label(if pin_only { t!("Pin to {version}", version = v) } else { t!("Install {version}", version = v) }).disabled(busy).on_click(cx.listener(move |this, _, window, cx| {
                             if pin_only {
                                 this.pick = None;
@@ -2479,10 +2483,6 @@ impl RemotePages {
                                 let build = sentient_installer_core::licence_version::build_version(None, &v2);
                                 this.gated_update(v2.clone(), build, false, window, cx);
                             }
-                        }))))
-                        .child(crate::ui::probed(crate::ui::button("r-pick-no").ghost().label(t!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
-                            this.pick = None;
-                            cx.notify();
                         })))),
                 )
             })
@@ -2613,6 +2613,7 @@ impl RemotePages {
                         
                         .disabled(!on || busy)
                         .label(if on { t!("Every day at {time}", time = time) } else { t!("Off").to_string() })
+                        .dropdown_caret(on)
                         .dropdown_menu(move |menu, _, _| {
                             let mut menu = menu;
                             for h in 0..24 {
@@ -2967,11 +2968,10 @@ impl RemotePages {
                 _ => 0,
             };
             let filter = |id: &'static str, text: String, on: bool, only: bool| {
-                let b = crate::ui::button(id).label(text).on_click(cx.listener(move |this, _, _, cx| {
+                ui::seg_item(&theme, id, text, on).on_click(cx.listener(move |this, _, _, cx| {
                     this.vars_set_only = only;
                     cx.notify();
-                }));
-                if on { b.primary() } else { b.outline() }
+                }))
             };
             body = body.child(
                 h_flex()
@@ -2981,8 +2981,7 @@ impl RemotePages {
                     .px(px(18.))
                     .pt(px(14.))
                     .child(div().flex_1().min_w(px(200.)).child(Input::new(&self.vars_search).cleanable(true)))
-                    .child(crate::ui::probed(filter("r-filter-all", t!("All {total}", total = total), !self.vars_set_only, false)))
-                    .child(crate::ui::probed(filter("r-filter-set", t!("Set {count}", count = set_n), self.vars_set_only, true))),
+                    .child(ui::seg_track(&theme).child(filter("r-filter-all", t!("All {total}", total = total), !self.vars_set_only, false)).child(filter("r-filter-set", t!("Set {count}", count = set_n), self.vars_set_only, true))),
             );
             let mut any = false;
             for g in &groups {
@@ -3140,9 +3139,11 @@ impl RemotePages {
                 .ok();
             })))
             .when(chosen.is_some(), |p| p.child(crate::manager::migration::steps_text(&theme, false)))
-            .child(
+            .children(ui::card_actions(&theme,
                 h_flex()
-                    .gap_3()
+                    .w_full()
+                    .justify_end()
+                    .gap(crate::ui::button_gap())
                     .items_center()
                     .when(!self.migrate_confirm, |r| {
                         r.child(
@@ -3158,11 +3159,7 @@ impl RemotePages {
                     })
                     .when_some(chosen.filter(|_| self.migrate_confirm), |r, f| {
                         r.child(
-                            crate::ui::button("r-migrate-confirm")
-                                .danger()
-                                .label(t!("Stop SENTIENT and change now"))
-                                .disabled(busy)
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                            crate::modal::danger_confirm(&theme, "r-migrate-confirm", t!("Stop SENTIENT and change now"), !busy, cx.listener(move |this, _, _, cx| {
                                     this.migrate_confirm = false;
                                     this.run_job(t!("Moving the database"), vec!["migrate".into(), f.as_str().into()], cx);
                                 })),
@@ -3172,7 +3169,7 @@ impl RemotePages {
                             cx.notify();
                         })))
                     }),
-            )
+            ))
             .child({
                 let inst = self.inst.clone();
                 crate::manager::migration::move_data_card(&theme, "r-", std::rc::Rc::new(move |window, cx| {
@@ -3862,10 +3859,10 @@ impl RemotePages {
             } else {
                 e.clone()
             }))
-            .child(if usable {
+            .children(ui::card_actions(&theme, if usable {
                 ui::button_group(vec![
-                    crate::ui::button("r-use-installed").primary().label(t!("Use it")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.use_installed(cx))).into_any_element(),
                     set_up(false).into_any_element(),
+                    crate::ui::button("r-use-installed").primary().label(t!("Use it")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.use_installed(cx))).into_any_element(),
                 ])
             } else if not_set_up || installed {
                 h_flex().child(set_up(true))
@@ -3874,7 +3871,7 @@ impl RemotePages {
                     this.ready = Read::Loading;
                     this.reload(cx);
                 })))
-            })
+            }))
     }
 
     /// The server's agent needs sudo's password: ask for it, then read the

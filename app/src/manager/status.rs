@@ -1368,29 +1368,17 @@ impl Render for BrokenParts {
                             cx.notify();
                         }))))
                         .child(crate::ui::probed(
-                            div()
-                                .id("parts-delete-yes")
-                                .h(px(32.))
-                                .px_3()
-                                .flex()
-                                .items_center()
-                                .rounded(theme.radius)
-                                .bg(theme.danger)
-                                .text_color(gpui_kit::white())
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM)
-                                .cursor_pointer()
-                                .child(t!("Delete"))
-                                .on_click(cx.listener(|v, _, _, cx| v.run(false, cx))),
+                            crate::modal::danger_button(&theme, "parts-delete-yes", t!("Delete").into(), cx.listener(|v, _, _, cx| v.run(false, cx))),
                         ))
                 })
                 .when(!self.confirm_delete, |r| {
-                    r.child(crate::ui::probed(crate::ui::button("parts-delete").outline().text_color(theme.danger).label(t!("Delete")).disabled(!has || busy).on_click(cx.listener(|v, _, _, cx| {
+                    r
+                    .child(crate::ui::probed(crate::ui::button("parts-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
+                        .child(crate::ui::probed(crate::ui::button("parts-delete").danger().label(t!("Delete")).disabled(!has || busy).on_click(cx.listener(|v, _, _, cx| {
                         v.confirm_delete = true;
                         cx.notify();
                     }))))
                     .child(crate::ui::probed(crate::ui::button("parts-restore").primary().label(t!("Try to restore")).loading(busy).disabled(!has || busy).on_click(cx.listener(|v, _, _, cx| v.run(true, cx)))))
-                    .child(crate::ui::probed(crate::ui::button("parts-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
                 }),
         )
     }

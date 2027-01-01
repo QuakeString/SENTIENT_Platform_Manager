@@ -1049,17 +1049,10 @@ impl Render for ShutdownFooter {
             .gap(ui::button_gap())
             .justify_end()
             .child(ui::probed(ui::button("srv-shutdown-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
-            // The solid red action once the name is typed (the toolkit's
-            // danger variant is a pale tint that reads as disabled).
-            .child(ui::probed(if ok {
-                crate::modal::danger_button(cx.theme(), "srv-shutdown-go", t!("Shut down server").into(), move |_, _, cx| {
-                    crate::modal::close(cx);
-                    go(cx);
-                })
-                .into_any_element()
-            } else {
-                ui::button("srv-shutdown-go").danger().label(t!("Shut down server")).disabled(true).into_any_element()
-            }))
+            .child(ui::probed(crate::modal::danger_confirm(cx.theme(), "srv-shutdown-go", t!("Shut down server"), ok, move |_, _, cx| {
+                crate::modal::close(cx);
+                go(cx);
+            })))
     }
 }
 

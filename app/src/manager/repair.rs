@@ -301,7 +301,7 @@ impl Render for RepairPage {
                             .child(div().min_w_0().flex_shrink(1.).text_sm().text_color(theme.muted_foreground).child(text))
                             .child(ui::info("remove-manager-help".into(), help.into())),
                     )
-                    .children(ui::card_buttons(&theme, vec![crate::ui::button("remove-manager").outline().label(if store { t!("Remove the helper") } else { t!("Remove the Platform Manager") }).on_click(|_, window, cx| crate::standalone::remove_manager(window, cx)).into_any_element()])),
+                    .children(ui::card_buttons(&theme, vec![crate::ui::button("remove-manager").danger().label(if store { t!("Remove the helper") } else { t!("Remove the Platform Manager") }).on_click(|_, window, cx| crate::standalone::remove_manager(window, cx)).into_any_element()])),
             );
         }
         let job = self.job.read(cx);
@@ -382,7 +382,7 @@ impl Render for RepairPage {
             page.child(
                 ui::panel(&theme)
                     .children(outcome.map(|(tone, text)| crate::diagnosis::outcome(&theme, tone, text, self.job.read(cx))))
-                    .child(h_flex().justify_end().child(crate::ui::button("close").primary().label(t!("Close")).on_click(|_, window, _| window.remove_window()))),
+                    .child(h_flex().justify_end().child(crate::ui::button("close").outline().label(t!("Close")).on_click(|_, window, _| window.remove_window()))),
             )
         })
     }
@@ -418,7 +418,7 @@ impl RepairPage {
         });
         let mut acts = vec![back];
         if ended_uninstall {
-            acts.push(crate::ui::button("close").primary().label(t!("Close")).on_click(|_, window, _| window.remove_window()).into_any_element());
+            acts.push(crate::ui::button("close").outline().label(t!("Close")).on_click(|_, window, _| window.remove_window()).into_any_element());
         }
         Some(crate::manager::jobview::JobView::new("repair-run", title, &self.job).actions(acts).render(cx))
     }

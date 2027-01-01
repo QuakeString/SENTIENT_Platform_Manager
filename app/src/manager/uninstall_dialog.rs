@@ -347,11 +347,7 @@ impl UninstallDialog {
                     .gap(crate::ui::button_gap())
                     .justify_end()
                     .child(crate::ui::probed(crate::ui::button("un-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
-                    .child(crate::ui::probed(if ok_enabled {
-                        crate::modal::danger_button(theme, "un-remove", label, cx.listener(|d, _, _, cx| d.start(cx))).into_any_element()
-                    } else {
-                        crate::ui::button("un-remove").danger().label(label).disabled(true).into_any_element()
-                    })),
+                    .child(crate::ui::probed(crate::modal::danger_confirm(theme, "un-remove", label, ok_enabled, cx.listener(|d, _, _, cx| d.start(cx))))),
             )
     }
 

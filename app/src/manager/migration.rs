@@ -472,8 +472,10 @@ impl Render for MigrationPage {
                     }))
                 })
                 .when(chosen.is_some(), |p| p.child(steps_text(&theme, cfg!(windows) && chosen == Some(Flavor::Clickhouse))))
-                .child(
+                .children(ui::card_actions(&theme,
                     h_flex()
+                        .w_full()
+                        .justify_end()
                         .gap(crate::ui::button_gap())
                         .items_center()
                         .when(!self.confirm, |r| {
@@ -489,16 +491,10 @@ impl Render for MigrationPage {
                             .children(change_hint(&theme, external, chosen.is_some()))
                         })
                         .when(self.confirm, |r| {
-                            r.child(crate::ui::probed(
-                                crate::ui::button("migrate-confirm")
-                                    .danger()
-                                    .label(t!("Stop SENTIENT and change now"))
-                                    .disabled(busy)
-                                    .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
-                            ))
+                            r
                             .child(crate::ui::probed(
                                 crate::ui::button("migrate-cancel")
-                                    .ghost()
+                                    .outline()
                                     .label(t!("Cancel"))
                                     .disabled(busy)
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -506,8 +502,11 @@ impl Render for MigrationPage {
                                         cx.notify();
                                     })),
                             ))
+                                .child(crate::ui::probed(
+                                crate::modal::danger_confirm(&theme, "migrate-confirm", t!("Stop SENTIENT and change now"), !busy, cx.listener(|this, _, _, cx| this.start(cx))),
+                            ))
                         }),
-                )
+                ))
                 .when(crate::movedata::unsupported(record).is_none(), |p| {
                     p.child(move_data_card(&theme, "", std::rc::Rc::new(|window, cx| {
                         crate::manager::movedata::open(crate::movedata::Target::Local, t!("This computer"), None, window, cx)
@@ -587,8 +586,8 @@ impl Render for MigrationPage {
                         to = flavor_label(state.to),
                         from = flavor_label(state.from)
                     )))
-                    .child(
-                        h_flex().child(
+                    .children(
+                        ui::card_actions(&theme,
                             crate::ui::button("resume")
                                 .primary()
                                 .label(t!("Continue copying"))

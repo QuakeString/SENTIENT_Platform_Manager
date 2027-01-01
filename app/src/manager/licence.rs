@@ -629,10 +629,7 @@ impl Render for ActionDialog {
             .when_some(self.error.clone(), |c, e| c.child(ui::outcome(&theme, Tone::Bad, e)));
         let click = cx.listener(|d, _, _, cx| d.go(cx));
         let ok_button: AnyElement = if danger {
-            let busy = self.busy;
-            ui::solid_button("licence-act-ok", ok.into(), theme.danger, gpui_kit::white(), move |e, w, cx| if !busy { click(e, w, cx) })
-                .when(busy, |b| b.opacity(0.6))
-                .into_any_element()
+            crate::modal::danger_confirm(&theme, "licence-act-ok", ok, !self.busy, click)
         } else {
             ui::button("licence-act-ok").primary().label(ok).disabled(self.busy).on_click(click).into_any_element()
         };
@@ -699,7 +696,7 @@ impl Render for LimitsDialog {
         if first {
             list = list.child(div().text_sm().text_color(theme.muted_foreground).child(t!("SENTIENT reported no limits.")));
         }
-        v_flex().gap_3().child(list).child(h_flex().justify_end().child(ui::button("all-limits-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
+        v_flex().gap_3().child(list).child(h_flex().justify_end().child(ui::button("all-limits-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
     }
 }
 
@@ -1179,7 +1176,7 @@ impl Render for LicencePage {
                 &theme,
                 Tone::Bad,
                 t!("The licence could not be read.\n{error}", error = e),
-                Some(ui::button("licence-retry").outline().label(t!("Retry")).on_click(cx.listener(|p, _, _, cx| p.reload(cx))).into_any_element()),
+                Some(ui::button("licence-retry").outline().label(t!("Try again")).on_click(cx.listener(|p, _, _, cx| p.reload(cx))).into_any_element()),
             )),
             View::SignIn => page.child(centred(self.sign_in_card(&theme, cx))),
             View::Ready(r) => {

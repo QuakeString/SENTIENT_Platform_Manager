@@ -405,15 +405,10 @@ impl Render for TypedBody {
         let ok = self.ok(cx);
         let version = self.ask.version.clone();
         let cancel_focused = self.cancel_focus.is_focused(window);
-        let anyway: AnyElement = if ok {
-            ui::solid_button("lic-gate-anyway", t!("Update anyway").into(), theme.danger, gpui_kit::white(), cx.listener(|p, _, window, cx| {
-                crate::modal::close(cx);
-                (p.ask.anyway)(window, cx);
-            }))
-            .into_any_element()
-        } else {
-            ui::button("lic-gate-anyway").danger().label(t!("Update anyway")).disabled(true).into_any_element()
-        };
+        let anyway = crate::modal::danger_confirm(&theme, "lic-gate-anyway", t!("Update anyway"), ok, cx.listener(|p, _, window, cx| {
+            crate::modal::close(cx);
+            (p.ask.anyway)(window, cx);
+        }));
         let cancel = div()
             .id("lic-gate-typed-cancel-focus")
             .relative()

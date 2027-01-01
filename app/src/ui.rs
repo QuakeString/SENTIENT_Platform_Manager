@@ -88,7 +88,7 @@ pub fn show_error_with(title: impl Into<SharedString>, text: impl Into<SharedStr
             let theme = cx.theme().clone();
             let (head, detail) = crate::remote::split_failure(&self.0);
             let copy = self.0.to_string();
-            let again = retry_label(&self.0, t!("Retry"));
+            let again = retry_label(&self.0, t!("Try again"));
             gpui_kit::component::v_flex()
                 .gap_3()
                 .child(div().text_sm().child(head))
@@ -100,13 +100,13 @@ pub fn show_error_with(title: impl Into<SharedString>, text: impl Into<SharedStr
                         .gap(crate::ui::button_gap())
                         .justify_end()
                         .child(crate::ui::probed(button("error-copy").outline().label(t!("Copy")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone())))))
+                        .child(crate::ui::probed(button("error-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
                         .when_some(self.1.clone(), |r, retry| {
-                            r.child(crate::ui::probed(button("error-retry").outline().label(again).on_click(move |_, _, cx| {
+                            r.child(crate::ui::probed(button("error-retry").primary().label(again).on_click(move |_, _, cx| {
                                 crate::modal::close(cx);
                                 retry(cx);
                             })))
-                        })
-                        .child(crate::ui::probed(button("error-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx)))),
+                        }),
                 )
         }
     }
@@ -127,7 +127,7 @@ pub fn show_info(title: impl Into<SharedString>, text: impl Into<SharedString>, 
                 .gap_3()
                 .child(outcome(&theme, Tone::Good, info_lines(&self.0).0))
                 .children(info_lines(&self.0).1.map(|rest| div().text_sm().child(rest)))
-                .child(gpui_kit::component::h_flex().justify_end().child(button("info-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
+                .child(gpui_kit::component::h_flex().justify_end().child(button("info-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
         }
     }
     let view = cx.new(|_| InfoBody(text.into()));
@@ -2457,13 +2457,12 @@ pub fn chips(theme: &Theme, id: &str, items: &[&str], selected: Option<usize>, p
                 .items_center()
                 .justify_center()
                 .px_1()
-                .when(i > 0, |d| d.border_l_1().border_color(theme.input))
                 .text_sm()
                 .whitespace_nowrap()
                 .overflow_hidden()
                 .cursor_pointer()
-                .when(on, |d| d.bg(theme.list_active).text_color(theme.primary).font_weight(FontWeight::MEDIUM))
-                .when(!on, |d| d.text_color(theme.muted_foreground).hover(|d| d.bg(theme.list_hover)))
+                .when(on, |d| d.bg(theme.sidebar_accent).text_color(theme.sidebar_accent_foreground).font_weight(FontWeight::MEDIUM))
+                .when(!on, |d| d.text_color(theme.muted_foreground).hover(|d| d.bg(theme.list_hover).text_color(theme.foreground)))
                 .child(label.to_string())
                 .on_click(move |_, window, cx| pick(i, window, cx))
         }))

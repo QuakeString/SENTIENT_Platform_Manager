@@ -831,13 +831,13 @@ impl InstancesPage {
                     .child(
                         h_flex()
                             .gap(crate::ui::button_gap())
-                            .child(crate::ui::probed(crate::ui::button("remove-yes").danger().label(t!("Remove")).on_click(cx.listener({
-                                let id = id.clone();
-                                move |this, _, _, cx| this.remove(&id, cx)
-                            }))))
                             .child(crate::ui::probed(crate::ui::button("remove-no").ghost().label(t!("Keep")).on_click(cx.listener(|this, _, _, cx| {
                                 this.confirm_remove = None;
                                 cx.notify();
+                            }))))
+                            .child(crate::ui::probed(crate::modal::danger_confirm(&theme, "remove-yes", t!("Remove"), true, cx.listener({
+                                let id = id.clone();
+                                move |this, _, _, cx| this.remove(&id, cx)
                             })))),
                     ),
             );

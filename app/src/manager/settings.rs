@@ -1424,11 +1424,10 @@ impl SettingsPage {
         let set_here = self.groups.iter().flat_map(|g| g.settings.iter()).filter(|s| !self.value(&s.env, cx).is_empty() || self.is_changed(&s.env, cx)).count();
         let total: usize = self.groups.iter().map(|g| g.settings.len()).sum();
         let filter = |id: &'static str, text: String, on: bool, only: bool| {
-            let b = crate::ui::button(id).label(text).on_click(cx.listener(move |this, _, _, cx| {
+            ui::seg_item(theme, id, text, on).on_click(cx.listener(move |this, _, _, cx| {
                 this.changed_only = only;
                 cx.notify();
-            }));
-            if on { b.primary() } else { b.outline() }
+            }))
         };
         let mut out = vec![
             h_flex()
@@ -1438,8 +1437,7 @@ impl SettingsPage {
                 .px(px(18.))
                 .pt(px(14.))
                 .child(div().flex_1().min_w(px(200.)).child(Input::new(&self.search).cleanable(true)))
-                .child(crate::ui::probed(filter("filter-all", t!("All {total}", total = total), !self.changed_only, false)))
-                .child(crate::ui::probed(filter("filter-set", t!("Set {n}", n = set_here), self.changed_only, true)))
+                .child(ui::seg_track(theme).child(filter("filter-all", t!("All {total}", total = total), !self.changed_only, false)).child(filter("filter-set", t!("Set {n}", n = set_here), self.changed_only, true)))
                 .into_any_element(),
         ];
         let mut any = false;

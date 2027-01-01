@@ -416,6 +416,7 @@ impl Installer {
                 .child(
                     h_flex()
                         .gap_3()
+                        .justify_end()
                         .when(!self.leftovers.is_empty(), |r| {
                             r.child(
                                 crate::ui::button("remove-leftovers")
@@ -665,7 +666,7 @@ impl Installer {
                     .gap_2()
                     .child(div().text_color(theme.muted_foreground).child(row.detail))
                     .children(notes.into_iter().map(|n| div().text_color(theme.muted_foreground).child(n)))
-                    .when(!ready && !buttons.is_empty(), |c| c.child(ui::button_row(buttons)))
+                    .when(!ready && !buttons.is_empty(), |c| c.child(ui::button_row(buttons).justify_end()))
                     .when_some(here.filter(|_| fixing), |c, label| c.child(div().child(format!("{label}: {fix_step}"))))
                     .when(shown && !ready, |c| {
                         c.children(commands.into_iter().enumerate().map(|(n, (label, command))| {
@@ -1426,7 +1427,7 @@ impl Installer {
                         .child(Icon::new(IconName::Check).large()),
                 )
                 .child(div().text_sm().child(t!("To install SENTIENT later, open it and choose Install (or Install from local files).")))
-                .child(h_flex().child(crate::ui::button("open-manager").primary().label(t!("Open Platform Manager")).on_click(
+                .child(h_flex().w_full().justify_end().child(crate::ui::button("open-manager").primary().label(t!("Open Platform Manager")).on_click(
                     |_, _, _| {
                         let _ = crate::self_install::manager_command(&crate::self_install::manager_exe()).arg("--manager").spawn();
                     },
@@ -1469,20 +1470,22 @@ impl Installer {
             ))
             .child(
                 h_flex()
+                    .w_full()
+                    .justify_end()
                     .gap(crate::ui::button_gap())
-                    .child(crate::ui::probed(
-                        crate::ui::button("open-sentient")
-                            .primary()
-                            .label(t!("Open SENTIENT"))
-                            .on_click(move |_, _, cx| ui::open_sentient(port, kiosk, cx)),
-                    ))
                     .child(crate::ui::probed(crate::ui::button("open-manager").outline().label(t!("Open Platform Manager")).on_click(
                         |_, _, _| {
                             let _ = crate::self_install::manager_command(&crate::self_install::manager_exe())
                                 .arg("--manager")
                                 .spawn();
                         },
-                    ))),
+                    )))
+                    .child(crate::ui::probed(
+                        crate::ui::button("open-sentient")
+                            .primary()
+                            .label(t!("Open SENTIENT"))
+                            .on_click(move |_, _, cx| ui::open_sentient(port, kiosk, cx)),
+                    )),
             )
     }
 }

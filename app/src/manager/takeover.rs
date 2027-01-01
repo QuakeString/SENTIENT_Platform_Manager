@@ -270,7 +270,7 @@ impl Render for TakeOverDialog {
                                 }), cx);
                             })))
                         })
-                        .child(crate::ui::probed(crate::ui::button("to-retry").primary().label(t!("Retry")).on_click(cx.listener(|d, _, _, cx| d.reload(cx))))),
+                        .child(crate::ui::probed(crate::ui::button("to-retry").primary().label(t!("Try again")).on_click(cx.listener(|d, _, _, cx| d.reload(cx))))),
                 );
             }
             Plan::Got(p) => p.clone(),

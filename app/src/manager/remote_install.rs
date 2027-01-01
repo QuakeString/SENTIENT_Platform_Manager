@@ -1085,8 +1085,8 @@ impl InstallFlow {
         let failed = matches!(job.state(), JobState::Failed(_));
         let running = job.is_running();
         let again = match job.state() {
-            JobState::Failed(m) => crate::ui::retry_label(m, t!("Retry")),
-            _ => t!("Retry"),
+            JobState::Failed(m) => crate::ui::retry_label(m, t!("Try again")),
+            _ => t!("Try again"),
         };
         let blocked = if self.step < SUMMARY { self.validate(cx).err() } else { None };
         let next_label = match self.step {

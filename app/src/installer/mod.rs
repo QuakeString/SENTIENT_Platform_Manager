@@ -1692,8 +1692,8 @@ impl Installer {
         let failed = matches!(self.install.read(cx).state(), JobState::Failed(_));
         let restart = self.restart_required(cx);
         let again = match self.install.read(cx).state() {
-            JobState::Failed(m) => crate::ui::retry_label(m, t!("Retry")),
-            _ => t!("Retry"),
+            JobState::Failed(m) => crate::ui::retry_label(m, t!("Try again")),
+            _ => t!("Try again"),
         };
         // While the page can't be left, Next is off and says why.
         let blocked = if self.step < SUMMARY { self.validate(cx).err() } else { None };

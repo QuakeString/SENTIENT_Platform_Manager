@@ -1829,14 +1829,14 @@ impl Manager {
                         .border_color(theme.danger.opacity(0.35))
                         .child(Icon::new(IconName::TriangleAlert).small())
                         .child(div().flex_1().min_w_0().text_sm().child(t!("The Platform Manager could not be updated: {error} Nothing was changed; {version} keeps running.", error = e, version = this_version)))
+                        .child(crate::ui::probed(crate::ui::button("notice-manager-close").ghost().label(t!("Close")).on_click(cx.listener(|this, _, _, cx| {
+                            this.manager_job.update(cx, |j, cx| j.reset(cx));
+                            cx.notify();
+                        }))))
                         .child(crate::ui::probed(crate::ui::button("notice-manager-retry").primary().label(t!("Try again")).on_click(cx.listener(|this, _, _, cx| {
                             let offer = this.updates.read(cx).manager().cloned();
                             this.manager_job.update(cx, |j, cx| j.reset(cx));
                             update::start_manager_update(&this.manager_job, offer, cx);
-                            cx.notify();
-                        }))))
-                        .child(crate::ui::probed(crate::ui::button("notice-manager-close").ghost().label(t!("Close")).on_click(cx.listener(|this, _, _, cx| {
-                            this.manager_job.update(cx, |j, cx| j.reset(cx));
                             cx.notify();
                         })))),
                 );
@@ -1857,15 +1857,15 @@ impl Manager {
             };
             col = col.child(
                 bar("notice-updated", crate::ui::Tone::Good, text)
+                    .child(crate::ui::probed(crate::ui::button("notice-updated-close").ghost().label(t!("Close")).on_click(cx.listener(|this, _, _, cx| {
+                        this.updated_from = None;
+                        cx.notify();
+                    }))))
                     .when(pending > 0, |b| {
                         b.child(crate::ui::probed(crate::ui::button("notice-updated-changes").primary().label(t!("Show the changes")).on_click(cx.listener(|this, _, _, cx| {
                             this.open_local_update(cx);
                         }))))
-                    })
-                    .child(crate::ui::probed(crate::ui::button("notice-updated-close").ghost().label(t!("Close")).on_click(cx.listener(|this, _, _, cx| {
-                        this.updated_from = None;
-                        cx.notify();
-                    })))),
+                    }),
             );
         }
         // C7c: Setup installed this Platform Manager beside a SENTIENT.
@@ -1890,9 +1890,6 @@ impl Manager {
             let (mv, sv, gv) = (manager.as_ref().map(|m| m.version.clone()), sentient.as_ref().map(|s| s.version.clone()), gw.as_ref().map(|g| g.version.clone()));
             col = col.child(
                 bar("notice-several", crate::ui::Tone::Neutral, t!("{n} updates available", n = several))
-                    .child(crate::ui::probed(crate::ui::button("notice-several-go").primary().label(t!("View")).on_click(cx.listener(|this, _, _, cx| {
-                        this.open_local_update(cx);
-                    }))))
                     .child(crate::ui::probed(crate::ui::button("notice-several-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {
                         let (mv, sv, gv) = (mv.clone(), sv.clone(), gv.clone());
                         this.updates.update(cx, |s, cx| {
@@ -1906,6 +1903,9 @@ impl Manager {
                                 s.dismiss_gateway(v, cx);
                             }
                         });
+                    }))))
+                    .child(crate::ui::probed(crate::ui::button("notice-several-go").primary().label(t!("View")).on_click(cx.listener(|this, _, _, cx| {
+                        this.open_local_update(cx);
                     })))),
             );
             return Some(self.notice_frame(col, cx));
@@ -1916,6 +1916,14 @@ impl Manager {
                 let (mv, sv) = (m.version.clone(), s.version.clone());
                 col = col.child(
                     bar("notice-both", crate::ui::Tone::Neutral, t!("Platform Manager {manager} and SENTIENT {sentient} are available.", manager = m.version, sentient = s.version))
+                        .child(crate::ui::probed(crate::ui::button("notice-both-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {
+                            let (mv, sv) = (mv.clone(), sv.clone());
+                            this.updates.update(cx, |s, cx| {
+                                s.dismiss_manager(mv, cx);
+                                s.dismiss_sentient(sv, cx);
+                            });
+                        }))))
+                        .child(crate::ui::probed(crate::ui::button("notice-both-notes").ghost().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.whats_new(update::Product::Manager, cx)))))
                         .when(m.installer.is_some(), |b| {
                             b.child(crate::ui::probed(crate::ui::button("notice-both-go").primary().label(t!("Update Platform Manager")).on_click(cx.listener(|this, _, _, cx| {
                                 // Starts here and shows in this notice:
@@ -1924,15 +1932,7 @@ impl Manager {
                                 update::start_manager_update(&this.manager_job, offer, cx);
                                 cx.notify();
                             }))))
-                        })
-                        .child(crate::ui::probed(crate::ui::button("notice-both-notes").ghost().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.whats_new(update::Product::Manager, cx)))))
-                        .child(crate::ui::probed(crate::ui::button("notice-both-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {
-                            let (mv, sv) = (mv.clone(), sv.clone());
-                            this.updates.update(cx, |s, cx| {
-                                s.dismiss_manager(mv, cx);
-                                s.dismiss_sentient(sv, cx);
-                            });
-                        })))),
+                        }),
                 );
             }
             // A2: a new Platform Manager.
@@ -1940,6 +1940,11 @@ impl Manager {
                 let v = m.version.clone();
                 col = col.child(
                     bar("notice-manager", crate::ui::Tone::Neutral, t!("Platform Manager {version} is available.", version = m.version))
+                        .child(crate::ui::probed(crate::ui::button("notice-manager-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {
+                            let v = v.clone();
+                            this.updates.update(cx, |s, cx| s.dismiss_manager(v, cx));
+                        }))))
+                        .child(crate::ui::probed(crate::ui::button("notice-manager-notes").ghost().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.whats_new(update::Product::Manager, cx)))))
                         .when(m.installer.is_some(), |b| {
                             b.child(crate::ui::probed(crate::ui::button("notice-manager-go").primary().label(t!("Update and restart")).on_click(cx.listener(|this, _, _, cx| {
                                 // Starts here and shows in this notice:
@@ -1948,12 +1953,7 @@ impl Manager {
                                 update::start_manager_update(&this.manager_job, offer, cx);
                                 cx.notify();
                             }))))
-                        })
-                        .child(crate::ui::probed(crate::ui::button("notice-manager-notes").ghost().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.whats_new(update::Product::Manager, cx)))))
-                        .child(crate::ui::probed(crate::ui::button("notice-manager-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {
-                            let v = v.clone();
-                            this.updates.update(cx, |s, cx| s.dismiss_manager(v, cx));
-                        })))),
+                        }),
                 );
             }
             // A3: a new SENTIENT.
@@ -1961,13 +1961,13 @@ impl Manager {
                 let v = s.version.clone();
                 col = col.child(
                     bar("notice-sentient", crate::ui::Tone::Neutral, if s.date.is_empty() { t!("SENTIENT {version} is available.", version = s.version) } else { t!("SENTIENT {version} is available, released {date}.", version = s.version, date = s.date) })
-                        .child(crate::ui::probed(crate::ui::button("notice-sentient-go").primary().label(t!("Update")).on_click(cx.listener(|this, _, _, cx| {
-                            this.open_local_update(cx);
-                        }))))
-                        .child(crate::ui::probed(crate::ui::button("notice-sentient-notes").ghost().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.whats_new(update::Product::Sentient, cx)))))
                         .child(crate::ui::probed(crate::ui::button("notice-sentient-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {
                             let v = v.clone();
                             this.updates.update(cx, |s, cx| s.dismiss_sentient(v, cx));
+                        }))))
+                        .child(crate::ui::probed(crate::ui::button("notice-sentient-notes").ghost().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.whats_new(update::Product::Sentient, cx)))))
+                        .child(crate::ui::probed(crate::ui::button("notice-sentient-go").primary().label(t!("Update")).on_click(cx.listener(|this, _, _, cx| {
+                            this.open_local_update(cx);
                         })))),
                 );
             }
@@ -1977,13 +1977,13 @@ impl Manager {
             let v = o.version.clone();
             col = col.child(
                 bar("notice-gateway", crate::ui::Tone::Neutral, if o.date.is_empty() { t!("Sentient Gateway {version} is available.", version = o.version) } else { t!("Sentient Gateway {version} is available, released {date}.", version = o.version, date = o.date) })
-                    .child(crate::ui::probed(crate::ui::button("notice-gateway-go").primary().label(t!("Update")).on_click(cx.listener(|this, _, _, cx| {
-                        this.page = Page::Gateway;
-                        cx.notify();
-                    }))))
                     .child(crate::ui::probed(crate::ui::button("notice-gateway-later").ghost().label(t!("Not now")).on_click(cx.listener(move |this, _, _, cx| {
                         let v = v.clone();
                         this.updates.update(cx, |s, cx| s.dismiss_gateway(v, cx));
+                    }))))
+                    .child(crate::ui::probed(crate::ui::button("notice-gateway-go").primary().label(t!("Update")).on_click(cx.listener(|this, _, _, cx| {
+                        this.page = Page::Gateway;
+                        cx.notify();
                     })))),
             );
         }

@@ -425,7 +425,7 @@ impl Render for AboutPage {
                 { use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem}; crate::ui::button("about-language")
                     .outline()
                     .label(name)
-                    .icon(IconName::ChevronDown)
+                    .dropdown_caret(true)
                     .dropdown_menu(move |menu, _, _| {
                         let choose = |code: &'static str| move |_: &gpui_kit::ClickEvent, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
                             crate::manager::shell::Appearance::set(|a| a.language = code.to_string());

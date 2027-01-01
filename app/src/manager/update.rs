@@ -614,7 +614,7 @@ impl UpdatePage {
         let installed_owned = installed.to_string();
         let menu = crate::ui::fitted_dropdown(
             "version-pick",
-            crate::ui::button("version-pick").outline().label(format!("{} ▾", chosen.version)).disabled(busy),
+            crate::ui::button("version-pick").outline().label(chosen.version.clone()).dropdown_caret(true).disabled(busy),
             {
                 let this = cx.entity().downgrade();
                 move |menu, _, _| {
@@ -846,11 +846,11 @@ impl UpdatePage {
                 .child(
                     h_flex()
                         .gap(crate::ui::button_gap())
-                        .child(crate::ui::probed(crate::ui::button("changes-apply").primary().label(t!("Apply now")).on_click(cx.listener(|this, _, _, cx| this.apply_changes(cx)))))
                         .child(crate::ui::probed(crate::ui::button("changes-later").outline().label(t!("Later")).on_click(cx.listener(|this, _, _, cx| {
                             this.changes_later = true;
                             cx.notify();
-                        })))),
+                        }))))
+                        .child(crate::ui::probed(crate::ui::button("changes-apply").primary().label(t!("Apply now")).on_click(cx.listener(|this, _, _, cx| this.apply_changes(cx))))),
                 ),
         };
         let _ = planned;

@@ -1260,7 +1260,7 @@ impl Render for StatsPage {
                         &theme,
                         ui::Tone::Bad,
                         t!("The statistics could not be read.\n{error}", error = e),
-                        Some(crate::ui::button("stats-retry").outline().label(t!("Retry")).on_click(cx.listener(|p, _, _, cx| {
+                        Some(crate::ui::button("stats-retry").outline().label(t!("Try again")).on_click(cx.listener(|p, _, _, cx| {
                             p.live_err = None;
                             p.start(cx);
                             cx.notify();
