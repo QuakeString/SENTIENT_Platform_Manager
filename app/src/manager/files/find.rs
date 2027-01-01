@@ -511,4 +511,40 @@ mod tests {
         assert_eq!(gateway, ["x/Gateway-4.log", "x/y/gatewya.txt"]);
         assert_eq!(quote, ["x/y/it's [1].txt"]);
     }
+
+    /// A real server (SPM_E2E_FIND=<user>@<host>, SPM_E2E_KEY,
+    /// SPM_E2E_FIND_DIR: a folder there as SFTP names it, holding
+    /// deep/er/gateway-old.txt), Linux or Windows: what is below is found, and
+    /// a search that is stopped ends at once.
+    #[test]
+    #[ignore]
+    fn a_servers_subfolders() {
+        use crate::remote::{Auth, Instance, Os};
+        let at = std::env::var("SPM_E2E_FIND").unwrap();
+        let (user, host) = at.split_once('@').unwrap();
+        let (keys, fp) = crate::remote::scan(host, 22).unwrap();
+        crate::remote::trust(&keys).unwrap();
+        let mut inst = Instance { id: "e2e".into(), name: "e2e".into(), color: "#000000".into(), os: Os::Linux, host: host.into(), port: 22, user: user.into(), auth: Auth::Key, key_file: Some(std::env::var("SPM_E2E_KEY").unwrap().into()), key_has_passphrase: false, host_key: Some(fp), detected: None };
+        let d = crate::remote::detect(&inst, None).unwrap();
+        (inst.os, inst.detected) = (d.os, Some(d));
+        let dir = std::env::var("SPM_E2E_FIND_DIR").unwrap();
+        let look = |typed: &str, stop: std::sync::Arc<std::sync::atomic::AtomicBool>| {
+            let (mut v, mut end, t) = (Vec::new(), None, std::time::Instant::now());
+            below(&super::Place::Remote(inst.clone()), false, &dir, typed, stop, |n| {
+                match n {
+                    super::News::Found(f) => v.extend(f.into_iter().map(|f| f.entry)),
+                    super::News::End { more, error } => end = Some((more, error)),
+                }
+                true
+            });
+            eprintln!("{typed}: {v:?} {end:?} {:?}", t.elapsed());
+            (v, end, t.elapsed())
+        };
+        for typed in ["gateway", "old gatewya", "GATEWAY-OLD"] {
+            let (v, end, _) = look(typed, Default::default());
+            assert!(v.iter().any(|e| e.name == "deep/er/gateway-old.txt" && !e.dir && e.size > 0), "{typed}");
+            assert_eq!(end, Some((false, None)));
+        }
+        assert!(look("gateway", std::sync::Arc::new(true.into())).2 < std::time::Duration::from_secs(5));
+    }
 }
