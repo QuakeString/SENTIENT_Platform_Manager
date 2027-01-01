@@ -1055,7 +1055,7 @@ impl Render for GatewayPage {
                     h_flex()
                         .gap_3()
                         // A narrow window: "Open local page" goes to its own line.
-                        .flex_wrap()
+                        .flex_wrap().justify_end()
                         .items_center()
                         .child(ui::product_logo(ui::Product::Gateway, 28.))
                         .child(div().font_weight(FontWeight::MEDIUM).child(item.as_ref().map(|i| i.name.clone()).unwrap_or_else(|| "Sentient Gateway".into())))

@@ -153,7 +153,7 @@ pub(crate) fn card(theme: &gpui_kit::component::Theme, l: &List, offer: Option<&
     ui::panel(theme).p_0().gap_0().children(rows).child(
         h_flex()
             .gap_3()
-            .flex_wrap()
+            .flex_wrap().justify_end()
             .items_center()
             .px(px(16.))
             .py(px(10.))

@@ -433,10 +433,14 @@ def main():
     # the window sits a little in from the screen's edge (2 device px of
     # black on the left), so the screenshot is read from the window's origin.
     ox, oy = window_origin(im)
+    over = [tuple(float(v) for v in l.split()[2:6]) for l in last_frame_lines(log) if l.startswith("LAYOUT modal ")]
     for l in last_frame_lines(log):
         if not l.startswith("LAYOUT logo-tile "):
             continue
         tl, tr_, tt, tb = (float(v) for v in l.split()[2:6])
+        # Under an open dialog: not to be seen.
+        if any(tl < r and tr_ > l_ and tt < b and tb > t for l_, r, t, b in over):
+            continue
         x0, x1, y0, y1 = int(round(tl * scale)) + ox, int(round(tr_ * scale)) - 1 + ox, int(round(tt * scale)) + oy, int(round(tb * scale)) - 1 + oy
         if x1 - x0 < 8 or y1 - y0 < 8 or x1 >= im.width or y1 >= im.height:
             continue
@@ -461,8 +465,11 @@ def main():
         if l.startswith("LAYOUT card-actions ") or l.startswith("LAYOUT header-actions "):
             fl, fr, ft, fb = (float(v) for v in l.split()[2:])
             inside = [b for b in btns if b[0] >= fl - 1 and b[1] <= fr + 1 and b[2] >= ft - 1 and b[3] <= fb + 1]
-            if inside and max(b[1] for b in inside) < fr - 1.5:
-                bad.append(f"card actions end at x {max(b[1] for b in inside):.0f}, not at the foot's right edge {fr:.0f}")
+            # Every line of them: a wrapped foot stays at the right.
+            for y in sorted({round(b[3]) for b in inside}):
+                end = max(b[1] for b in inside if abs(round(b[3]) - y) <= 2)
+                if end < fr - 1.5:
+                    bad.append(f"card actions' line at y {y} ends at x {end:.0f}, not at the foot's right edge {fr:.0f}")
     # Service controls (Start, Stop, Restart, Logs on every service card,
     # status.rs service_buttons): all one height, the app's 28 px buttons
     # (the toolkit's; 40 px is the top bar's controls).

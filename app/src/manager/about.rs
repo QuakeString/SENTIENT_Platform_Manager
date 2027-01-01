@@ -184,7 +184,7 @@ impl AboutPage {
                     .px(px(18.))
                     .py(px(12.))
                     .gap_3()
-                    .flex_wrap()
+                    .flex_wrap().justify_end()
                     .items_center()
                     .border_t_1()
                     .border_color(theme.border)

@@ -804,7 +804,7 @@ impl LicencePage {
             .when_some(self.sign_in_error.clone(), |c, e| c.child(ui::outcome(theme, Tone::Bad, e)))
             .child(
                 h_flex()
-                    .flex_wrap()
+                    .flex_wrap().justify_end()
                     .gap(crate::ui::button_gap())
                     .items_center()
                     .child(
@@ -1058,21 +1058,21 @@ impl LicencePage {
                 )
                 .child(
                     h_flex()
-                        .flex_wrap()
+                        .flex_wrap().justify_end()
                         .gap(crate::ui::button_gap())
                         .items_center()
-                        .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Or import a licence key from a file:")))
+                        .child(div().flex_1().text_sm().text_color(theme.muted_foreground).child(t!("Or import a licence key from a file:")))
                         .child(ui::probed(ui::button("licence-import").outline().icon(icon("file")).label(t!("Import key file")).on_click(cx.listener(|p, _, window, cx| p.choose_key_file(window, cx))))),
                 )
                 .child(
                     h_flex()
-                        .flex_wrap()
+                        .flex_wrap().justify_end()
                         .gap(crate::ui::button_gap())
                         .items_center()
                         .pt(px(12.))
                         .border_t_1()
                         .border_color(theme.border)
-                        .child(div().text_sm().text_color(theme.muted_foreground).child(t!("No key yet?")))
+                        .child(div().flex_1().text_sm().text_color(theme.muted_foreground).child(t!("No key yet?")))
                         .child(ui::probed(ui::button("licence-demo").outline().icon(icon("mail")).label(t!("Request a demo licence")).on_click(|_, _, cx| ui::open_url(crate::licence::DEMO_URL, cx))))
                         .child(ui::probed(ui::button("licence-buy").outline().icon(icon("cart")).label(t!("Buy a licence")).on_click(|_, _, cx| ui::open_url(crate::licence::BUY_URL, cx)))),
                 ),

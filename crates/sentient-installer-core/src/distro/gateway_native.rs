@@ -67,7 +67,7 @@ pub fn exec_program(exec_start: &str) -> Option<String> {
         .filter(|p| !p.is_empty())
 }
 
-/// Units worth a closer look in a `list-unit-files` listing: any service
+/// Units worth a closer look in a listing, one name a line: any service
 /// whose name hints at a gateway. A hint only; a unit is the gateway's when
 /// it runs the gateway's program (our_unit).
 fn candidates(list: &str) -> Vec<String> {
@@ -109,7 +109,19 @@ fn version_out(program: &str) -> Option<String> {
 /// The gateway's systemd unit: the package's, or one written by hand that
 /// runs the gateway's program.
 pub fn found_unit() -> Option<Found> {
-    let mut units = out("systemctl", &["list-unit-files", "--type=service", "--no-legend", "--no-pager"]).map(|l| candidates(&l)).unwrap_or_default();
+    // From the unit files themselves, not `systemctl list-unit-files`: that
+    // has systemd read every unit of the computer (0.4 s of its time with
+    // 350 units), and this is asked again every few seconds.
+    let mut units = Vec::new();
+    for dir in UNIT_DIRS {
+        let Ok(rd) = std::fs::read_dir(dir) else { continue };
+        let names = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>().join("\n");
+        for u in candidates(&names) {
+            if !units.contains(&u) {
+                units.push(u);
+            }
+        }
+    }
     // Unit files that name the program, whatever the unit is called.
     for dir in UNIT_DIRS {
         let Ok(rd) = std::fs::read_dir(dir) else { continue };

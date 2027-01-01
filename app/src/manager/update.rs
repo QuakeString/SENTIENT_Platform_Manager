@@ -1061,7 +1061,7 @@ impl UpdatePage {
         ui::panel(theme)
             .child(
                 h_flex()
-                    .flex_wrap()
+                    .flex_wrap().justify_end()
                     .gap(crate::ui::button_gap())
                     .items_center()
                     .child(div().text_sm().child(t!("Channel")))
@@ -1084,7 +1084,7 @@ impl UpdatePage {
                         .px_3()
                         .py_2()
                         .rounded(theme.radius)
-                        .flex_wrap()
+                        .flex_wrap().justify_end()
                         .bg(theme.warning)
                         .text_color(theme.warning_foreground)
                         .child(div().flex_1().min_w(px(240.)).text_sm().child(if e.contains("limiting") {

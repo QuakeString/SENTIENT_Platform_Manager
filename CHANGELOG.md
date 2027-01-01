@@ -37,8 +37,8 @@ refreshes that repository's Downloads table.
   title with its explanation behind the (i); one box for what could not be
   read, with Try again; dialogs with an icon, a title without a question mark
   and their buttons under a line.
-- The gateway's install form: fields side by side where there is room, and the
-  reason why Install is off.
+- The gateway's install form: each name at the left and its field at the right,
+  grouped under Connection and Gateway, and the reason why Install is off.
 - Update: every product has the same card, here and on a server; an update
   waits beside What's new and Other version.
 - **Uninstall: every switch means the same, on = removed.** The data under a

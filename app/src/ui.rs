@@ -775,7 +775,8 @@ pub fn not_installed_with(theme: &Theme, more: Option<Div>) -> Div {
 /// below its label or runs out of its card (each reports its bounds to the
 /// layout probe).
 pub fn button_row(buttons: Vec<AnyElement>) -> Div {
-    button_group(buttons).flex_wrap()
+    // A wrapped line ends at the right too.
+    button_group(buttons).flex_wrap().justify_end()
 }
 
 /// Buttons side by side on one line, theme::BUTTON_GAP apart, centred on

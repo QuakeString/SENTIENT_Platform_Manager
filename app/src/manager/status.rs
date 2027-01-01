@@ -1447,7 +1447,7 @@ pub(crate) fn db_details(
             h_flex()
                 .gap(crate::ui::button_gap())
                 .items_center()
-                .flex_wrap()
+                .flex_wrap().justify_end()
                 .px_3()
                 .py_2()
                 .rounded(theme.radius)

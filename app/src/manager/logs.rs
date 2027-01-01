@@ -157,6 +157,8 @@ pub struct LogView {
     /// Empty space under the last line while it follows, so that the first
     /// line in the box is a whole one ([`whole_line_pad`]).
     tail: f32,
+    /// Read, and no source is on this computer at all.
+    nothing_here: bool,
     /// Selected lines, as indices into the shown list.
     selected: BTreeSet<usize>,
     anchor: Option<usize>,
@@ -298,6 +300,7 @@ impl LogView {
             single: false,
             scroll: ScrollHandle::new(),
             tail: 0.,
+            nothing_here: false,
             selected: BTreeSet::new(),
             anchor: None,
             focus: cx.focus_handle(),
@@ -473,7 +476,7 @@ impl LogView {
                         v.sources = got;
                         v.start(cx);
                     }
-                    Ok(_) => {}
+                    Ok(_) => v.nothing_here = true,
                     Err(e) => v.error = Some(e),
                 }
                 cx.notify();
@@ -1120,19 +1123,23 @@ fn whole_line_pad(lines: &[(f32, f32)], end: f32) -> f32 {
 
 /// This computer's Logs page.
 pub struct LogsPage {
-    view: Option<Entity<LogView>>,
+    view: Entity<LogView>,
 }
 
 impl LogsPage {
     /// Reopen tests: the page shows what it read (no installation: its
     /// "not installed" notice, nothing to read).
     pub fn has_data(&self, cx: &App) -> bool {
-        self.view.as_ref().is_none_or(|v| v.read(cx).has_data())
+        let v = self.view.read(cx);
+        v.nothing_here || v.has_data()
     }
 
     pub fn new(record: Option<InstallationRecord>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // A gateway-only computer still has the gateway's log.
-        let view = (record.is_some() || logsource::gateway_here()).then(|| cx.new(|cx| LogView::local(record.clone(), window, cx).filling()));
+        // A gateway-only computer still has the gateway's log. Whether there
+        // is one is asked in the background, never here: systemd or Docker
+        // may take seconds to answer, and the window would stand still.
+        let view = cx.new(|cx| LogView::local(record.clone(), window, cx).filling());
+        cx.observe(&view, |_, _, cx| cx.notify()).detach();
         Self { view }
     }
 }
@@ -1140,17 +1147,15 @@ impl LogsPage {
 impl Render for LogsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let refresh = self.view.as_ref().map(|v| {
-            let v = v.downgrade();
+        let nothing = self.view.read(cx).nothing_here;
+        let refresh = (!nothing).then(|| {
+            let v = self.view.downgrade();
             crate::ui::probed(ui::refresh_button("logs-refresh", false, window, move |_, cx| {
                 v.update(cx, |v, cx| v.again(cx)).ok();
             }))
         });
         let page = ui::page_with(&theme, t!("Logs"), t!("SENTIENT's log and its database's, newest at the bottom."), h_flex().children(refresh));
-        match &self.view {
-            Some(v) => page.child(v.clone()),
-            None => page.child(ui::not_installed(&theme)),
-        }
+        if nothing { page.child(ui::not_installed(&theme)) } else { page.child(self.view.clone()) }
     }
 }
 

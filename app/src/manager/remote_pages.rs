@@ -2515,7 +2515,7 @@ impl RemotePages {
                 h_flex()
                     .gap_3()
                     .items_center()
-                    .flex_wrap()
+                    .flex_wrap().justify_end()
                     .child(div().text_sm().child(t!("Channel")))
                     .child(channels)
                     .child(div().flex_1())
