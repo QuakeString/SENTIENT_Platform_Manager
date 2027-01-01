@@ -1444,6 +1444,7 @@ impl FilesPage {
         let sub = cx.subscribe_in(&input, window, move |this: &mut Self, input, e: &InputEvent, _, cx| match e {
             InputEvent::PressEnter { .. } => {
                 let to = input.read(cx).value().trim().to_string();
+                this.refocus = Some((side, this.panes[side].focus.clone()));
                 this.finish_rename(side, to, cx);
             }
             InputEvent::Blur => {
@@ -1496,6 +1497,7 @@ impl FilesPage {
         let sub = cx.subscribe_in(&input, window, move |this: &mut Self, input, e: &InputEvent, _, cx| {
             if let InputEvent::PressEnter { .. } = e {
                 let name = input.read(cx).value().trim().to_string();
+                this.refocus = Some((side, this.panes[side].focus.clone()));
                 this.make_folder(side, name, cx);
             }
         });

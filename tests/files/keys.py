@@ -34,7 +34,7 @@ shutil.copytree(a.profile, xdg)
 
 MAKE = """set -e; rm -rf "$B"; mkdir -p "$B/alpha/deep/er" "$B/beta" "$B/many"; cd "$B"
 for f in "annual report.txt" budget.xlsx "plant overview.png" gateway-4.log sentient-gateway.conf zebra.txt; do echo x > "$f"; done
-echo x > "alpha/deep/gateway-export.csv"; echo x > "alpha/deep/er/gatewya-old.csv"; echo x > "beta/remove-me.tmp"
+echo x > "alpha/deep/gateway-export.csv"; echo x > "alpha/deep/er/gatewya-2025.csv"; echo x > "beta/old-notes.tmp"; echo x > "beta/remove-me.tmp"
 i=0; while [ $i -lt 10000 ]; do : > "many/item-$i.txt"; i=$((i+1)); done"""
 
 
@@ -92,12 +92,29 @@ def until(what, cond, timeout=8.):
         if cond():
             return time.time() - t
         time.sleep(0.005)
-    fails.append(f"{what}: {state} {path}")
+    fails.append(f"{what}: {state} {path}"[:600])
     print("FAIL", fails[-1], flush=True)
+    if len(fails) > 5:
+        app.kill()
+        xv.kill()
+        sys.exit(1)
     return None
 
 
+def inside():
+    """The keys only ever go to this test's folders: stop at once when a
+    side is anywhere else (a rename or delete must not hit other files)."""
+    pump()
+    for s, b in ((0, LB), (1, RB)):
+        if path[s] and not path[s].startswith(b):
+            print("FAIL", *fails[-3:], f"side {s} left the test's folders: {path[s]}", sep="\n")
+            app.kill()
+            xv.kill()
+            sys.exit(1)
+
+
 def xdo(*args):
+    inside()
     subprocess.run(["xdotool", *args], env=env, check=True)
 
 
@@ -180,7 +197,7 @@ for side, base, sep in ((0, LB, "/"), (1, RB, "/")):
         key("Escape")
         until(f"{at}: Escape closes the search", lambda: state[side]["search"] == "" and state[side]["found"] == "9")
         # A found file renamed in its place.
-        new = f"renamed-{view.lower()}.csv"
+        new = f"renamed-{view.lower()}.tmp"
         key("ctrl+f")
         typed("old" if n == 0 else "renamed")
         until(f"{at}: found to rename", lambda: state[side]["found"] == "1" and state[side]["running"] == "false")
@@ -190,10 +207,7 @@ for side, base, sep in ((0, LB, "/"), (1, RB, "/")):
         typed(new)
         key("Return")
         there = (lambda f: os.path.exists(f"{LB}/{f}")) if side == 0 else (lambda f: remote(f"[ -e {RB}/{f} ] && echo y || echo n").strip() == "y")
-        until(f"{at}: renamed in its own folder", lambda: there(f"alpha/deep/er/{new}"))
-        xdo("mousemove", "5", "5")
-        key("Escape")
-        press(f"files-path {side}") if f"files-path {side}" in probes else None
+        until(f"{at}: renamed in its own folder", lambda: there(f"beta/{new}"))
         key("Escape")
         until(f"{at}: the search is closed", lambda: state[side]["search"] == "")
     # A large folder: a key answers at once in every view.
@@ -224,14 +238,25 @@ for side, base, sep in ((0, LB, "/"), (1, RB, "/")):
     shot(f"large-{side}")
     key("BackSpace")
     until(f"side {side}: up again, the folder selected", lambda: path[side] == base and sel(side) == "many")
-# Delete a found file (the dialog asks), and copy a found one across.
+# A found file, copied across: into the folder open on the other side.
 press("files-row 0 zebra.txt", "click", "1")
 key("ctrl+f")
+typed("gateway-export")
+until("found to copy", lambda: state[0]["found"] == "1" and state[0]["running"] == "false")
+key("Return", "ctrl+c")
+press("files-row 1 beta", "click", "--repeat", "2", "--delay", "60", "1")
+until("the server's folder", lambda: path[1] == f"{RB}/beta")
+key("ctrl+v")
+until("copied into that folder, without the folders it was in", lambda: remote(f"[ -s {RB}/beta/gateway-export.csv ] && echo y || echo n").strip() == "y", 20)
+# A found file deleted, after the dialog asked.
+press("files-search 0", "click", "1")
+key("ctrl+a")
 typed("remove-me")
 until("found to delete", lambda: state[0]["found"] == "1" and state[0]["running"] == "false")
 key("Return", "Delete")
 time.sleep(1)
 shot("delete")
+until("nothing goes before the answer", lambda: os.path.exists(f"{LB}/beta/remove-me.tmp"))
 app.terminate()
 xv.terminate()
 shutil.rmtree(LB, ignore_errors=True)
