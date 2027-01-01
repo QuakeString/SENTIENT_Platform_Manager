@@ -106,22 +106,23 @@ fn version_out(program: &str) -> Option<String> {
     Path::new(program).is_file().then(|| out(program, &["--version"])).flatten()
 }
 
+/// This computer's unit names, one a line. From the unit files themselves:
+/// for `systemctl list-unit-files` systemd reads every unit (0.4 s of its
+/// time with 350 units), and this is asked every few seconds. In the
+/// Flatpak those folders are the sandbox's, so systemd, which is reached on
+/// the computer itself, is asked there.
+fn unit_names(flatpak: bool, listed: impl FnOnce() -> String, files: impl FnOnce() -> String) -> String {
+    if flatpak { listed() } else { files() }
+}
+
 /// The gateway's systemd unit: the package's, or one written by hand that
 /// runs the gateway's program.
 pub fn found_unit() -> Option<Found> {
-    // From the unit files themselves, not `systemctl list-unit-files`: that
-    // has systemd read every unit of the computer (0.4 s of its time with
-    // 350 units), and this is asked again every few seconds.
-    let mut units = Vec::new();
-    for dir in UNIT_DIRS {
-        let Ok(rd) = std::fs::read_dir(dir) else { continue };
-        let names = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>().join("\n");
-        for u in candidates(&names) {
-            if !units.contains(&u) {
-                units.push(u);
-            }
-        }
-    }
+    let mut units = candidates(&unit_names(
+        crate::sys::in_flatpak(),
+        || out("systemctl", &["list-unit-files", "--type=service", "--no-legend", "--no-pager"]).unwrap_or_default(),
+        || UNIT_DIRS.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned() + "\n").collect(),
+    ));
     // Unit files that name the program, whatever the unit is called.
     for dir in UNIT_DIRS {
         let Ok(rd) = std::fs::read_dir(dir) else { continue };
@@ -133,7 +134,8 @@ pub fn found_unit() -> Option<Found> {
         }
     }
     // The package's unit first.
-    units.sort_by_key(|u| u != UNIT);
+    units.sort_by(|a, b| (a != UNIT, a).cmp(&(b != UNIT, b)));
+    units.dedup();
     units.into_iter().find_map(|unit| {
         let exec = out("systemctl", &["show", "-p", "ExecStart", "--value", &unit])?;
         let program = exec_program(&exec)?;
@@ -940,6 +942,15 @@ systemd-journald.service                     static          -\n\
 sshd.service                                 disabled        disabled\n";
     const JOURNAL_EXEC: &str = "{ path=/usr/lib/systemd/systemd-journal-gatewayd ; argv[]=/usr/lib/systemd/systemd-journal-gatewayd ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }";
     const OUR_EXEC: &str = "{ path=/usr/bin/sentient-gateway ; argv[]=/usr/bin/sentient-gateway ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }";
+
+    /// In the Flatpak the unit folders are the sandbox's: systemd is asked.
+    #[test]
+    fn the_flatpak_asks_systemd_for_the_units() {
+        let listed = || "sentient-gateway.service enabled enabled\n".to_string();
+        let files = || "cups.service\nst-gw-2.service\n".to_string();
+        assert_eq!(super::candidates(&super::unit_names(true, listed, || unreachable!("the sandbox's files"))), ["sentient-gateway.service"]);
+        assert_eq!(super::candidates(&super::unit_names(false, || unreachable!("systemd"), files)), ["st-gw-2.service"]);
+    }
 
     #[test]
     fn the_journal_gateway_is_not_ours() {
