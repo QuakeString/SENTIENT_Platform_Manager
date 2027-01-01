@@ -445,6 +445,7 @@ pub fn update(sink: &ProgressFn, version: &str) -> Result<(), String> {
         let image = format!("{IMAGE}:{version}");
         sink(Progress::Step { name: format!("Pulling {image}") });
         super::run_stream(sink, &format!("docker pull {}", super::shell_quote(&image)))?;
+        crate::cancel::close()?;
         let found: Vec<SerialDevice> = serial_devices();
         let spec = update_spec(&current, &image, &image_env(&current.image), &found);
         recreate_container(sink, &spec, None, &format!("Starting Sentient Gateway {version}"), &format!("on {image}"))?;

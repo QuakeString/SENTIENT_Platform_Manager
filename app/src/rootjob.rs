@@ -25,6 +25,25 @@ pub fn needed(record: &InstallationRecord) -> bool {
     cfg!(target_os = "linux") && record.engine == Engine::Native && !is_root()
 }
 
+/// The file that cancels one root job: a name of its own in the temporary
+/// folder, removed when the job ended.
+struct CancelFile(std::path::PathBuf);
+
+impl CancelFile {
+    fn new() -> Self {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        CancelFile(std::env::temp_dir().join(format!("spm-cancel-{}-{n}-{t:x}", std::process::id())))
+    }
+}
+
+impl Drop for CancelFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// Run `--job <args>` as root, forwarding its progress to `sink`. Returns the
 /// job's log lines (for jobs that answer with data, like `kept`).
 pub fn run(args: &[String], sink: &ProgressFn) -> Result<Vec<String>, String> {
@@ -52,6 +71,22 @@ pub fn run_with_input(args: &[String], input: Option<&str>, sink: &ProgressFn) -
     if !sentient_installer_core::delta::enabled() {
         argv.push(sentient_installer_core::delta::OFF_ARG.into());
     }
+    // A job that can be cancelled: root's process looks for this file (it
+    // only asks whether it is there), and says when it is too late.
+    let token = sentient_installer_core::cancel::current();
+    let stop = match &token {
+        Some(t) => {
+            sentient_installer_core::cancel::check()?;
+            t.is_open().then(CancelFile::new)
+        }
+        None => None,
+    };
+    if let (Some(t), Some(f)) = (&token, &stop) {
+        argv.push(format!("{}{}", sentient_installer_core::cancel::FILE_ARG, f.0.display()));
+        let path = f.0.clone();
+        t.when_requested(move || std::fs::write(&path, "").is_ok());
+    }
+    let sink = &sentient_installer_core::cancel::watch(sink);
     let mut lines = Vec::new();
     let mut failure = None;
     let mut stderr = String::new();
@@ -70,7 +105,9 @@ pub fn run_with_input(args: &[String], input: Option<&str>, sink: &ProgressFn) -
             Stream::Out => match serde_json::from_str::<Progress>(&line) {
                 Ok(Progress::Error { message }) => failure = Some(message),
                 Ok(Progress::Log { line }) => {
-                    lines.push(line.clone());
+                    if line != sentient_installer_core::cancel::MARK {
+                        lines.push(line.clone());
+                    }
                     sink(Progress::Log { line });
                 }
                 Ok(p) => sink(p),

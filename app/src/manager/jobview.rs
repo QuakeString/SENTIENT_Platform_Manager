@@ -42,7 +42,9 @@ pub enum Cancel {
     /// It can stop: what Cancel does.
     Can(Rc<dyn Fn(&mut Window, &mut App)>),
     /// It cannot stop safely: Cancel disabled, the reason in its tooltip.
-    Cannot(&'static str),
+    Cannot(SharedString),
+    /// Asked for; the job stops in a moment.
+    Asked,
     /// Nothing to stop from here (a server restarting): "Hide" leaves the
     /// view, the job goes on in the progress chip.
     Hide(Rc<dyn Fn(&mut Window, &mut App)>),
@@ -57,17 +59,49 @@ pub struct JobView {
     result: Option<AnyElement>,
     extra: Vec<AnyElement>,
     actions: Vec<AnyElement>,
-    cancel: Cancel,
+    /// The page's own; None: the job's (`Job::set_cancellable`).
+    cancel: Option<Cancel>,
     hide_line: Option<fn(&str) -> bool>,
     /// The job stopped on purpose and goes on later (Windows restarts):
     /// what its stopped step says instead of a failure.
     paused: Option<SharedString>,
 }
 
+/// The Cancel of `job` as its run stands: on until its point of no return
+/// (sentient_installer_core::cancel), then off with the reason.
+pub fn cancel_of(job: &Entity<Job>, cx: &App) -> Cancel {
+    let Some(t) = job.read(cx).cancel_token() else {
+        return Cancel::Cannot(t!("This job cannot be stopped half-way without leaving SENTIENT in between; it puts things back itself when a step fails.").into());
+    };
+    if t.is_open() {
+        let job = job.clone();
+        return Cancel::Can(Rc::new(move |_, cx| job.update(cx, |j, cx| j.request_cancel(cx))));
+    }
+    if t.is_cancelled() {
+        return Cancel::Asked;
+    }
+    Cancel::Cannot(t.why().map(Into::into).unwrap_or_else(|| t!("It can no longer be cancelled: the new version is being put in place.").into()))
+}
+
+/// The Cancel button.
+pub fn cancel_button(id: &str, cancel: Cancel) -> AnyElement {
+    let button = ui::button(SharedString::from(format!("{id}-cancel"))).outline();
+    match cancel {
+        Cancel::Can(on) => button.label(t!("Cancel")).on_click(move |_, w, cx| on(w, cx)).into_any_element(),
+        Cancel::Asked => button.label(t!("Cancelling…")).loading(true).disabled(true).into_any_element(),
+        Cancel::Cannot(why) => div()
+            .id(SharedString::from(format!("{id}-cancel-why")))
+            .child(button.label(t!("Cancel")).disabled(true))
+            .tooltip(crate::ui::tooltip(why))
+            .into_any_element(),
+        Cancel::Hide(on) => ui::button(SharedString::from(format!("{id}-hide"))).outline().label(t!("Hide")).on_click(move |_, w, cx| on(w, cx)).into_any_element(),
+    }
+}
+
 impl JobView {
     /// `title` names the action ("Backing up DEV-01").
     pub fn new(id: &'static str, title: impl Into<String>, job: &Entity<Job>) -> Self {
-        Self { id, title: title.into(), job: job.clone(), pill: None, result: None, extra: Vec::new(), actions: Vec::new(), cancel: Cancel::Cannot(t!("This job cannot be stopped half-way without leaving SENTIENT in between; it puts things back itself when a step fails.")), hide_line: None, paused: None }
+        Self { id, title: title.into(), job: job.clone(), pill: None, result: None, extra: Vec::new(), actions: Vec::new(), cancel: None, hide_line: None, paused: None }
     }
 
     /// A pill of the page's own ("Rolled back") instead of Running/Done/Failed.
@@ -103,7 +137,7 @@ impl JobView {
     }
 
     pub fn cancel(mut self, cancel: Cancel) -> Self {
-        self.cancel = cancel;
+        self.cancel = Some(cancel);
         self
     }
 
@@ -119,7 +153,10 @@ impl JobView {
         let state = job.state().clone();
         let running = matches!(state, JobState::Running);
         let warning = job.warning().map(|(m, _)| m.clone()).filter(|_| matches!(state, JobState::Done(_)));
+        // Cancelled: nothing failed, and nothing is red.
+        let cancelled = job.was_cancelled();
         let (pill, tone) = self.pill.clone().unwrap_or(match &state {
+            JobState::Failed(_) if cancelled => (t!("Cancelled").into(), Tone::Neutral),
             JobState::Running | JobState::Idle => (t!("Running").into(), Tone::Neutral),
             JobState::Done(_) if warning.is_some() => (t!("Done").into(), Tone::Warn),
             JobState::Done(_) => (t!("Done").into(), Tone::Good),
@@ -150,6 +187,7 @@ impl JobView {
         };
         let bar_color = match &state {
             JobState::Done(_) => theme.success_foreground,
+            JobState::Failed(_) if cancelled => theme.muted_foreground,
             JobState::Failed(_) if paused.is_none() => theme.danger,
             _ => theme.primary,
         };
@@ -159,6 +197,10 @@ impl JobView {
             if let (Some(next), RowState::Failed) = (&paused, r.state) {
                 let time = r.time().map(clock).unwrap_or_default();
                 return step_row(theme, self.id, i, RowState::Pending, r.step.name.clone(), next.to_string(), time);
+            }
+            if cancelled && r.state == RowState::Failed {
+                let time = r.time().map(clock).unwrap_or_default();
+                return step_row(theme, self.id, i, RowState::Pending, r.step.name.clone(), t!("Cancelled").to_string(), time);
             }
             let sub = match r.state {
                 RowState::Running => {
@@ -190,6 +232,7 @@ impl JobView {
                     .into_any_element(),
                 None => ui::outcome(theme, Tone::Good, m.to_string()).into_any_element(),
             }),
+            (JobState::Failed(m), None) if cancelled => Some(ui::outcome(theme, Tone::Neutral, m.to_string()).into_any_element()),
             (JobState::Failed(m), None) => {
                 let (head, detail) = crate::remote::split_failure(m);
                 // What went wrong and the fix, when it was diagnosed.
@@ -206,17 +249,7 @@ impl JobView {
         };
         let mut foot: Vec<AnyElement> = Vec::new();
         if running {
-            match self.cancel {
-                Cancel::Can(on) => foot.push(ui::button(SharedString::from(format!("{}-cancel", self.id))).outline().label(t!("Cancel")).on_click(move |_, w, cx| on(w, cx)).into_any_element()),
-                Cancel::Cannot(why) => foot.push(
-                    div()
-                        .id(SharedString::from(format!("{}-cancel-why", self.id)))
-                        .child(ui::button(SharedString::from(format!("{}-cancel", self.id))).outline().label(t!("Cancel")).disabled(true))
-                        .tooltip(crate::ui::tooltip(why))
-                        .into_any_element(),
-                ),
-                Cancel::Hide(on) => foot.push(ui::button(SharedString::from(format!("{}-hide", self.id))).outline().label(t!("Hide")).on_click(move |_, w, cx| on(w, cx)).into_any_element()),
-            }
+            foot.push(cancel_button(self.id, self.cancel.unwrap_or_else(|| cancel_of(&self.job, cx))));
         } else {
             foot.extend(self.actions);
         }

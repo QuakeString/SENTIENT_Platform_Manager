@@ -718,9 +718,9 @@ fn resolve(inst: &Instance) -> Result<Agent, String> {
         let ours = reuse::AgentInfo::this();
         let theirs = match kind.as_str() {
             "same" => ours.clone(),
-            "newer" => reuse::AgentInfo { version: "0.9.0".into(), commit: "1234567".into(), protocol: PROTOCOL + 1, window: true, delta: false },
+            "newer" => reuse::AgentInfo { version: "0.9.0".into(), commit: "1234567".into(), protocol: PROTOCOL + 1, window: true, delta: false, cancel: false },
             "old" => reuse::AgentInfo::default(),
-            _ => reuse::AgentInfo { version: "0.8.0-rc11".into(), commit: "1234567".into(), protocol: PROTOCOL, window: true, delta: false },
+            _ => reuse::AgentInfo { version: "0.8.0-rc11".into(), commit: "1234567".into(), protocol: PROTOCOL, window: true, delta: false, cancel: false },
         };
         let path = if is_windows(inst) { r"C:\Program Files\SENTIENT Platform Manager\SENTIENT Platform Manager.exe".to_string() } else { REMOTE_SPM.to_string() };
         reuse::remember(&inst.id, Some(reuse::Installed { path: path.clone(), info: theirs.clone() }));
@@ -1961,12 +1961,50 @@ pub fn start_job(inst: &Instance, args: &[&str]) -> Result<String, String> {
     start_job_as(inst, args, None)
 }
 
+/// Whether the agent that does `inst`'s jobs knows the cancel file
+/// (after a [`deploy`] that went well).
+pub fn knows_cancel(inst: &Instance) -> bool {
+    !matches!(reuse::found(&inst.id), Some(i) if reuse::usable(&inst.id, &i.info) && !i.info.cancel)
+}
+
+/// [`start_job`] for an update that can be cancelled from here until its
+/// point of no return: this thread's token then reaches it (a file beside
+/// its log), and [`follow`] learns when it is too late.
+pub fn start_cancellable(inst: &Instance, args: &[&str]) -> Result<String, String> {
+    use sentient_installer_core::cancel;
+    let Some(token) = cancel::current() else { return start_job(inst, args) };
+    cancel::check()?;
+    let id = start_with(inst, args, None, true)?;
+    let (inst, job) = (inst.clone(), id.clone());
+    token.when_requested(move || {
+        if is_windows(&inst) {
+            win::cancel_job(&inst, &job)
+        } else {
+            sudo_run(&inst, &format!("[ -e {REMOTE_JOBS}/{job}.log ] && touch {REMOTE_JOBS}/{job}.cancel"), None)
+                .or_else(|_| run(&inst, &format!("touch \"{USER_JOBS}/{job}.cancel\""), None))
+                .map(|_| ())
+        }
+        .is_ok()
+    });
+    Ok(id)
+}
+
 /// [`start_job`], its id ending in `-<tag>`: a window opened later knows
 /// from the running job's id what it is (crate::remote::install::JOB_TAG).
 pub fn start_job_as(inst: &Instance, args: &[&str], tag: Option<&str>) -> Result<String, String> {
+    start_with(inst, args, tag, false)
+}
+
+fn start_with(inst: &Instance, args: &[&str], tag: Option<&str>, cancel: bool) -> Result<String, String> {
     let args = &with_delta_setting(args, sentient_installer_core::delta::enabled(), reuse::other_version(&inst.id))[..];
     let id = job_id(chrono::Utc::now(), tag);
+    let file = |dir: &str| format!("{}{dir}{id}.cancel", sentient_installer_core::cancel::FILE_ARG);
+    let windows = cancel.then(|| file(&format!("{}\\", win::JOBS)));
+    let linux = cancel.then(|| file(&format!("{REMOTE_JOBS}/")));
+    // Beside its log, in the folder that job starts in.
+    let own = cancel.then(|| file("./"));
     if is_windows(inst) {
+        let args = &args.iter().copied().chain(windows.as_deref()).collect::<Vec<_>>()[..];
         let how = win_run_for(args, user_distro(inst).is_some());
         return win::start_job(inst, &id, args, how).map(|_| id);
     }
@@ -1975,8 +2013,9 @@ pub fn start_job_as(inst: &Instance, args: &[&str], tag: Option<&str>) -> Result
     if !busy.trim().is_empty() {
         return Err(t!("Another job is still running on this server. Wait until it ends.").into());
     }
-    let quoted: Vec<String> = args.iter().map(|a| format!("'{}'", a.replace('\'', ""))).collect();
     let system = run(inst, &format!("{} [ -x $A ] && echo \"$A\" || echo no", pick_system_agent()), None)?.trim().to_string();
+    let last = if system != "no" { &linux } else { &own };
+    let quoted: Vec<String> = args.iter().copied().chain(last.as_deref()).map(|a| format!("'{}'", a.replace('\'', ""))).collect();
     if system != "no" {
         sudo_run(
             inst,
@@ -2035,7 +2074,7 @@ pub(crate) fn ended_as(out: &str) -> Result<(), String> {
 /// Follow a job's progress until it ends, reconnecting when the connection
 /// drops (the job keeps running there). Blocking.
 pub fn follow(inst: &Instance, id: &str, sink: &ProgressFn) -> Result<(), String> {
-    let sink = &watch_needs_pg_admin(inst, sink);
+    let sink = &sentient_installer_core::cancel::watch(&watch_needs_pg_admin(inst, sink));
     if is_windows(inst) {
         return win::follow(inst, id, sink);
     }
@@ -2810,7 +2849,13 @@ mod win {
 
     pub const DIR: &str = r"C:\ProgramData\SENTIENT\Platform Manager\remote";
     pub const EXE: &str = r"C:\ProgramData\SENTIENT\Platform Manager\remote\sentient-platform-manager.exe";
-    const JOBS: &str = r"C:\ProgramData\SENTIENT\Platform Manager\remote\jobs";
+    pub(super) const JOBS: &str = r"C:\ProgramData\SENTIENT\Platform Manager\remote\jobs";
+
+    /// The running job `id` is to stop, if it still can
+    /// (sentient_installer_core::cancel).
+    pub fn cancel_job(inst: &Instance, id: &str) -> Result<(), String> {
+        ps(inst, &format!("Set-Content -Encoding ascii '{JOBS}\\{id}.cancel' ''")).map(|_| ())
+    }
 
     /// The program each Windows instance's jobs run with, as last resolved
     /// (crate::remote::resolve): this Platform Manager's own copy at EXE,

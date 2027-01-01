@@ -792,7 +792,22 @@ fn reset_docker_access() {
 fn run(sink: &ProgressFn, bash: &str) -> Result<(), String> {
     let (prog, args) = shell_args(bash);
     let argrefs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    match shell_output(&prog, &argrefs, RUN_LIMIT) {
+    told(sink, bash, &prog, shell_output(&prog, &argrefs, RUN_LIMIT))
+}
+
+/// [`run`] for a step that takes as long as it takes and that a Cancel
+/// stops (an image pull): what it printed is in the error too.
+fn run_stoppable(sink: &ProgressFn, bash: &str) -> Result<(), String> {
+    let (prog, args) = shell_args(bash);
+    let argrefs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    let answer = if left_out(&argrefs) { None } else { sys::output_tracked(&prog, &argrefs) };
+    crate::cancel::check()?;
+    told(sink, bash, &prog, answer)
+}
+
+/// What a command printed, in the log, and how it ended.
+fn told(sink: &ProgressFn, bash: &str, prog: &str, answer: Option<(bool, Vec<u8>, Vec<u8>)>) -> Result<(), String> {
+    match answer {
         Some((ok, out, err)) => {
             exec::emit(sink, &out);
             exec::emit(sink, &err);

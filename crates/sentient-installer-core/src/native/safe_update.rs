@@ -404,6 +404,8 @@ pub fn safe_update(sink: ProgressFn, cfg: &NativeConfig, staging: &Path, opts: &
         return Err(format!("{} does not hold a SENTIENT package (bin/{server})", staging.display()));
     }
 
+    // Nothing has been changed until here: a Cancel is obeyed up to this line.
+    crate::cancel::close()?;
     if let Err(e) = stop_server(&sink, cfg) {
         start_service();
         return Err(e);

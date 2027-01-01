@@ -44,6 +44,10 @@ pub struct AgentInfo {
     /// It applies a delta update of itself (`--job apply-delta`, crate::remote::delta).
     #[serde(default)]
     pub delta: bool,
+    /// A running update there can be cancelled from here
+    /// (sentient_installer_core::cancel::FILE_ARG).
+    #[serde(default)]
+    pub cancel: bool,
 }
 
 impl AgentInfo {
@@ -55,6 +59,7 @@ impl AgentInfo {
             protocol: PROTOCOL,
             window: cfg!(feature = "gui"),
             delta: true,
+            cancel: true,
         }
     }
 }
@@ -301,7 +306,7 @@ mod tests {
     }
 
     fn info(v: &str, p: u32) -> AgentInfo {
-        AgentInfo { version: v.into(), commit: "abc1234".into(), protocol: p, window: true, delta: false }
+        AgentInfo { version: v.into(), commit: "abc1234".into(), protocol: p, window: true, delta: false, cancel: false }
     }
 
     #[test]

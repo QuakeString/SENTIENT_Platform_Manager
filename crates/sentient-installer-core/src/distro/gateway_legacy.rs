@@ -360,6 +360,7 @@ pub fn update(sink: &ProgressFn, version: &str) -> Result<String, String> {
     // Before anything changes: the image, and the backup.
     step(format!("Pulling {}", p.run.image));
     super::run_stream(sink, &format!("docker pull {}", q(&p.run.image)))?;
+    crate::cancel::close()?;
     if let Some((m, vol)) = &p.backup {
         step(format!("Backing up the gateway's configuration to the volume {vol}"));
         sh(&format!("docker volume create {} >/dev/null", q(vol))).map_err(|e| format!("The backup volume could not be made: {e}. Nothing was changed."))?;

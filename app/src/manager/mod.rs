@@ -1728,6 +1728,8 @@ impl Manager {
         let mjob = self.manager_job.read(cx);
         let self_update = match mjob.state() {
             crate::jobs::JobState::Running => Some(Ok((mjob.steps().last().map(|s| crate::i18n::tr_dyn(s).to_string()), mjob.percent()))),
+            // Cancelled: the offer shows again.
+            crate::jobs::JobState::Failed(_) if mjob.was_cancelled() => None,
             crate::jobs::JobState::Failed(e) => Some(Err(e.to_string())),
             _ => None,
         };
@@ -1803,6 +1805,7 @@ impl Manager {
                                         .child(match step { Some(s) => format!("{head} · {s}"), None => head.clone() }),
                                 )
                                 .when_some(*percent, |r, p| r.child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(format!("{p:.0}%"))))
+                                .child(jobview::cancel_button("notice-manager", jobview::cancel_of(&self.manager_job, cx)))
                                 .child(crate::ui::probed(crate::ui::button("notice-manager-details").outline().label(t!("Details")).on_click(move |_, _, cx| update::SelfUpdateDetails::open(job.clone(), cx)))),
                         )
                         .child(div().h(px(4.)).rounded(px(2.)).bg(theme.border).child(div().h(px(4.)).rounded(px(2.)).bg(theme.primary).w(relative(pct / 100.))))

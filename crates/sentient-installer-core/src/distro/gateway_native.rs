@@ -396,7 +396,8 @@ pub fn install_command(format: Format, file: &str) -> String {
 }
 
 fn get(url: &str) -> Result<ureq::Response, String> {
-    crate::net::agent().get(url).set("User-Agent", "SENTIENT-Platform-Manager").call().map_err(|e| format!("download {url}: {e}"))
+    let url = url.to_string();
+    crate::cancel::wait(move || crate::net::agent().get(&url).set("User-Agent", "SENTIENT-Platform-Manager").call().map_err(|e| format!("download {url}: {e}")))
 }
 
 /// A folder of this process's own, gone when dropped. Readable by all: apt
@@ -426,7 +427,7 @@ impl Drop for WorkDir {
 fn fetch_checked(sink: &ProgressFn, offer: &Offer, asset: &crate::releases::Asset, sums: Option<&str>, dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
     let file = dir.join(&asset.name);
     let mut to = std::fs::File::create(&file).map_err(|e| format!("create {}: {e}", file.display()))?;
-    std::io::copy(&mut get(&asset.browser_download_url)?.into_reader(), &mut to).map_err(|e| format!("download {}: {e}", asset.name))?;
+    crate::cancel::copy(&mut crate::cancel::Reader::new(get(&asset.browser_download_url)?.into_reader()), &mut to).map_err(|e| format!("download {}: {e}", asset.name))?;
     drop(to);
     let listed = match sums {
         Some(text) => Some(gateway_package::sum_of(text, &asset.name).ok_or_else(|| format!("{} is not in the release's SHA256SUMS; it was not installed.", asset.name))?),
@@ -483,9 +484,7 @@ fn put_package(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
             fetch_checked(sink, offer, asset, sums.as_deref(), &dir.0)?
         }
     };
-    if crate::cancel::is_cancelled() {
-        return Err("Cancelled.".into());
-    }
+    crate::cancel::close()?;
     sink(Progress::Step { name: format!("Installing Sentient Gateway {}", offer.version) });
     crate::exec::stream(sink, "sh", &["-c", &install_command(package.format, &file.to_string_lossy())])
         .map_err(|e| format!("The gateway's package was not installed: the package manager stopped ({e}). Its messages are in the log."))

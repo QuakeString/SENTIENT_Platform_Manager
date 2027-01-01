@@ -96,6 +96,16 @@ pub fn local_estimate(moves: &[Move]) -> Result<Estimate, String> {
 /// Ok when moved; Err with the reason when it switched back (the outcome is
 /// in the log after move_data::OUTCOME_MARK either way).
 pub fn local_run(moves: &[Move], sink: ProgressFn) -> Result<(), String> {
+    // A Cancel is for this move only: not one from before, and not left for
+    // the jobs after it.
+    struct Flag;
+    impl Drop for Flag {
+        fn drop(&mut self) {
+            sentient_installer_core::cancel::reset();
+        }
+    }
+    sentient_installer_core::cancel::reset();
+    let _flag = Flag;
     let mut r = local_record()?;
     #[cfg(windows)]
     if r.engine == Engine::Native {

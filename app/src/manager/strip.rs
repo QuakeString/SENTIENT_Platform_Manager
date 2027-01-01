@@ -182,6 +182,13 @@ impl Strip {
         let state = job.read(cx).state().clone();
         match state {
             JobState::Running => {}
+            // Cancelled: nothing failed, so nothing in the bell and no dialog.
+            JobState::Failed(_) if job.read(cx).was_cancelled() => {
+                crate::bg_app::request_check();
+                cx.emit(JobEnded { instance: job.read(cx).instance().map(|i| i.0) });
+                self.job = None;
+                self._observe = None;
+            }
             JobState::Failed(m) if !self.opened_for_failure => {
                 crate::bg_app::request_check();
                 // The chip goes; the details open once, and the failure stays
@@ -582,6 +589,7 @@ impl Render for JobDetails {
         let state = match job.state() {
             JobState::Running => ui::outcome(&theme, Tone::Neutral, job.step_with_time().to_string()).into_any_element(),
             JobState::Done(m) => ui::outcome(&theme, Tone::Good, m.to_string()).into_any_element(),
+            JobState::Failed(m) if job.was_cancelled() => ui::outcome(&theme, Tone::Neutral, m.to_string()).into_any_element(),
             JobState::Failed(m) => {
                 let (head, detail) = crate::remote::split_failure(m);
                 // What went wrong and the fix, when it was diagnosed.
@@ -626,6 +634,7 @@ impl Render for JobDetails {
                     .gap(crate::ui::button_gap())
                     .justify_end()
                     .child(crate::ui::probed(crate::ui::button("job-details-copy").outline().label(t!("Copy")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))))
+                    .when(job.is_running() && job.cancel_token().is_some(), |r| r.child(crate::manager::jobview::cancel_button("job-details", crate::manager::jobview::cancel_of(&self.job, cx))))
                     .when_some(retry.clone(), |r, retry| {
                         r.child(crate::ui::probed(crate::ui::button("job-details-retry").outline().label(again).on_click(move |_, _, cx| {
                             crate::modal::close(cx);

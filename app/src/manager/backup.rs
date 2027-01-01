@@ -865,7 +865,7 @@ impl BackupPage {
             return None;
         }
         let mut view = crate::manager::jobview::JobView::new("bk-run", t!("Backing up to {folder}", folder = self.prefs.folder.display()), &self.backup)
-            .cancel(crate::manager::jobview::Cancel::Cannot(t!("A backup cannot be stopped half-way. SENTIENT keeps running while it is made.")));
+            .cancel(crate::manager::jobview::Cancel::Cannot(t!("A backup cannot be stopped half-way. SENTIENT keeps running while it is made.").into()));
         if let (JobState::Done(_), Some(m)) = (job.state(), &self.made) {
             let name = m.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             let whole = m.files.first().map(|(_, h, _)| h.clone()).unwrap_or_default();

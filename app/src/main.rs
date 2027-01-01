@@ -216,7 +216,14 @@ fn main() {
         if !off.is_empty() {
             sentient_installer_core::delta::set_enabled(false);
         }
-        std::process::exit(headless::run(&job));
+        // --cancel-file=<path>: the window that started the job cancels it
+        // with that file (sentient_installer_core::cancel).
+        let file = job.iter().find_map(|a| sentient_installer_core::cancel::file_arg(a));
+        let job: Vec<String> = job.into_iter().filter(|a| sentient_installer_core::cancel::file_arg(a).is_none()).collect();
+        std::process::exit(match file {
+            Some(f) => headless::run_cancellable(&job, f),
+            None => headless::run(&job),
+        });
     }
     #[cfg(not(feature = "gui"))]
     {
