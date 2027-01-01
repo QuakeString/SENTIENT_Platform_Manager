@@ -584,6 +584,29 @@
       ]
     },
     {
+      "name": "Cameras",
+      "settings": [
+        {
+          "env": "SENTIENT_VIDEO_ENABLED",
+          "label": "Cameras",
+          "default": "false",
+          "help": "Shows live CCTV pictures on dashboards. Adds SENTIENT's video relay to the installation and opens port 8189 (UDP and TCP) for the pictures. Off: nothing extra runs."
+        },
+        {
+          "env": "SENTIENT_VIDEO_PUBLIC_HOST",
+          "label": "Address browsers use for video",
+          "default": "",
+          "help": "The address of this server as browsers reach it, when it differs from the address in the browser's address bar (behind NAT or a proxy). Empty: the address in the address bar."
+        },
+        {
+          "env": "SENTIENT_VIDEO_SCAN_RANGES",
+          "label": "Networks Find cameras scans",
+          "default": "",
+          "help": "IP ranges Find cameras searches, such as 192.168.10.0/24, separated by commas. Empty: the server's own networks."
+        }
+      ]
+    },
+    {
       "name": "Advanced",
       "settings": [
         {

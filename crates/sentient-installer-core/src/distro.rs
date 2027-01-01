@@ -42,6 +42,27 @@ const ROOTFS_URL: &str =
 const PG_IMAGE_STOCK: &str = "postgres:18-alpine";
 const PG_IMAGE_TIMESCALE: &str = "timescale/timescaledb:2.26.1-pg18";
 const CH_IMAGE: &str = "clickhouse/clickhouse-server:24.8-alpine";
+/// The video relay SENTIENT's cameras go through (only with Cameras on).
+const VIDEO_IMAGE: &str = "bluenviron/mediamtx:1.22.1";
+
+/// The Settings switch that turns cameras on (SENTIENT reads it too).
+pub const CAMERAS_ENV: &str = "SENTIENT_VIDEO_ENABLED";
+/// The relay's WebRTC media port (UDP and TCP), published for browsers.
+pub const VIDEO_MEDIA_PORT: u16 = 8189;
+
+/// Whether the Cameras switch is on: the relay joins the stack.
+pub fn cameras_on(cfg: &DeployConfig) -> bool {
+    cfg.tuning.extra_env.iter().any(|e| e.name == CAMERAS_ENV && e.value.trim().eq_ignore_ascii_case("true"))
+}
+
+/// The password SENTIENT uses on the relay's API. The API is reachable
+/// only inside the stack's network; derived from the database password so
+/// it is not a well-known value and needs no field of its own.
+fn video_relay_password(cfg: &DeployConfig) -> String {
+    use sha2::Digest as _;
+    let d = sha2::Sha256::digest(format!("sentient-video-relay:{}", cfg.db_password).as_bytes());
+    d.iter().take(12).map(|b| format!("{b:02x}")).collect()
+}
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -432,6 +453,11 @@ fn app_env(cfg: &DeployConfig) -> Vec<(String, String)> {
     env.push(("LICENSE_SERVER_URL".into(), cfg.license_server_url.clone()));
     env.push(("REPORT_OUTPUT_DIR".into(), "/var/lib/sentient/reports".into()));
     env.push(("VC_REPOS_PATH".into(), "/var/lib/sentient/vc-repos".into()));
+    if cameras_on(cfg) {
+        env.push(("SENTIENT_VIDEO_RELAY_URL".into(), "http://st-video".into()));
+        env.push(("SENTIENT_VIDEO_RELAY_PASSWORD".into(), video_relay_password(cfg)));
+        env.push(("SENTIENT_VIDEO_MEDIA_PORT".into(), VIDEO_MEDIA_PORT.to_string()));
+    }
     env.extend(stack::tuning_env(&cfg.tuning));
     // Later entries win (an operator's extra variable replaces the value
     // the engine derived): a key written twice is invalid YAML.
@@ -485,6 +511,36 @@ fn volume_def(key: &str, name: &str, place: Option<&String>) -> String {
     if let Some(dir) = place {
         y.push_str(&format!("    driver: local\n    driver_opts:\n      type: none\n      o: bind\n      device: {}\n", yq(dir)));
     }
+    y
+}
+
+/// The video relay (MediaMTX), as `docker/docker-compose.*.yml` describe
+/// it under the `cameras` profile: cameras are pulled on demand, browsers
+/// reach it only through SENTIENT (signalling) and the media port.
+fn video_service(cfg: &DeployConfig) -> String {
+    let n = cfg.names();
+    let mut y = format!("  st-video:\n    image: {}\n    container_name: {}-video\n    restart: always\n", yq(VIDEO_IMAGE), n.app);
+    y.push_str("    logging:\n      driver: \"json-file\"\n      options:\n        max-size: \"20m\"\n        max-file: \"3\"\n");
+    y.push_str("    environment:\n");
+    let pw = video_relay_password(cfg);
+    for (k, v) in [
+        ("MTX_API", "yes"),
+        ("MTX_AUTHINTERNALUSERS_0_USER", "sentient"),
+        ("MTX_AUTHINTERNALUSERS_0_PASS", pw.as_str()),
+        ("MTX_AUTHINTERNALUSERS_0_PERMISSIONS_0_ACTION", "api"),
+        ("MTX_AUTHINTERNALUSERS_0_PERMISSIONS_1_ACTION", "read"),
+        ("MTX_AUTHINTERNALUSERS_0_PERMISSIONS_2_ACTION", "playback"),
+        ("MTX_RTMP", "no"),
+        ("MTX_SRT", "no"),
+        ("MTX_MOQ", "no"),
+        ("MTX_RTSPTRANSPORTS", "tcp"),
+        ("MTX_HLSVARIANT", "lowLatency"),
+        ("MTX_WEBRTCLOCALUDPADDRESS", ":8189"),
+        ("MTX_WEBRTCLOCALTCPADDRESS", ":8189"),
+    ] {
+        y.push_str(&format!("      {k}: {}\n", yq(v)));
+    }
+    y.push_str(&format!("    ports:\n      - \"{p}:8189/udp\"\n      - \"{p}:8189/tcp\"\n\n", p = VIDEO_MEDIA_PORT));
     y
 }
 
@@ -556,6 +612,11 @@ pub fn compose(cfg: &DeployConfig) -> String {
         "    ports:\n      - \"{}:8080\"\n      - \"{}:1883\"\n      - \"{}:8883\"\n      - \"{}:5683/udp\"\n      - \"{}:5684/udp\"\n\n",
         cfg.http_port, cfg.mqtt_port, cfg.mqtts_port, cfg.coap_port, cfg.coaps_port
     ));
+
+    // ---- video relay (Cameras on) ----
+    if cameras_on(cfg) {
+        y.push_str(&video_service(cfg));
+    }
 
     // ---- volumes: names pinned so every invocation attaches the same data ----
     y.push_str("volumes:\n");
@@ -1439,6 +1500,10 @@ pub const KEEPALIVE_TASK: &str = "SENTIENT Docker";
 /// own localhost only). UDP (CoAP) cannot be forwarded this way.
 pub fn forwarded_ports(cfg: &DeployConfig) -> Vec<u16> {
     let mut v = vec![cfg.http_port, cfg.mqtt_port, cfg.mqtts_port];
+    // WebRTC over TCP (netsh forwards TCP only; UDP needs mirrored WSL).
+    if cameras_on(cfg) {
+        v.push(VIDEO_MEDIA_PORT);
+    }
     v.retain(|p| *p > 0);
     v.dedup();
     v
@@ -2724,6 +2789,30 @@ mod tests {
         let old: DeployConfig = serde_json::from_str("{}").unwrap();
         assert!(!old.db_loopback);
         assert!(compose(&old).contains("- \"5432:5432\""));
+    }
+
+    /// The Cameras switch adds the video relay, tells SENTIENT where it is
+    /// and forwards its TCP media port; off, the stack is as before.
+    #[test]
+    fn cameras_switch_adds_the_video_relay() {
+        let mut cfg = DeployConfig::default();
+        let off = compose(&cfg);
+        assert!(!off.contains("st-video") && !off.contains("SENTIENT_VIDEO_RELAY"));
+        assert!(!forwarded_ports(&cfg).contains(&VIDEO_MEDIA_PORT));
+        cfg.tuning.extra_env.push(EnvVar { name: CAMERAS_ENV.into(), value: "true".into() });
+        let on = compose(&cfg);
+        assert!(on.contains("  st-video:\n") && on.contains("container_name: sentient-video"), "{on}");
+        assert!(on.contains("- \"8189:8189/udp\"") && on.contains("- \"8189:8189/tcp\""));
+        assert!(on.contains("SENTIENT_VIDEO_RELAY_URL: \"http://st-video\""));
+        assert!(on.contains("SENTIENT_VIDEO_ENABLED: \"true\""));
+        // SENTIENT and the relay share the one derived password.
+        let pw = video_relay_password(&cfg);
+        assert_eq!(pw.len(), 24);
+        assert!(on.contains(&format!("SENTIENT_VIDEO_RELAY_PASSWORD: \"{pw}\"")));
+        assert!(on.contains(&format!("MTX_AUTHINTERNALUSERS_0_PASS: \"{pw}\"")));
+        assert!(forwarded_ports(&cfg).contains(&VIDEO_MEDIA_PORT));
+        // The service sits before the top-level volumes.
+        assert!(on.find("  st-video:").unwrap() < on.find("\nvolumes:").unwrap());
     }
 
     #[test]
