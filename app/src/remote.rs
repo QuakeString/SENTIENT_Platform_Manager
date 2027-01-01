@@ -609,6 +609,24 @@ pub fn sftp_command(inst: &Instance, admin: bool) -> (Command, Option<String>) {
     (c, pw)
 }
 
+/// An ssh command that runs a shell script on a Linux server, as the
+/// account or (`admin`) through sudo; its password, when one is kept, goes
+/// first on standard input.
+pub fn shell_command(inst: &Instance, script: &str, admin: bool) -> (Command, Option<String>) {
+    let sh = format!("sh -c '{}'", script.replace('\'', "'\\''"));
+    if admin && inst.user != "root" {
+        let pw = sudo_password(inst);
+        (ssh(inst, &format!("{}{sh}", sudo(inst, pw.is_some())), None), pw)
+    } else {
+        (ssh(inst, &sh, None), None)
+    }
+}
+
+/// An ssh command that runs a PowerShell script on a Windows server.
+pub fn powershell_command(inst: &Instance, script: &str) -> Command {
+    ssh(inst, &winshell::encoded(script), None)
+}
+
 /// A Windows server's SFTP path (`/C:/Users/x`) as Windows names it
 /// (`C:/Users/x`): Remove-Item took the leading `/` for a drive "/C" and
 /// deleting failed (rc6 build 5 VM). Other paths stay as they are.

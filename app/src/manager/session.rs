@@ -33,6 +33,9 @@ pub struct Session {
     /// Files: each pane's Size, Modified and Owner column widths.
     #[serde(default)]
     pub files_cols: Option<[[f32; 3]; 2]>,
+    /// Files: each pane's view (0 details, 1 list, 2 grid).
+    #[serde(default)]
+    pub files_views: Option<[u8; 2]>,
     /// Files: the last folder open per place ("local" or an instance id).
     #[serde(default)]
     pub files_dirs: std::collections::BTreeMap<String, String>,
@@ -103,6 +106,24 @@ pub fn set_files(split: f32, cols: [[f32; 3]; 2]) {
         }
         s.saved = Some(s.current.clone());
         s.written = Some(Instant::now());
+    });
+}
+
+/// Files: how each pane shows its items (written at once).
+pub fn set_files_views(views: [u8; 2]) {
+    let (split, cols) = with(|s| {
+        s.current.files_views = Some(views);
+        (s.current.files_split.unwrap_or(0.5), s.current.files_cols)
+    });
+    if let Some(cols) = cols {
+        return set_files(split, cols);
+    }
+    with(|s| {
+        if let Ok(t) = serde_json::to_string_pretty(&s.current) {
+            let _ = std::fs::create_dir_all(crate::updates::prefs_dir());
+            let _ = std::fs::write(path(), t);
+        }
+        s.saved = Some(s.current.clone());
     });
 }
 
