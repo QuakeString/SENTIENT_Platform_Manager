@@ -1063,8 +1063,10 @@ impl Render for LogView {
                     .relative()
                     .when(fill, |p| p.h(px(FILL_MIN_H)).flex_grow(1.).flex_shrink_0())
                     .when(!fill, |p| p.h(px(DIALOG_H)))
-                    .child(ui::scroll_y_with(
-                ui::panel(&theme)
+                    // The padding is the box's, not the list's: a padded scroll
+                    // area scrolls by its padding even when everything fits.
+                    .child(ui::panel(&theme).size_full().gap_0().py_2().pl_2().pr_0().child(div().flex_1().min_h_0().w_full().child(ui::scroll_y_with(
+                div().flex().flex_col()
                     .id("log-lines")
                     .track_focus(&self.focus)
                     .on_key_down(cx.listener(move |v, e: &KeyDownEvent, _, cx| {
@@ -1081,8 +1083,7 @@ impl Render for LogView {
                         }
                     }))
                     .size_full()
-                    .gap_0()
-                    .p_2()
+                    .pr_2()
                     .font_family(theme.mono_font_family.clone())
                     .text_size(px(12.5))
                     .when_some(self.error.clone().filter(|_| total == 0), |p, e| {
@@ -1098,7 +1099,7 @@ impl Render for LogView {
                     .children(rows)
                     .when(tail > 0., |p| p.child(div().flex_shrink_0().h(px(tail)))),
                     &self.scroll,
-                    )),
+                    )))),
             )
     }
 }

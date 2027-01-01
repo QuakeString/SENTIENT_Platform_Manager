@@ -860,9 +860,9 @@ mod tests {
     fn closing_running_sessions_asks_with_their_count() {
         assert_eq!(end_question(0, false), None);
         assert_eq!(end_question(0, true), None);
-        assert_eq!(end_question(1, false).as_deref(), Some("End 1 running terminal session?"));
-        assert_eq!(end_question(2, false).as_deref(), Some("End 2 running terminal sessions?"));
-        assert_eq!(end_question(1, true).as_deref(), Some("End this terminal session?"));
+        assert_eq!(end_question(1, false).as_deref(), Some("End 1 running terminal session"));
+        assert_eq!(end_question(2, false).as_deref(), Some("End 2 running terminal sessions"));
+        assert_eq!(end_question(1, true).as_deref(), Some("End this terminal session"));
     }
 
     #[test]
