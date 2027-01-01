@@ -924,14 +924,14 @@ impl UpdatePage {
             let licence = self.licence_read();
             let licence_note = if sentient_offer.is_none() { licence_gate::row_note(&licence) } else { None };
             let mut row = ProductRow::new(sentient_offer.is_some() && manager_offer.is_none(), ui::Product::Sentient, "SENTIENT", sub);
+            if let Some((tone, text)) = pill {
+                row = row.pill(ui::pill(theme, tone, text));
+            }
             row = match licence_note {
                 Some(n) => row.line(n),
                 None if sentient_offer.is_none() => row.pill(licence_gate::pill(theme, &licence, "")),
                 None => row,
             };
-            if let Some((tone, text)) = pill {
-                row = row.pill(ui::pill(theme, tone, text));
-            }
             if let Some(o) = &sentient_offer {
                 row = row.pill(ui::pill(theme, Tone::Warn, t!("Update available")));
                 let first = manager_offer.is_some();

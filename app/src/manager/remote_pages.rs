@@ -2367,14 +2367,14 @@ impl RemotePages {
         // Nothing offered: what the licence covers, as a quiet line.
         let licence_note = if offer.is_none() { crate::manager::licence_gate::row_note(&licence) } else { None };
         let mut row = ProductRow::new(offer.is_some(), ui::Product::Sentient, "SENTIENT", sub);
+        if let Some((tone, text)) = pill {
+            row = row.pill(ui::pill(&theme, tone, text));
+        }
         row = match licence_note {
             Some(n) => row.line(n),
             None if offer.is_none() => row.pill(crate::manager::licence_gate::pill(&theme, &licence, "")),
             None => row,
         };
-        if let Some((tone, text)) = pill {
-            row = row.pill(ui::pill(&theme, tone, text));
-        }
         if let Some(o) = &offer {
             let version = o.version.clone();
             let build = o.licence_build();
