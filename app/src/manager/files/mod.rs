@@ -1254,6 +1254,10 @@ impl FilesPage {
             })
             .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::MEDIUM).child(p.label()))
             .when(p.admin, |r| r.child(ui::pill(&theme, Tone::Warn, t!("Administrator")).text_size(px(12.))))
+            .child(ui::seg_track(&theme).children([("", "view-details"), ("list", "view-list"), ("grid", "view-grid")].map(|(v, i)| {
+                let on = v == view;
+                ui::seg_item(&theme, SharedString::from(format!("f-view-{side}-{i}")), "", on).child(Icon::empty().path(format!("icons/{i}.svg")).size_4().text_color(if on { theme.sidebar_accent_foreground } else { theme.muted_foreground }))
+            })))
             .child(crate::ui::probed(
                 crate::ui::button(SharedString::from(format!("f-new-{side}")))
                     .ghost()
@@ -1337,6 +1341,14 @@ impl FilesPage {
                 }))
                 .into_any_element(),
         };
+        let searching = !find.is_empty();
+        let bar = if searching {
+            bar_box(format!("f-find-{side}")).px(px(10.)).gap(px(8.)).items_center().border_color(theme.ring)
+                .child(Icon::new(IconName::Search).size_4().flex_shrink_0().text_color(theme.muted_foreground))
+                .child(div().flex_1().min_w_0().child(find.clone()))
+                .child(Icon::new(IconName::Close).size_4().flex_shrink_0().text_color(theme.muted_foreground))
+                .into_any_element()
+        } else { bar };
         // Back, Forward and Up, at the bar's left: each off where it can't go.
         let nav = |id: &str, icon: IconName, tip: &'static str, on: bool, go: fn(&mut Self, usize, &mut Context<Self>)| {
             crate::ui::probed(
@@ -1355,7 +1367,8 @@ impl FilesPage {
             .child(nav("back", IconName::ArrowLeft, t!("Back (Alt+Left)"), !p.hist.is_empty(), Self::go_back))
             .child(nav("forward", IconName::ArrowRight, t!("Forward (Alt+Right)"), !p.fwd.is_empty(), Self::go_forward))
             .child(nav("up", IconName::ArrowUp, t!("Up (Alt+Up)"), can_up, Self::up))
-            .child(bar);
+            .child(bar)
+            .when(!searching, |r| r.child(crate::ui::button(SharedString::from(format!("f-find-open-{side}"))).ghost().icon(IconName::Search)));
 
         // Shortcuts; the one the folder is in is marked.
         let marked = p.shortcuts.iter().find(|(_, _, s)| s.trim_end_matches(['/', '\\']) == p.path.trim_end_matches(['/', '\\'])).map(|(_, _, s)| s.clone());
@@ -1407,18 +1420,6 @@ impl FilesPage {
             // The layout test checks this part's right padding.
             .child(crate::ui::layout_probe("panel"))
             .child(bar)
-            .child(
-                h_flex().gap(crate::ui::button_gap()).items_center()
-                    .child(ui::input_box().flex_1().min_w_0().px(px(10.)).gap(px(8.)).items_center().rounded(px(8.)).border_1().text_sm()
-                        .border_color(if find.is_empty() { theme.border } else { theme.ring })
-                        .child(Icon::new(IconName::Search).size_4().flex_shrink_0().text_color(theme.muted_foreground))
-                        .child(if find.is_empty() { div().flex_1().text_color(theme.muted_foreground).child("Search this folder and its subfolders") } else { div().flex_1().child(find.clone()) }.min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
-                        .when(!find.is_empty(), |b| b.child(Icon::new(IconName::Close).size_4().flex_shrink_0().text_color(theme.muted_foreground))))
-                    .child(ui::seg_track(&theme).children([("", "view-details"), ("list", "view-list"), ("grid", "view-grid")].map(|(v, i)| {
-                        let on = v == view;
-                        ui::seg_item(&theme, SharedString::from(format!("f-view-{side}-{i}")), "", on).child(Icon::empty().path(format!("icons/{i}.svg")).size_4().text_color(if on { theme.sidebar_accent_foreground } else { theme.muted_foreground }))
-                    }))),
-            )
             // A folder that did not open: why, under the bar (the bar is
             // back on the folder before).
             .children(p.edit_error.clone().or_else(|| p.error.clone()).map(|e| div().id(SharedString::from(format!("f-error-{side}"))).text_sm().text_color(theme.danger).child(e)))
