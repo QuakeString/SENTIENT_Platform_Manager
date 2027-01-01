@@ -648,11 +648,7 @@ impl InstancesPage {
         let status = if self.local.is_none() { Some(Ok(RemoteStatus::default())) } else { self.statuses.get(LOCAL).cloned() };
         let (tone, state) = state_of(status.as_ref(), self.refreshing.contains(LOCAL));
         let current = self.open.is_none();
-        let open_btn: AnyElement = if current {
-            open_now_tag(remote::LOCAL_COLOR).into_any_element()
-        } else {
-            colour_button("open-local".into(), t!("Open"), remote::LOCAL_COLOR, cx.listener(|_, _, _, cx| cx.emit(OpenInstance(None)))).into_any_element()
-        };
+        let open_btn = crate::ui::button("open-local").primary().label(t!("Open")).on_click(cx.listener(|_, _, _, cx| cx.emit(OpenInstance(None))));
         let more = crate::ui::button("more-local").outline().icon(gpui_kit::component::Icon::new(IconName::Ellipsis).size(px(18.)).text_color(cx.theme().foreground)).tooltip(t!("More")).dropdown_menu({
             let this = cx.entity().downgrade();
             move |menu, _, _| {
@@ -671,7 +667,7 @@ impl InstancesPage {
             current,
             (tone, state),
             quick_facts(&theme, status.as_ref(), None),
-            h_flex().gap(crate::ui::button_gap()).items_center().child(open_btn).child(div().flex_1().min_w_0()).child(div().flex_shrink_0().child(more)),
+            h_flex().gap(crate::ui::button_gap()).items_center().justify_end().child(div().flex_shrink_0().child(more)).child(crate::ui::probed(open_btn)),
         )
         .into_any_element()
     }
@@ -764,10 +760,8 @@ impl InstancesPage {
                     }), cx);
                 }
             })).into_any_element()
-        } else if current {
-            open_now_tag(&inst.color).into_any_element()
         } else {
-            colour_button(SharedString::from(format!("open-{id}")), t!("Open"), &inst.color, cx.listener({
+            crate::ui::button(SharedString::from(format!("open-{id}"))).primary().label(t!("Open")).on_click(cx.listener({
                 let id = id.clone();
                 move |_, _, _, cx| cx.emit(OpenInstance(Some(id.clone())))
             })).into_any_element()
@@ -775,7 +769,7 @@ impl InstancesPage {
         let footer = h_flex()
             .gap(crate::ui::button_gap())
             .items_center()
-            .child(crate::ui::probed(primary))
+            .justify_end()
             .child(crate::ui::probed(crate::ui::button(SharedString::from(format!("edit-{id}"))).outline().label(t!("Edit")).disabled(busy).on_click(cx.listener({
                 let inst = inst.clone();
                 move |this, _, window, cx| this.open_form(Some(inst.clone()), window, cx)
@@ -787,8 +781,8 @@ impl InstancesPage {
                     cx.notify();
                 }
             }))))
-            .child(div().flex_1().min_w_0())
-            .child(div().flex_shrink_0().child(more));
+            .child(div().flex_shrink_0().child(more))
+            .child(crate::ui::probed(primary));
         let mut sub = t!("{host} over SSH", host = inst.host);
         if !det.os_name.is_empty() {
             sub.push_str(&format!(" · {}", det.os_name));
@@ -1451,9 +1445,6 @@ const FORM_W: f32 = 500.;
 const LOCAL: &str = "@local";
 /// The narrowest a card gets before the grid drops a column.
 const CARD_MIN_W: f32 = 340.;
-/// "Open" and "Open now" share one width, so Edit and Remove stay put.
-const OPEN_W: f32 = 78.;
-
 /// The server answers, but its agent runs as root and sudo's password is
 /// not known here (or was refused): asked for, not "Not reachable".
 fn sudo_missing(v: &status_cache::View) -> bool {
@@ -1601,12 +1592,6 @@ fn text_on(c: Rgba) -> Hsla {
     if l > 0.6 { rgb(0x1c2326).into() } else { rgb(0xffffff).into() }
 }
 
-/// The Open button in the instance's own colour (the mockup's option C).
-fn colour_button(id: SharedString, label: &'static str, color: &str, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
-    let c = rgb(remote::parse_hex(color).unwrap_or(0x187074));
-    crate::ui::solid_button(id, label.into(), c.into(), text_on(c), on_click).min_w(px(OPEN_W))
-}
-
 /// One instance as a tile (the mockup's option C): one rounded box with a
 /// thin muted border; a header band tinted with the instance colour (logo
 /// tile in the full colour, name, address and system, state), then a body in
@@ -1701,25 +1686,6 @@ fn grid_card(
                 .child(facts.flex_1())
                 .child(footer),
         )
-}
-
-/// On the open instance's card, in place of its Open button: the same
-/// coloured button, not clickable (it is open already).
-fn open_now_tag(color: &str) -> Div {
-    let c = rgb(remote::parse_hex(color).unwrap_or(0x187074));
-    h_flex()
-        .min_w(px(OPEN_W))
-        .justify_center()
-        .items_center()
-        .px(px(10.))
-        .h(px(28.))
-        .flex_shrink_0()
-        .rounded(px(8.))
-        .bg(c)
-        .text_color(text_on(c))
-        .text_size(px(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .child(t!("Open now"))
 }
 
 /// The system's logo, white, on a tile in the instance's colour.

@@ -800,7 +800,12 @@ impl InstallFlow {
         let docker = card(Engine::Docker, "Docker", t!("SENTIENT and its databases as containers. Every database type."), false, cx);
         let rows: Div = match &self.facts {
             None => ui::panel(&theme).child(div().text_sm().text_color(theme.muted_foreground).child(t!("Checking {server}…", server = name))),
-            Some(Err(e)) => ui::notice(&theme, Tone::Bad, t!("{server} could not be checked\n{error}", server = name, error = e.lines().next().unwrap_or(""))),
+            Some(Err(e)) => ui::load_error(
+                &theme,
+                t!("{server} could not be checked.", server = name),
+                e.lines().next().unwrap_or(""),
+                crate::ui::button("rinst-recheck").outline().label(t!("Try again")).on_click(cx.listener(|this, _, _, cx| this.check(cx))),
+            ),
             Some(Ok(f)) => {
                 let list = f.checks(self.engine);
                 ui::panel(&theme).gap_0().py(px(4.)).children(list.iter().enumerate().map(|(i, c)| {
@@ -834,7 +839,7 @@ impl InstallFlow {
             .child(ui::card_pair(v_flex().child(native.flex_1()), v_flex().child(docker.flex_1())))
             .children(glibc_notice)
             .child(rows)
-            .child(h_flex().child(crate::ui::button("rinst-recheck").outline().label(t!("Check again")).disabled(self.facts.is_none()).on_click(cx.listener(|this, _, _, cx| this.check(cx)))))
+            .when(!matches!(self.facts, Some(Err(_))), |c| c.child(h_flex().justify_end().child(crate::ui::button("rinst-recheck").outline().label(t!("Check again")).disabled(self.facts.is_none()).on_click(cx.listener(|this, _, _, cx| this.check(cx))))))
     }
 
     fn free_text(&self) -> String {
@@ -902,12 +907,14 @@ impl InstallFlow {
                         .child(h_flex().gap_2().items_center().opacity(ui::OFF_OPACITY).child(ui::flavor_logos(flavor, 18.)).child(div().font_weight(FontWeight::MEDIUM).child(flavor_label(flavor))))
                         .child(ui::info(SharedString::from(format!("rinst-{}-why", flavor.as_str())), why.into()))
                         .into_any_element();
-                    let desc = t!("{description} Not available with In the system on this server.", description = desc);
+                    let desc = format!("{desc} {}", t!("Not available on this server."));
                     ui::radio_card_off(&theme, SharedString::from(format!("rinst-{}", flavor.as_str())), title, desc).relative().child(ui::layout_probe("panel")).child(runs_col(vec!["—".into()], ui::OFF_OPACITY)).into_any_element()
                 }
             })
             .collect();
-        let checked = [Some(if self.windows() && !facts.os_name.is_empty() { facts.os_name.clone() } else if facts.os_name.is_empty() { t!("its packages").to_string() } else { t!("{os} packages", os = facts.os_name) }), (!self.free_text().is_empty()).then(|| self.free_text())]
+        // What the choices were checked against; nothing to say when the
+        // server was not reached.
+        let checked = [Some(if self.windows() { facts.os_name.clone() } else { t!("{os} packages", os = facts.os_name) }), (!self.free_text().is_empty()).then(|| self.free_text())]
             .into_iter()
             .flatten()
             .collect::<Vec<_>>()
@@ -915,7 +922,7 @@ impl InstallFlow {
         v_flex()
             .gap(px(ui::GAP))
             .children(cards)
-            .child(ui::notice(&theme, Tone::Neutral, t!("Checked on {server}\n{checked}.", server = self.inst.name, checked = checked)))
+            .when(!facts.os_name.is_empty(), |c| c.child(ui::notice(&theme, Tone::Neutral, t!("Checked on {server}\n{checked}.", server = self.inst.name, checked = checked))))
     }
 
     fn db_settings_page(&self, cx: &mut Context<Self>) -> Div {

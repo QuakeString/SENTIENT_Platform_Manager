@@ -479,7 +479,8 @@ impl Render for MigrationPage {
                         .gap(crate::ui::button_gap())
                         .items_center()
                         .when(!self.confirm, |r| {
-                            r.child(crate::ui::probed(
+                            r.children(change_hint(&theme, external, chosen.is_some()))
+                            .child(crate::ui::probed(
                                 crate::ui::button("migrate")
                                     .primary()
                                     .label(chosen.map(|f| t!("Change to {database}", database = flavor_label(f))).unwrap_or_else(|| t!("Change database").into()))
@@ -488,7 +489,6 @@ impl Render for MigrationPage {
                                     .loading(self.preflight == crate::manager::remote_pages::Preflight::Checking)
                                     .on_click(cx.listener(|this, _, _, cx| this.check(cx))),
                             ))
-                            .children(change_hint(&theme, external, chosen.is_some()))
                         })
                         .when(self.confirm, |r| {
                             r

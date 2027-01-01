@@ -1257,15 +1257,15 @@ impl Render for StatsPage {
                         Some(crate::ui::button("stats-agent-update").primary().label(t!("Update agent")).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.update_agent(cx))).into_any_element()),
                     )
                 } else {
-                    ui::notice_with(
+                    ui::load_error(
                         &theme,
-                        ui::Tone::Bad,
-                        t!("The statistics could not be read.\n{error}", error = e),
-                        Some(crate::ui::button("stats-retry").outline().label(t!("Try again")).on_click(cx.listener(|p, _, _, cx| {
+                        t!("The statistics could not be read."),
+                        e,
+                        crate::ui::button("stats-retry").outline().label(t!("Try again")).on_click(cx.listener(|p, _, _, cx| {
                             p.live_err = None;
                             p.start(cx);
                             cx.notify();
-                        })).into_any_element()),
+                        })),
                     )
                 });
                 return page(col);

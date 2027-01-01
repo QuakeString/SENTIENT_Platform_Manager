@@ -21,7 +21,7 @@ use crate::licence::{Reading, Target};
 use crate::manager::licence_card;
 use crate::ui::{self, Tone};
 
-/// The page asks the Manager to open Platform settings ("Forgot it?").
+/// The page asks the Manager to open Platform settings ("Reset it in Platform settings.").
 pub struct GoSettings;
 
 fn icon(name: &str) -> Icon {
@@ -808,20 +808,20 @@ impl LicencePage {
                     .gap(crate::ui::button_gap())
                     .items_center()
                     .child(
-                        div().relative().flex_shrink_0().child(
-                            ui::button("licence-sign-in").primary().label(if self.signing_in { t!("Signing in") } else { t!("Sign in") }).disabled(self.signing_in).on_click(cx.listener(|p, _, window, cx| p.sign_in(window, cx))),
-                        ),
-                    )
-                    .child(div().flex_1())
-                    .child(
                         h_flex()
                             .id("licence-forgot")
                             .gap_1()
                             .text_size(px(13.))
                             .text_color(theme.muted_foreground)
-                            .child(t!("Forgot it?"))
-                            .child(div().cursor_pointer().hover(|d| d.text_color(theme.primary)).child(t!("Reset it in Platform settings.")))
+                            .child(t!("Password forgotten:"))
+                            .child(div().cursor_pointer().hover(|d| d.text_color(theme.primary)).child(t!("Reset in Platform settings")))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(GoSettings))),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        div().relative().flex_shrink_0().child(
+                            ui::button("licence-sign-in").primary().label(if self.signing_in { t!("Signing in") } else { t!("Sign in") }).disabled(self.signing_in).on_click(cx.listener(|p, _, window, cx| p.sign_in(window, cx))),
+                        ),
                     ),
             )
     }
@@ -1162,7 +1162,7 @@ impl Render for LicencePage {
                 Tone::Warn,
                 Some(t!("SENTIENT is stopped.")),
                 t!("The licence is kept by SENTIENT itself, so it has to run to show or change it.").into(),
-                Some(ui::button("licence-start").outline().icon(Icon::empty().path("icons/power.svg")).label(if busy { t!("Starting") } else { t!("Start SENTIENT") }).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.start_sentient(cx))).into_any_element()),
+                Some(ui::button("licence-start").outline().icon(Icon::new(gpui_kit::assets::IconName::Play)).label(if busy { t!("Starting") } else { t!("Start SENTIENT") }).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.start_sentient(cx))).into_any_element()),
             )),
             View::AgentOld => page.child(ui::notice_with(
                 &theme,

@@ -97,13 +97,14 @@ pub fn menu_note(read: &LicenceRead, build: &str) -> &'static str {
 
 /// The quiet line on the SENTIENT row when no update is offered: what the
 /// installed licence covers ("Licence: covers SENTIENT 4.4").
-pub fn row_note(read: &LicenceRead) -> String {
-    match read {
-        LicenceRead::NotRead | LicenceRead::Failed(_) => t!("Licence: not checked").into(),
+pub fn row_note(read: &LicenceRead) -> Option<String> {
+    Some(match read {
+        // Not known: the pill "Licence not checked", no line.
+        LicenceRead::NotRead | LicenceRead::Failed(_) => return None,
         LicenceRead::Read(Licence::NotInstalled) => t!("Licence: none installed").into(),
         LicenceRead::Read(Licence::Allowed(v)) if v.is_empty() => t!("Licence: covers no SENTIENT version").into(),
         LicenceRead::Read(Licence::Allowed(v)) => t!("Licence: covers SENTIENT {versions}", versions = v.join(", ")),
-    }
+    })
 }
 
 /// One update the operator asked for.
@@ -487,11 +488,11 @@ mod tests {
 
     #[test]
     fn the_row_says_what_the_licence_covers() {
-        assert_eq!(row_note(&LicenceRead::Read(Licence::NotInstalled)), "Licence: none installed");
-        assert_eq!(row_note(&LicenceRead::NotRead), "Licence: not checked");
-        assert_eq!(row_note(&LicenceRead::Failed("x".into())), "Licence: not checked");
-        assert_eq!(row_note(&LicenceRead::Read(Licence::Allowed(vec!["4.4".into()]))), "Licence: covers SENTIENT 4.4");
-        assert_eq!(row_note(&LicenceRead::Read(Licence::Allowed(vec!["4.4".into(), "4.3".into()]))), "Licence: covers SENTIENT 4.4, 4.3");
-        assert_eq!(row_note(&LicenceRead::Read(Licence::Allowed(Vec::new()))), "Licence: covers no SENTIENT version");
+        assert_eq!(row_note(&LicenceRead::Read(Licence::NotInstalled)).as_deref(), Some("Licence: none installed"));
+        assert_eq!(row_note(&LicenceRead::NotRead), None);
+        assert_eq!(row_note(&LicenceRead::Failed("x".into())), None);
+        assert_eq!(row_note(&LicenceRead::Read(Licence::Allowed(vec!["4.4".into()]))).as_deref(), Some("Licence: covers SENTIENT 4.4"));
+        assert_eq!(row_note(&LicenceRead::Read(Licence::Allowed(vec!["4.4".into(), "4.3".into()]))).as_deref(), Some("Licence: covers SENTIENT 4.4, 4.3"));
+        assert_eq!(row_note(&LicenceRead::Read(Licence::Allowed(Vec::new()))).as_deref(), Some("Licence: covers no SENTIENT version"));
     }
 }

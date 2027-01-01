@@ -302,10 +302,10 @@ pub const BACK_TITLE_LINE: f32 = 30.;
 
 /// A sub-page's header (Move data to another disk, Restore): an icon back
 /// button on the page's content edge, centred on the title's line, then
-/// the 22 px title, and `sub` (the instance, the backup) under the title
-/// text, never under the button.
+/// the 22 px title, and `sub` (the instance, the backup) behind the (i)
+/// beside it, as on every page ([`page_title`]).
 pub fn back_title(
-    theme: &Theme,
+    _theme: &Theme,
     id: &'static str,
     title: impl Into<SharedString>,
     sub: impl Into<SharedString>,
@@ -332,10 +332,11 @@ pub fn back_title(
                 .child(div().relative().child(back).child(layout_probe("back-button"))),
         )
         .child(
-            v_flex()
+            h_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap(px(6.))
+                .items_center()
                 .child(
                     div()
                         .relative()
@@ -345,9 +346,7 @@ pub fn back_title(
                         .child(title.into())
                         .child(layout_probe("page-title-line")),
                 )
-                .when(!sub.is_empty(), |c| {
-                    c.child(div().relative().text_sm().text_color(theme.muted_foreground).child(sub).child(layout_probe("page-subtitle")))
-                }),
+                .when(!sub.is_empty(), |c| c.child(info("page-about".into(), sub))),
         )
 }
 

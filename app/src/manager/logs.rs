@@ -485,7 +485,10 @@ impl LogView {
 
     /// The chosen source(s) as columns.
     fn read(load: &LoadFn, pick: Option<Source>, sources: &[Source], n: u32, today: bool) -> Result<Vec<Line>, String> {
-        let parse = |s: Source| load(s, n, today).map(|t| t.lines().filter(|l| !l.trim().is_empty()).map(|l| logsource::parse(l, s)).collect::<Vec<_>>());
+        // "Could not read the SENTIENT log." in place of a log is a failure,
+        // never a line of it.
+        let text = |s: Source| load(s, n, today).and_then(|t| if logsource::is_failure_text(&t) { Err(t.trim().to_string()) } else { Ok(t) });
+        let parse = |s: Source| text(s).map(|t| t.lines().filter(|l| !l.trim().is_empty()).map(|l| logsource::parse(l, s)).collect::<Vec<_>>());
         match pick {
             // Every list in time order: one source sorts like several.
             Some(s) => Ok(logsource::merge(vec![parse(s)?])),

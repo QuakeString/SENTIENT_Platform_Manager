@@ -452,7 +452,7 @@ impl Installer {
             })
             .children(self.check_fix_outcome(cx))
             .child(
-                h_flex().child(
+                h_flex().justify_end().child(
                     crate::ui::button("recheck")
                         .outline()
                         .label(t!("Check again"))

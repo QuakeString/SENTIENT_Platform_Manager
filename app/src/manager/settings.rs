@@ -1144,7 +1144,7 @@ impl SettingsPage {
                 // On the name's line: a control tall, the text centred in it
                 // (ui::row_text), the button at the line's top.
                 let line = ui::row_text(crate::sentient_admin::stopped()).flex_1().min_w_0().text_color(theme.muted_foreground);
-                let start = div().flex_shrink_0().child(crate::ui::probed(crate::ui::button("admin-start").outline().label(t!("Start SENTIENT")).on_click(|_, _, cx| crate::manager::request("control:start", cx))));
+                let start = div().flex_shrink_0().child(crate::ui::probed(crate::ui::button("admin-start").outline().icon(gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Play)).label(t!("Start SENTIENT")).on_click(|_, _, cx| crate::manager::request("control:start", cx))));
                 let control = if stacked {
                     v_flex().flex_1().min_w_0().gap_2().items_start().child(line.w_full()).child(start).into_any_element()
                 } else {

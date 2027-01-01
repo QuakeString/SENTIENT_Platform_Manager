@@ -2365,11 +2365,13 @@ impl RemotePages {
         let (sub, pill) = sentient_summary(&installed, state, false);
         let licence = self.licence_read();
         // Nothing offered: what the licence covers, as a quiet line.
-        let licence_note = offer.is_none().then(|| crate::manager::licence_gate::row_note(&licence));
+        let licence_note = if offer.is_none() { crate::manager::licence_gate::row_note(&licence) } else { None };
         let mut row = ProductRow::new(offer.is_some(), ui::Product::Sentient, "SENTIENT", sub);
-        if let Some(n) = licence_note {
-            row = row.line(n);
-        }
+        row = match licence_note {
+            Some(n) => row.line(n),
+            None if offer.is_none() => row.pill(crate::manager::licence_gate::pill(&theme, &licence, "")),
+            None => row,
+        };
         if let Some((tone, text)) = pill {
             row = row.pill(ui::pill(&theme, tone, text));
         }
@@ -2541,9 +2543,6 @@ impl RemotePages {
             })
             .child(row)
             .children(gateway_rows)
-            .child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(
-                t!("The update runs on the server by itself: a dropped connection does not stop it, and the previous version comes back if SENTIENT does not start."),
-            ))
     }
 
     fn confirm_delete(&mut self, path: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -3201,7 +3200,8 @@ impl RemotePages {
                     .gap(crate::ui::button_gap())
                     .items_center()
                     .when(!self.migrate_confirm, |r| {
-                        r.child(
+                        r.children(crate::manager::migration::change_hint(&theme, external, chosen.is_some()))
+                        .child(
                             crate::ui::button("r-migrate")
                                 .primary()
                                 .label(chosen.map(|f| t!("Change to {database}", database = crate::installation::flavor_label(f))).unwrap_or_else(|| t!("Change database").into()))
@@ -3210,19 +3210,18 @@ impl RemotePages {
                                 .loading(self.preflight == Preflight::Checking)
                                 .on_click(cx.listener(|this, _, _, cx| this.check_migration(cx))),
                         )
-                        .children(crate::manager::migration::change_hint(&theme, external, chosen.is_some()))
                     })
                     .when_some(chosen.filter(|_| self.migrate_confirm), |r, f| {
-                        r.child(
+                        r.child(crate::ui::button("r-migrate-no").outline().label(t!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+                            this.migrate_confirm = false;
+                            cx.notify();
+                        })))
+                        .child(
                             crate::modal::danger_confirm(&theme, "r-migrate-confirm", t!("Stop SENTIENT and change now"), !busy, cx.listener(move |this, _, _, cx| {
                                     this.migrate_confirm = false;
                                     this.run_job(t!("Moving the database"), vec!["migrate".into(), f.as_str().into()], cx);
                                 })),
                         )
-                        .child(crate::ui::button("r-migrate-no").ghost().label(t!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
-                            this.migrate_confirm = false;
-                            cx.notify();
-                        })))
                     }),
             ))
             .child({
@@ -3337,7 +3336,7 @@ impl RemotePages {
             let line = crate::manager::gateway::runs_as(&get("kind"), &target.name, get("managed") == "true", get("recorded") == "true");
             let button = crate::ui::button(("r-repair-gw-remove", n))
                 .danger()
-                .label(t!("Remove the Gateway"))
+                .label(t!("Remove the gateway"))
                 .disabled(busy)
                 .on_click(cx.listener(move |this, _, _, cx| this.open_gateway_remove(id.clone(), target.clone(), cx)))
                 .into_any_element();
@@ -3345,9 +3344,13 @@ impl RemotePages {
         }).collect();
         v_flex().gap(px(ui::GAP)).children(take_over).child(ui::panel(&theme)
             .child(div().font_weight(FontWeight::MEDIUM).child(t!("Repair")))
-            .child(div().text_sm().text_color(theme.muted_foreground).child(
-                t!("For a SENTIENT that does not start or a service that went missing: the services and their configuration are written again from this installation's record, and SENTIENT is started. Data and settings are kept."),
-            ))
+            .child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(div().min_w_0().flex_shrink(1.).text_sm().text_color(theme.muted_foreground).child(t!("Writes SENTIENT's services and their configuration again and starts it.")))
+                    .child(ui::info("repair-help".into(), t!("For a SENTIENT that does not start or a service that went missing: the services and their configuration are written again from this installation's record, and SENTIENT is started. Data and settings are kept.").into())),
+            )
             .children(ui::card_actions(&theme, crate::ui::button("r-repair").outline().label(t!("Repair")).disabled(busy || !installed).on_click(cx.listener(|this, _, _, cx| this.run_job(t!("Repairing"), vec!["repair".into()], cx)))))).children(gw)
             .when(installed, |c| {
                 c.child(

@@ -921,11 +921,14 @@ impl UpdatePage {
             };
             let (sub, pill) = sentient_summary(inst, state, manager_offer.is_some());
             // Nothing offered: what the licence covers, as a quiet line.
-            let licence_note = sentient_offer.is_none().then(|| licence_gate::row_note(&self.licence_read()));
+            let licence = self.licence_read();
+            let licence_note = if sentient_offer.is_none() { licence_gate::row_note(&licence) } else { None };
             let mut row = ProductRow::new(sentient_offer.is_some() && manager_offer.is_none(), ui::Product::Sentient, "SENTIENT", sub);
-            if let Some(n) = licence_note {
-                row = row.line(n);
-            }
+            row = match licence_note {
+                Some(n) => row.line(n),
+                None if sentient_offer.is_none() => row.pill(licence_gate::pill(theme, &licence, "")),
+                None => row,
+            };
             if let Some((tone, text)) = pill {
                 row = row.pill(ui::pill(theme, tone, text));
             }

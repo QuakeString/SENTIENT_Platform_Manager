@@ -75,7 +75,7 @@ impl RepairPage {
         let has_record = recorded;
         let button = crate::ui::button(("repair-gw-remove", n))
             .danger()
-            .label(t!("Remove the Gateway"))
+            .label(t!("Remove the gateway"))
             .disabled(busy)
             .on_click(cx.listener(move |this, _, _, cx| {
                 let page = cx.entity().downgrade();
@@ -350,9 +350,13 @@ impl Render for RepairPage {
         .child(
             ui::panel(&theme)
                 .child(div().font_weight(FontWeight::MEDIUM).child(t!("Repair")))
-                .child(div().text_sm().text_color(theme.muted_foreground).child(
-                    t!("For a SENTIENT that does not start or a service that went missing: the services and their configuration are written again from this installation's record, and SENTIENT is started. Data and settings are kept."),
-                ))
+                .child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(div().min_w_0().flex_shrink(1.).text_sm().text_color(theme.muted_foreground).child(t!("Writes SENTIENT's services and their configuration again and starts it.")))
+                    .child(ui::info("repair-help".into(), t!("For a SENTIENT that does not start or a service that went missing: the services and their configuration are written again from this installation's record, and SENTIENT is started. Data and settings are kept.").into())),
+            )
                 .children(
                     ui::card_actions(
                         &theme,

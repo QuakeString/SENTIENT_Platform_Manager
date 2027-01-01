@@ -1098,7 +1098,7 @@ impl Render for GatewayPage {
                 })
                 .child(match (&newer, &newest) {
                     (Some(o), _) => {
-                        ui::fact_help(&theme, t!("Update available"), if o.date.is_empty() { o.version.clone() } else { format!("{} · {}", o.version, o.date) }, {
+                        ui::fact_help(&theme, t!("Update available"), offer_line(o), {
                                 let mut t = if status.managed { t!("The configuration and the web page's password are kept.").to_string() } else { String::new() };
                                 if !o.notes.is_empty() {
                                     if !t.is_empty() {
@@ -1806,6 +1806,12 @@ fn ask_version(name: &str, s: &Status, o: Offer, windows: bool, go: std::rc::Rc<
             _ => t!("{installed} to {version}. The configuration and the web page's password are kept.", installed = installed, version = o.version),
         }
     };
+    let lost = gateway::connectors_lost(&installed, &o.version);
+    let about = if lost.is_empty() {
+        about
+    } else {
+        format!("{about} {}", t!("{version} does not run connectors of the type {types}: they are switched off, and run again after an update as soon as SENTIENT sends their configuration.", version = o.version, types = lost.join(", ")))
+    };
     let about = match &o.local {
         Some(f) if f.checked => format!("{about} {}", t!("Checked against the checksum file beside it.")),
         Some(_) => format!("{about} {}", t!("No checksum file lies beside it, so the file could not be checked.")),
@@ -2097,7 +2103,7 @@ pub(crate) fn remove_panel(theme: &gpui_kit::component::Theme, id: impl std::fmt
                 .gap_1()
                 .items_center()
                 .child(div().min_w_0().flex_shrink(1.).text_sm().text_color(theme.muted_foreground).child(runs_as))
-                .child(ui::info(SharedString::from(format!("{id}-help")), t!("Remove the Gateway stops it and removes it. Its configuration and data are kept unless you choose otherwise. SENTIENT is not touched.").into())),
+                .child(ui::info(SharedString::from(format!("{id}-help")), t!("The gateway is stopped and removed. Its configuration and data are kept unless you choose otherwise. SENTIENT is not touched.").into())),
         )
         .children(ui::card_buttons(theme, vec![button]))
 }
@@ -2171,8 +2177,6 @@ pub(crate) fn legacy_panel(
                     .flex_wrap()
                     .justify_end()
                     .items_center()
-                    .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Released {date}", date = o.date)))
-                    .child(ui::info(SharedString::from(format!("{id}-update-help")), legacy_update_help().into()))
                     .child(crate::ui::probed(button)),
             )
             .into_iter()
@@ -2189,14 +2193,17 @@ pub(crate) fn legacy_panel(
                 .items_center()
                 .child(ui::product_logo(ui::Product::Gateway, 28.))
                 .child(div().font_weight(FontWeight::MEDIUM).child("Sentient Gateway"))
-                .child(ui::pill(theme, Tone::Neutral, match offer {
-                    Some(o) => t!("Update available: Sentient Gateway {version}", version = o.version),
-                    None => t!("Update available").to_string(),
-                })),
+                .when(offer.is_some(), |r| r.child(ui::pill(theme, Tone::Warn, t!("Update available")))),
         )
         .child(ui::fact(theme, t!("Version"), legacy_version(image)))
         .child(ui::fact(theme, t!("Runs as"), t!("Docker container {name}", name = name)))
+        .children(offer.map(|o| ui::fact_help(theme, t!("Update available"), offer_line(o), legacy_update_help())))
         .children(update)
+}
+
+/// "4.24.0 · 2026-11-17": the offered release on a gateway's card.
+fn offer_line(o: &Offer) -> String {
+    if o.date.is_empty() { o.version.clone() } else { format!("{} · {}", o.version, o.date) }
 }
 
 /// The gateway's line on the Update pages and in Setup's choices: what
