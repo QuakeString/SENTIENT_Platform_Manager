@@ -382,11 +382,7 @@ impl EarlierPage {
             v_flex()
                 .gap_1()
                 .child(
-                    Checkbox::new("backup-first")
-                        .label(t!("Save a backup first"))
-                        .checked(self.backup_first && can_backup)
-                        .disabled(!can_backup)
-                        .on_change(cx.listener(|this, v: &bool, _, cx| {
+                    ui::switch_row("backup-first", t!("Save a backup first"), self.backup_first && can_backup, !can_backup, None, cx.listener(|this, v: &bool, _, cx| {
                             this.backup_first = *v;
                             cx.notify();
                         })),

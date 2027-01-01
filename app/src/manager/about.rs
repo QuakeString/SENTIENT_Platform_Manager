@@ -375,9 +375,10 @@ impl Render for AboutPage {
             ui::seg_item(&theme, SharedString::from(format!("about-channel-{c:?}")), crate::i18n::tr_dyn(c.label()), c == channel)
                 .on_click(cx.listener(move |this, _, _, cx| this.updates.update(cx, |u, cx| u.set_channel(c, cx))))
         }));
-        let checks = ui::seg_track(&theme)
-            .child(ui::seg_item(&theme, "about-daily", t!("Daily"), daily).on_click(cx.listener(|this, _, _, cx| this.updates.update(cx, |u, cx| u.set_daily(true, cx)))))
-            .child(ui::seg_item(&theme, "about-by-hand", t!("Manually"), !daily).on_click(cx.listener(|this, _, _, cx| this.updates.update(cx, |u, cx| u.set_daily(false, cx)))));
+        let checks = gpui_kit::component::switch::Switch::new("about-daily").checked(daily).on_click(cx.listener(|this, v: &bool, _, cx| {
+            let v = *v;
+            this.updates.update(cx, |u, cx| u.set_daily(v, cx));
+        }));
         // Appearance (the shell mockup's S7): the theme, and the menu showing
         // the desktop behind the window where the desktop can blur it.
         let choice = crate::theme::Choice::saved();
@@ -441,7 +442,7 @@ impl Render for AboutPage {
             }).border_t_0())
             .when(!store, |p| {
                 p.child(pref_row(&theme, t!("Update channel"), Some(t!("Release candidates arrive earlier and are less tested.")), channels))
-                    .child(pref_row(&theme, t!("Check for updates"), None, checks))
+                    .child(pref_row(&theme, t!("Check for updates daily"), None, checks))
             })
             .child(pref_row(
                 &theme,

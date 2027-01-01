@@ -1333,14 +1333,13 @@ impl MoveFlow {
                     h_flex()
                         .gap(px(10.))
                         .items_center()
-                        .child(Checkbox::new("md-also").label(t!("Also move {store} in the same stop", store = o.label())).checked(false).on_change(cx.listener(move |me, v: &bool, _, cx| {
+                        .child(ui::switch_row("md-also", t!("Also move {store} in the same stop", store = o.label()), false, false, Some(t!("Both moves share one stop of SENTIENT; the downtime adds up.").into()), cx.listener(move |me, v: &bool, _, cx| {
                             if *v && !me.chosen.contains(&o) {
                                 me.chosen.push(o);
                                 me.stage = Stage::Disk(me.chosen.len() - 1);
                                 cx.notify();
                             }
                         })))
-                        .child(ui::info("md-also-help".into(), t!("Both moves share one stop of SENTIENT; the downtime adds up.").into())),
                 );
             }
             return card;

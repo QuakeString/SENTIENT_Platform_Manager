@@ -13,7 +13,6 @@ use std::time::Duration;
 
 use gpui_kit::component::{
     ActiveTheme, h_flex, v_flex,
-    checkbox::Checkbox,
     input::{Input, InputEvent, InputState},
     menu::{DropdownMenu as _, PopupMenuItem},
 };
@@ -917,14 +916,21 @@ impl Render for LogView {
                     )))
                     .child(div().flex_1())
                     .child(div().w(px(280.)).child(ui::probed_input(Input::new(&self.filter))))
-                    .child(Checkbox::new("log-follow").label(t!("Follow")).checked(self.follow).on_change(cx.listener(|v, on: &bool, _, cx| {
-                        v.follow = *on;
-                        if *on {
-                            v.selected.clear();
-                            v.start(cx);
-                        }
-                        cx.notify();
-                    })))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .text_sm()
+                            .child(t!("Follow"))
+                            .child(gpui_kit::component::switch::Switch::new("log-follow").checked(self.follow).on_click(cx.listener(|v, on: &bool, _, cx| {
+                                v.follow = *on;
+                                if *on {
+                                    v.selected.clear();
+                                    v.start(cx);
+                                }
+                                cx.notify();
+                            }))),
+                    )
                     .child(crate::ui::probed(crate::ui::button("log-refresh").outline().label(t!("Refresh")).on_click(cx.listener(|v, _, _, cx| v.start(cx)))))
                     .child(crate::ui::probed(crate::ui::button("log-copy").outline().label(if selected_n > 0 { t!("Copy {count}", count = selected_n) } else { t!("Copy").into() }).on_click(cx.listener(|v, _, _, cx| v.copy(cx)))))
                     .child(crate::ui::probed(save)),

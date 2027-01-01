@@ -1073,10 +1073,7 @@ impl Installer {
                     .child(secret_field(&theme, t!("Confirm password"), &f.admin_confirm)),
             )
             .child(
-                Checkbox::new("demo")
-                    .label(t!("Load demo devices and dashboards"))
-                    .checked(self.load_demo)
-                    .on_change(cx.listener(|this, value: &bool, _, cx| {
+                ui::switch_row("demo", t!("Load demo devices and dashboards"), self.load_demo, false, None, cx.listener(|this, value: &bool, _, cx| {
                         this.load_demo = *value;
                         cx.notify();
                     })),
@@ -1235,10 +1232,7 @@ impl Installer {
                 .pl_6()
                 .gap_3()
                 .child(
-                    Checkbox::new("autologin")
-                        .label(t!("Also sign in to this computer automatically after a restart"))
-                        .checked(self.autologin)
-                        .on_change(cx.listener(|this, value: &bool, _, cx| {
+                    ui::switch_row("autologin", t!("Also sign in to this computer automatically after a restart"), self.autologin, false, None, cx.listener(|this, value: &bool, _, cx| {
                             this.autologin = *value;
                             cx.notify();
                         })),
@@ -1267,10 +1261,7 @@ impl Installer {
             .gap_4()
             .children(options.into_iter().flat_map(|(id, label, checked)| {
                 let delay_here = id == "autostart";
-                let checkbox = Checkbox::new(id)
-                    .label(label)
-                    .checked(checked)
-                    .on_change(cx.listener(move |this, value: &bool, _, cx| {
+                let checkbox = ui::switch_row(id, label, checked, false, None, cx.listener(move |this, value: &bool, _, cx| {
                         match id {
                             "autostart" => this.autostart = *value,
                             "desktop-sentient" => this.desktop_sentient = *value,

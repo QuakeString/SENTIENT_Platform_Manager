@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use gpui_kit::component::{ActiveTheme, Icon, IconName, button::ButtonVariants as _, checkbox::Checkbox, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Icon, IconName, button::ButtonVariants as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use sentient_installer_core::progress::{Progress, ProgressFn};
@@ -799,7 +799,7 @@ impl Render for AskView {
             .child(row(t!("Copying"), when_label(a.copying.0, a.copying.1), false))
             .child(h_flex().pt_1().child(seg))
             .when(rest > 0, |c| {
-                c.child(Checkbox::new("ask-rest").label(if rest == 1 { t!("Do the same for the other 1 item").to_string() } else { t!("Do the same for the other {n} items", n = rest) }).checked(self.rest).on_change(cx.listener(|v, val: &bool, _, cx| {
+                c.child(crate::ui::switch_row("ask-rest", if rest == 1 { t!("Do the same for the other 1 item").to_string() } else { t!("Do the same for the other {n} items", n = rest) }, self.rest, false, None, cx.listener(|v, val: &bool, _, cx| {
                     v.rest = *val;
                     cx.notify();
                 })))

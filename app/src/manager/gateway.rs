@@ -791,7 +791,6 @@ struct RemoveDialog {
 
 impl Render for RemoveDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use gpui_kit::component::{checkbox::Checkbox, switch::Switch};
         let theme = cx.theme().clone();
         let t = &self.target;
         let docker = t.kind == "docker";
@@ -802,34 +801,29 @@ impl Render for RemoveDialog {
             .gap_4()
             .child(div().text_sm().text_color(theme.muted_foreground).child(t.what()))
             .when(t.others > 0, |b| b.child(div().text_sm().text_color(theme.muted_foreground).child(format!("{} {}", t!("The other gateways keep running."), t!("Its device in SENTIENT stays.")))))
-            .child(
-                h_flex()
-                    .gap_3()
-                    .items_center()
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .items_center()
-                            .child(div().text_sm().child(t!("Delete its configuration and data")))
-                            .when(self.keep, |h| h.child(ui::info("gw-remove-keep".into(), t.kept_where().into()))),
-                    )
-                    .child(Switch::new("gw-remove-data-switch").checked(!self.keep).on_click(cx.listener(|d, v: &bool, _, cx| {
-                        d.keep = !*v;
-                        cx.notify();
-                    }))),
-            )
+            .child(ui::switch_row(
+                "gw-remove-data",
+                t!("Delete its configuration and data"),
+                !self.keep,
+                false,
+                self.keep.then(|| t.kept_where().into()),
+                cx.listener(|d, v: &bool, _, cx| {
+                    d.keep = !*v;
+                    cx.notify();
+                }),
+            ))
             .when(docker && t.image.is_some() && !t.image_shared, |b| {
-                b.child(
-                    Checkbox::new("gw-remove-image")
-                        .label(t!("Also remove the image {image}", image = t.image.clone().unwrap_or_default()))
-                        .checked(self.image)
-                        .on_change(cx.listener(|d, v: &bool, _, cx| {
-                            d.image = *v;
-                            cx.notify();
-                        })),
-                )
+                b.child(ui::switch_row(
+                    "gw-remove-image",
+                    t!("Also remove the image {image}", image = t.image.clone().unwrap_or_default()),
+                    self.image,
+                    false,
+                    None,
+                    cx.listener(|d, v: &bool, _, cx| {
+                        d.image = *v;
+                        cx.notify();
+                    }),
+                ))
             })
             .when(!self.keep, |b| {
                 b.child(ui::outcome(

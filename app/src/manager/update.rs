@@ -13,7 +13,6 @@ use std::rc::Rc;
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, h_flex, v_flex,
     button::ButtonVariants as _,
-    checkbox::Checkbox,
     menu::PopupMenuItem,
 };
 use gpui_kit::*;
@@ -1118,15 +1117,17 @@ impl UpdatePage {
             .children(gateway_progress)
             .when_some(hint, |p, h| p.child(div().px_3().py_2().rounded(theme.radius).bg(theme.accent).text_sm().child(h)))
             .child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(t!("{channel_note} Last checked: {when}.", channel_note = crate::i18n::tr_dyn(channel.about()), when = last)))
-            .child(
-                Checkbox::new("daily-check")
-                    .label(t!("Check once a day and show a notice when there is a newer version"))
-                    .checked(daily)
-                    .on_change(cx.listener(|this, value: &bool, _, cx| {
-                        let v = *value;
-                        this.updates.update(cx, |u, cx| u.set_daily(v, cx));
-                    })),
-            )
+            .child(ui::panel(&theme).child(ui::switch_row(
+                "daily-check",
+                t!("Check for updates daily"),
+                daily,
+                false,
+                None,
+                cx.listener(|this, value: &bool, _, cx| {
+                    let v = *value;
+                    this.updates.update(cx, |u, cx| u.set_daily(v, cx));
+                }),
+            )))
     }
 
 }
@@ -1281,11 +1282,7 @@ impl Render for UpdatePage {
                     ))
                 })
                 .child(
-                    Checkbox::new("accept-breaking")
-                        .label(t!("Accept breaking changes (only after reading what the update reports)"))
-                        .checked(self.accept_breaking)
-                        .disabled(busy)
-                        .on_change(cx.listener(|this, value: &bool, _, cx| {
+                    ui::switch_row("accept-breaking", t!("Accept breaking changes (only after reading what the update reports)"), self.accept_breaking, busy, None, cx.listener(|this, value: &bool, _, cx| {
                             this.accept_breaking = *value;
                             cx.notify();
                         })),

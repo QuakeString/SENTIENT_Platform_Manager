@@ -18,7 +18,6 @@ use gpui_kit::component::{
     ActiveTheme, Disableable as _, h_flex, v_flex,
     scroll::ScrollableElement as _,
     button::ButtonVariants as _,
-    checkbox::Checkbox,
     input::{Input, InputState},
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -333,11 +332,7 @@ impl Render for TakeOverDialog {
                     t!("The compose file is not on this server. The new one is written from the running containers' own settings (image, ports, volumes, environment).")
                 }))
                 .child(
-                    Checkbox::new("to-rebuild")
-                        .label(t!("Write the new compose file from the running containers"))
-                        .checked(self.rebuild_ok)
-                        .disabled(blocked)
-                        .on_change(cx.listener(|d, v: &bool, _, cx| {
+                    ui::switch_row("to-rebuild", t!("Write the new compose file from the running containers"), self.rebuild_ok, blocked, None, cx.listener(|d, v: &bool, _, cx| {
                             d.rebuild_ok = *v;
                             cx.notify();
                         })),

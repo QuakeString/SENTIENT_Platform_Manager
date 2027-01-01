@@ -801,11 +801,7 @@ impl LicencePage {
             .child(field(t!("Email"), Input::new(&self.email).disabled(self.signing_in).into_any_element()))
             .child(field(t!("Password"), Input::new(&self.password).mask_toggle().disabled(self.signing_in).into_any_element()))
             .child(
-                gpui_kit::component::checkbox::Checkbox::new("licence-remember")
-                    .label(t!("Remember me"))
-                    .checked(self.remember)
-                    .disabled(self.signing_in)
-                    .on_change(cx.listener(|p, v: &bool, _, cx| {
+                ui::switch_row("licence-remember", t!("Remember me"), self.remember, self.signing_in, None, cx.listener(|p, v: &bool, _, cx| {
                         p.remember = *v;
                         cx.notify();
                     })),

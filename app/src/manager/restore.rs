@@ -19,7 +19,6 @@ use std::path::{Path, PathBuf};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex,
     button::ButtonVariants as _,
-    checkbox::Checkbox,
     input::{Input, InputEvent, InputState},
     menu::{DropdownMenu as _, PopupMenuItem},
     progress::Progress as ProgressBar,
@@ -1510,7 +1509,7 @@ impl RestoreFlow {
                 t!("The licence stays with {name}", name = here),
                 t!("The backup comes from {source}, whose licence is bound to that machine's hardware. It is not carried over. {name} keeps its own licence.", source = bound, name = capital(&here)),
                 &[t!("After the restore, check Licence on {name}.", name = here), t!("If {name} has none yet, activate one or request a demo licence.", name = here)],
-                vec![Checkbox::new("rs-open-licence").label(t!("Open Licence when the restore is done")).checked(self.open_licence_after).on_change(cx.listener(|f, v: &bool, _, cx| {
+                vec![ui::switch_row("rs-open-licence", t!("Open Licence when the restore is done"), self.open_licence_after, false, None, cx.listener(|f, v: &bool, _, cx| {
                     f.open_licence_after = *v;
                     cx.notify();
                 })).into_any_element()],
@@ -1564,11 +1563,10 @@ impl RestoreFlow {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(Checkbox::new("rs-delete-old").label(t!("Delete the data from before once the restored data runs")).checked(self.delete_old).on_change(cx.listener(|f, v: &bool, _, cx| {
+                    .child(ui::switch_row("rs-delete-old", t!("Delete the data from before once the restored data runs"), self.delete_old, false, Some(t!("Without this, the data from before is kept under “Kept after earlier changes” until you remove it; it is the way back.").into()), cx.listener(|f, v: &bool, _, cx| {
                         f.delete_old = *v;
                         cx.notify();
-                    })))
-                    .child(ui::info("rs-delete-old-i".into(), t!("Without this, the data from before is kept under “Kept after earlier changes” until you remove it; it is the way back.").into())),
+                    }))),
             );
         }
         if scope == Scope::TelemetryOnly {
@@ -1581,12 +1579,11 @@ impl RestoreFlow {
                     .flex_wrap()
                     .gap_2()
                     .items_center()
-                    .child(Checkbox::new("rs-safety").label(t!("Back up the current data first")).checked(self.safety).on_change(cx.listener(|f, v: &bool, _, cx| {
+                    .child(ui::switch_row("rs-safety", t!("Back up the current data first"), self.safety, false, Some(t!("Offered because data is deleted: a full backup file of what runs now, in the backup folder.").into()), cx.listener(|f, v: &bool, _, cx| {
                         f.safety = *v;
                         cx.notify();
                     })))
-                    .child(muted(theme, s))
-                    .child(ui::info("rs-safety-i".into(), t!("Offered because data is deleted: a full backup file of what runs now, in the backup folder.").into())),
+                    .child(muted(theme, s)),
             );
         }
         c = c.child(

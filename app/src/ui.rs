@@ -558,6 +558,28 @@ pub fn product_head(product: Product, name: impl Into<SharedString>, pill: Optio
         .children(pill.map(|p| p.flex_shrink_0()))
 }
 
+/// A yes/no: what it does on the left, its switch at the row's right end.
+/// On always means that the thing named happens. (A tick box is only for
+/// picking several from a list, and for accepting a text.)
+pub fn switch_row(id: impl Into<SharedString>, label: impl Into<SharedString>, on: bool, disabled: bool, help: Option<SharedString>, on_click: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Div {
+    use gpui_kit::component::Disableable as _;
+    let id: SharedString = id.into();
+    h_flex()
+        .w_full()
+        .gap_3()
+        .items_center()
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .items_center()
+                .child(div().min_w_0().flex_shrink(1.).text_sm().when(disabled, |d| d.opacity(0.6)).child(label.into()))
+                .children(help.map(|h| info(SharedString::from(format!("{id}-help")), h))),
+        )
+        .child(div().relative().flex_shrink_0().child(gpui_kit::component::switch::Switch::new(id).checked(on).disabled(disabled).on_click(on_click)).child(layout_probe("row-switch")))
+}
+
 /// One muted line that wraps, its (i) after it.
 pub fn muted_line(theme: &Theme, text: impl Into<SharedString>, help: Option<(&'static str, SharedString)>) -> Div {
     h_flex()
