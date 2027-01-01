@@ -531,6 +531,12 @@ fn volume_def(key: &str, name: &str, place: Option<&String>) -> String {
     y
 }
 
+/// The relay's recordings volume: `st-video-data` for the default stack,
+/// `<stack>-video-data` otherwise (as in `docker/docker-compose.*.yml`).
+pub fn video_volume(cfg: &DeployConfig) -> String {
+    if cfg.stack_name == "sentient" { "st-video-data".into() } else { format!("{}-video-data", cfg.stack_name) }
+}
+
 /// The video relay (MediaMTX), as `docker/docker-compose.*.yml` describe
 /// it under the `cameras` profile: cameras are pulled on demand, browsers
 /// reach it only through SENTIENT (signalling) and the media port.
@@ -553,9 +559,15 @@ fn video_service(cfg: &DeployConfig) -> String {
         ("MTX_HLSVARIANT", "lowLatency"),
         ("MTX_WEBRTCLOCALUDPADDRESS", ":8189"),
         ("MTX_WEBRTCLOCALTCPADDRESS", ":8189"),
+        // Recording: the rolling buffer alarm clips are cut from (or
+        // continuous, per camera); SENTIENT reads it through playback.
+        ("MTX_PLAYBACK", "yes"),
+        ("MTX_PLAYBACKADDRESS", ":9996"),
+        ("MTX_RECORDPATH", "/recordings/%path/%Y-%m-%d_%H-%M-%S-%f"),
     ] {
         y.push_str(&format!("      {k}: {}\n", yq(v)));
     }
+    y.push_str("    volumes:\n      - video_data:/recordings\n");
     y.push_str(&format!("    ports:\n      - \"{p}:8189/udp\"\n      - \"{p}:8189/tcp\"\n\n", p = VIDEO_MEDIA_PORT));
     y
 }
@@ -640,6 +652,9 @@ pub fn compose(cfg: &DeployConfig) -> String {
     y.push_str(&volume_def("sentient_data", &n.vol_data, cfg.locations.data.as_ref()));
     if cfg.flavor.uses_clickhouse() {
         y.push_str(&volume_def("clickhouse_data", &n.vol_ch, cfg.locations.ch.as_ref()));
+    }
+    if cameras_on(cfg) {
+        y.push_str(&volume_def("video_data", &video_volume(cfg), None));
     }
     y
 }
@@ -1290,7 +1305,7 @@ pub fn uninstall(sink: ProgressFn, cfg: &DeployConfig) -> Result<(), String> {
             let _ = run_stream(&sink, &format!("{} 2>/dev/null || true", cfg.compose_cmd("down -v --remove-orphans --rmi all")));
         }
         let _ = run_stream(&sink, &format!("docker rm -f {} {} {} 2>/dev/null || true", n.app, n.pg, n.ch));
-        let _ = run_stream(&sink, &format!("docker volume rm {} {} {} 2>/dev/null || true", n.vol_pg, n.vol_data, n.vol_ch));
+        let _ = run_stream(&sink, &format!("docker volume rm {} {} {} {} 2>/dev/null || true", n.vol_pg, n.vol_data, n.vol_ch, video_volume(cfg)));
         // An adopted stack's compose files are the operator's: they stay.
         if cfg.external.is_none() {
             remove_stack_files(cfg);
@@ -2849,6 +2864,11 @@ mod tests {
         assert!(forwarded_ports(&cfg).contains(&VIDEO_MEDIA_PORT));
         // The service sits before the top-level volumes.
         assert!(on.find("  st-video:").unwrap() < on.find("\nvolumes:").unwrap());
+        // Recordings (alarm clip buffer) live on their own pinned volume.
+        assert!(on.contains("MTX_PLAYBACK: \"yes\"") && on.contains("MTX_RECORDPATH: \"/recordings/"), "{on}");
+        assert!(on.contains("      - video_data:/recordings\n"));
+        assert!(on.contains("  video_data:\n    name: st-video-data\n"));
+        assert!(!off.contains("video_data"));
     }
 
     #[test]
