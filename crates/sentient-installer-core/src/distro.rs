@@ -55,6 +55,23 @@ pub fn cameras_on(cfg: &DeployConfig) -> bool {
     cfg.tuning.extra_env.iter().any(|e| e.name == CAMERAS_ENV && e.value.trim().eq_ignore_ascii_case("true"))
 }
 
+/// The relay's container.
+fn video_container(cfg: &DeployConfig) -> String {
+    format!("{}-video", cfg.names().app)
+}
+
+/// With Cameras off: removes the relay a stack had while they were on
+/// (None: they are on). `up -d` leaves a service alone that the compose
+/// file no longer names, and its port stayed open. Only this one container,
+/// and only when Compose made it as the relay: `--remove-orphans` could take
+/// one the operator put in the same project.
+fn drop_video_relay(cfg: &DeployConfig) -> Option<String> {
+    let c = shell_quote(&video_container(cfg));
+    (!cameras_on(cfg)).then(|| {
+        format!("if [ \"$(docker inspect -f '{{{{index .Config.Labels \"com.docker.compose.service\"}}}}' {c} 2>/dev/null)\" = st-video ]; then docker rm -f {c}; fi")
+    })
+}
+
 /// The password SENTIENT uses on the relay's API. The API is reachable
 /// only inside the stack's network; derived from the database password so
 /// it is not a well-known value and needs no field of its own.
@@ -518,8 +535,7 @@ fn volume_def(key: &str, name: &str, place: Option<&String>) -> String {
 /// it under the `cameras` profile: cameras are pulled on demand, browsers
 /// reach it only through SENTIENT (signalling) and the media port.
 fn video_service(cfg: &DeployConfig) -> String {
-    let n = cfg.names();
-    let mut y = format!("  st-video:\n    image: {}\n    container_name: {}-video\n    restart: always\n", yq(VIDEO_IMAGE), n.app);
+    let mut y = format!("  st-video:\n    image: {}\n    container_name: {}\n    restart: always\n", yq(VIDEO_IMAGE), video_container(cfg));
     y.push_str("    logging:\n      driver: \"json-file\"\n      options:\n        max-size: \"20m\"\n        max-file: \"3\"\n");
     y.push_str("    environment:\n");
     let pw = video_relay_password(cfg);
@@ -2812,9 +2828,14 @@ mod tests {
     fn cameras_switch_adds_the_video_relay() {
         let mut cfg = DeployConfig::default();
         let off = compose(&cfg);
+        // Off removes the relay's container, and no other.
+        let drop = drop_video_relay(&cfg).unwrap();
+        assert!(drop.contains("docker rm -f 'sentient-video'") || drop.contains("docker rm -f sentient-video"), "{drop}");
+        assert!(drop.contains("{{index .Config.Labels \"com.docker.compose.service\"}}"), "{drop}");
         assert!(!off.contains("st-video") && !off.contains("SENTIENT_VIDEO_RELAY"));
         assert!(!forwarded_ports(&cfg).contains(&VIDEO_MEDIA_PORT));
         cfg.tuning.extra_env.push(EnvVar { name: CAMERAS_ENV.into(), value: "true".into() });
+        assert_eq!(drop_video_relay(&cfg), None);
         let on = compose(&cfg);
         assert!(on.contains("  st-video:\n") && on.contains("container_name: sentient-video"), "{on}");
         assert!(on.contains("- \"8189:8189/udp\"") && on.contains("- \"8189:8189/tcp\""));
