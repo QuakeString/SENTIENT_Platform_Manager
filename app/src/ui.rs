@@ -852,7 +852,7 @@ pub fn notice_with(theme: &Theme, tone: Tone, text: impl Into<SharedString>, mut
                 .child(div().font_weight(FontWeight::MEDIUM).child(head))
                 .children(rest.into_iter().map(|l| div().child(l)))
                 // Narrow: the action goes under the text, not beside it.
-                .when(narrow() && action.is_some(), |c| c.child(gpui_kit::component::h_flex().mt_2().children(action.take()))),
+                .when(narrow() && action.is_some(), |c| c.child(gpui_kit::component::h_flex().mt_2().justify_end().children(action.take()))),
         )
         .children(action)
 }

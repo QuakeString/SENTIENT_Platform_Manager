@@ -92,6 +92,11 @@ one() { # where page width scale theme [dialog env]
   DISPLAY=$d import -window root "$OUT/$name.png" 2>/dev/null
   kill $ap 2>/dev/null; sleep 1; kill -9 $ap 2>/dev/null; kill $xp 2>/dev/null
   rm -rf "$x"
+  # The checks read the last frame that is closed by another mark. A page
+  # that changed once and then stood still (an update check that came back)
+  # has its picture's frame last, without one: closed here when it is whole
+  # (not much shorter than the one before; one cut off by the end is left).
+  awk '/^LAYOUT-FRAME /{prev=n; n=0} /^LAYOUT /{n++} END{exit !(n > 0 && n >= 0.7 * prev)}' "$OUT/$name.log" && echo "LAYOUT-FRAME $w $h" >> "$OUT/$name.log"
   # The page's overflow, and the menu's icons on x = 32 (folded below
   # 1000 px, unfolded above).
   local only=(); { [ "$where" = setup ] || [ "$where" = maint ]; } && only=(buttons)
