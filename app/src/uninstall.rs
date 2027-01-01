@@ -1,7 +1,7 @@
 // Copyright © 2016-2026 The SENTIENT Authors
 
 //! Uninstall as a choice of parts: SENTIENT, its PostgreSQL and ClickHouse
-//! (each with "Keep its data"), the Gateway, the shortcuts, on Windows the
+//! (each with its data, kept unless switched on), the Gateway, the shortcuts, on Windows the
 //! SENTIENT WSL distribution and WSL itself, and the Platform Manager last.
 //!
 //! [`offers`] says which parts this computer has and which can be picked
@@ -88,7 +88,10 @@ fn probe_before(engine: Engine, flavor: sentient_installer_core::stack::Flavor) 
 // The rows of the dialog
 // ---------------------------------------------------------------------------
 
-/// One switch of the dialog: a part, or a "Keep …" switch nested under one.
+/// One row of the dialog: a part, or the data nested under one. A `Keep…`
+/// key in a [`Choice`] (and in the job's `--keep-…` arguments) means that
+/// data is kept; its switch shows the opposite, so that every switch of the
+/// dialog means "remove" ([`switched`], [`switch`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Key {
     Sentient,
@@ -288,7 +291,7 @@ pub fn row_detail(r: &Row, c: &Choice, rows: &[Row]) -> String {
         return r.detail.clone();
     }
     if own_distro_goes(c, rows) {
-        t!("Removed with the data: the database's Keep volume switch is off").into()
+        t!("Removed with the database's volume").into()
     } else if effective(c, rows).has(Key::Sentient) {
         t!("Stays, stopped, with the kept volumes").into()
     } else {
@@ -322,13 +325,11 @@ pub fn rows(f: &Facts) -> Vec<Row> {
     };
     out.push(sentient);
     let files = if docker {
-        row(Key::KeepFiles, Some(Key::Sentient), &t!("Keep volume {volume}", volume = n.vol_data), t!("File stores and backups").into(), f.sizes.files, true, &t!("volume {volume}", volume = n.vol_data))
+        row(Key::KeepFiles, Some(Key::Sentient), &t!("Volume {volume}", volume = n.vol_data), t!("File stores and backups").into(), f.sizes.files, true, &t!("volume {volume}", volume = n.vol_data))
     } else {
-        row(Key::KeepFiles, Some(Key::Sentient), t!("Keep file stores and backups"), n.files.clone(), f.sizes.files, true, t!("file stores and backups"))
+        row(Key::KeepFiles, Some(Key::Sentient), t!("File stores and backups"), n.files.clone(), f.sizes.files, true, t!("file stores and backups"))
     };
-    if docker {
-        out.push(files.clone());
-    }
+    out.push(files);
 
     // PostgreSQL.
     let pg_title = if f.timescale { t!("PostgreSQL and TimescaleDB") } else { "PostgreSQL" };
@@ -373,9 +374,9 @@ pub fn rows(f: &Facts) -> Vec<Row> {
         &t!("database {database}", database = n.db_name),
     );
     let keep_pg = if docker {
-        row(Key::KeepPgData, Some(Key::Postgres), &t!("Keep volume {volume}", volume = n.vol_pg), t!("Database {database}", database = n.db_name), f.sizes.pg_data, true, &t!("volume {volume}", volume = n.vol_pg))
+        row(Key::KeepPgData, Some(Key::Postgres), &t!("Volume {volume}", volume = n.vol_pg), t!("Database {database}", database = n.db_name), f.sizes.pg_data, true, &t!("volume {volume}", volume = n.vol_pg))
     } else {
-        row(Key::KeepPgData, Some(Key::Postgres), t!("Keep its data"), n.pg_data.clone(), f.sizes.pg_data, true, t!("PostgreSQL's data"))
+        row(Key::KeepPgData, Some(Key::Postgres), t!("PostgreSQL's data"), n.pg_data.clone(), f.sizes.pg_data, true, t!("PostgreSQL's data"))
     };
     if pg.why.is_some() {
         // Setup's database in it can still go.
@@ -397,11 +398,11 @@ pub fn rows(f: &Facts) -> Vec<Row> {
             row(Key::Clickhouse, None, "ClickHouse", t!("Program and service; ports {http}, {native}", http = http, native = native), f.sizes.ch_program, true, "ClickHouse")
         };
         let keep_ch = if docker {
-            row(Key::KeepChData, Some(Key::Clickhouse), &t!("Keep volume {volume}", volume = n.vol_ch), t!("Telemetry").into(), f.sizes.ch_data, true, &t!("volume {volume}", volume = n.vol_ch))
+            row(Key::KeepChData, Some(Key::Clickhouse), &t!("Volume {volume}", volume = n.vol_ch), t!("Telemetry").into(), f.sizes.ch_data, true, &t!("volume {volume}", volume = n.vol_ch))
         } else if f.ch_in_wsl {
-            row(Key::KeepChData, Some(Key::Clickhouse), t!("Keep its data"), t!("Telemetry inside the WSL disk (parked, reused by a later install)").into(), f.sizes.ch_data, true, t!("ClickHouse's data"))
+            row(Key::KeepChData, Some(Key::Clickhouse), t!("ClickHouse's data"), t!("Telemetry inside the WSL disk (parked, reused by a later install)").into(), f.sizes.ch_data, true, t!("ClickHouse's data"))
         } else {
-            row(Key::KeepChData, Some(Key::Clickhouse), t!("Keep its data"), t!("/var/lib/clickhouse (telemetry)").into(), f.sizes.ch_data, true, t!("ClickHouse's data"))
+            row(Key::KeepChData, Some(Key::Clickhouse), t!("ClickHouse's data"), t!("/var/lib/clickhouse (telemetry)").into(), f.sizes.ch_data, true, t!("ClickHouse's data"))
         };
         if f.ch_origin == Origin::Before {
             ch.detail = t!("Not installed by Setup").into();
@@ -424,9 +425,6 @@ pub fn rows(f: &Facts) -> Vec<Row> {
             out.push(w);
         }
     }
-    if !docker {
-        out.push(files);
-    }
     if f.gateway {
         let mut g = row(Key::Gateway, None, t!("Gateway"), if f.gateway_names.len() > 1 { f.gateway_names.join(", ") } else { t!("The Sentient Gateway on this computer").into() }, None, false, t!("Gateway"));
         g.help = Some(t!("Its service or container and its program go; its settings stay for a new install.").into());
@@ -435,7 +433,7 @@ pub fn rows(f: &Facts) -> Vec<Row> {
     if docker && f.own_distro {
         // Setup made it: it goes with the data (row_detail says which).
         let mut d = row(Key::Docker, None, own_distro(), String::new(), f.sizes.distro, false, own_distro());
-        d.help = Some(t!("Setup made this WSL distribution (sentient) for SENTIENT and installed Docker Engine in it. It holds the containers and their volumes: it is removed when the database's Keep volume switch is off, and stays, stopped, while the database is kept. The task that starts it with Windows and its command file (docker-keepalive.cmd) go either way.").into());
+        d.help = Some(t!("Setup made this WSL distribution (sentient) for SENTIENT and installed Docker Engine in it. It is removed together with the database's volume, and stays, stopped, while that volume is kept. The task that starts it with Windows and its command file (docker-keepalive.cmd) go either way.").into());
         out.push(d);
     } else if docker {
         let mut d = row(Key::Docker, None, t!("Docker itself"), t!("Not installed by Setup").into(), None, false, "Docker");
@@ -491,9 +489,24 @@ pub fn rule(key: Key, c: &Choice, rows: &[Row]) -> Option<String> {
     }
 }
 
-/// A switch is on and may be: what the job does.
+/// A key is in the choice and may be: what the job does.
 pub fn on(key: Key, c: &Choice, rows: &[Row]) -> bool {
     c.has(key) && rule(key, c, rows).is_none()
+}
+
+/// How a row's switch stands: on = removed, for every row. Data is kept by
+/// its `Keep…` key, so its switch is on when that key is not set.
+pub fn switched(r: &Row, c: &Choice, rows: &[Row]) -> bool {
+    if follows(r) {
+        own_distro_goes(c, rows)
+    } else {
+        rule(r.key, c, rows).is_none() && c.has(r.key) != r.key.is_keep()
+    }
+}
+
+/// A row's switch was turned on (remove it) or off (keep it).
+pub fn switch(c: &mut Choice, key: Key, remove: bool) {
+    c.set(key, remove != key.is_keep());
 }
 
 /// The effective choice: only what is on and may be.
@@ -579,7 +592,7 @@ pub fn size_text(r: &Row, c: &Choice, rows: &[Row]) -> String {
     }
 }
 
-/// A "Keep its data" switch that is off asks for the instance name first.
+/// Data that is switched on for removal asks for the instance name first.
 pub fn deletes_data(c: &Choice, rows: &[Row]) -> bool {
     rows.iter().any(|r| r.key.is_keep() && rule(r.key, c, rows).is_none() && !c.has(r.key)) || on(Key::PgDatabase, c, rows) || on(Key::ChDatabase, c, rows)
 }
@@ -1411,11 +1424,11 @@ mod tests {
     #[test]
     fn rows_follow_what_is_installed() {
         use Key::*;
-        assert_eq!(keys(&rows(&fixture("lx-pg").unwrap())), [Sentient, Postgres, KeepPgData, KeepFiles, Gateway, Shortcuts, Manager]);
-        assert_eq!(keys(&rows(&fixture("lx-ch").unwrap())), [Sentient, Postgres, KeepPgData, Clickhouse, KeepChData, KeepFiles, Shortcuts, Manager]);
+        assert_eq!(keys(&rows(&fixture("lx-pg").unwrap())), [Sentient, KeepFiles, Postgres, KeepPgData, Gateway, Shortcuts, Manager]);
+        assert_eq!(keys(&rows(&fixture("lx-ch").unwrap())), [Sentient, KeepFiles, Postgres, KeepPgData, Clickhouse, KeepChData, Shortcuts, Manager]);
         assert_eq!(keys(&rows(&fixture("lx-dk").unwrap())), [Sentient, KeepFiles, Postgres, KeepPgData, Clickhouse, KeepChData, Docker, Shortcuts, Manager]);
-        assert_eq!(keys(&rows(&fixture("win-ch").unwrap())), [Sentient, Postgres, KeepPgData, Clickhouse, KeepChData, WslDistro, Wsl, KeepFiles, Shortcuts, Manager]);
-        assert_eq!(rows(&fixture("lx-ts").unwrap())[1].title, "PostgreSQL and TimescaleDB");
+        assert_eq!(keys(&rows(&fixture("win-ch").unwrap())), [Sentient, KeepFiles, Postgres, KeepPgData, Clickhouse, KeepChData, WslDistro, Wsl, Shortcuts, Manager]);
+        assert_eq!(rows(&fixture("lx-ts").unwrap())[2].title, "PostgreSQL and TimescaleDB");
         // Defaults: data kept, the Platform Manager and the Gateway stay.
         let r = rows(&fixture("lx-pg").unwrap());
         let c = default_choice(&r);
@@ -1429,7 +1442,7 @@ mod tests {
     #[test]
     fn an_existing_or_shared_postgres_cannot_be_picked() {
         let r = rows(&fixture("lx-ext").unwrap());
-        assert_eq!(keys(&r), [Key::Sentient, Key::PgDatabase, Key::Postgres, Key::KeepFiles, Key::Shortcuts, Key::Manager]);
+        assert_eq!(keys(&r), [Key::Sentient, Key::KeepFiles, Key::PgDatabase, Key::Postgres, Key::Shortcuts, Key::Manager]);
         let pg = r.iter().find(|r| r.key == Key::Postgres).unwrap();
         assert!(pg.why.as_deref().unwrap().contains("before Setup"));
         let mut c = default_choice(&r);
@@ -1474,15 +1487,15 @@ mod tests {
         let mut c = default_choice(&r);
         assert_eq!(
             summary(&c, &r),
-            ("Removes: SENTIENT server, PostgreSQL, shortcuts. Frees 580 MB.".into(), "Keeps: PostgreSQL's data, file stores and backups, Gateway, Platform Manager.".into())
+            ("Removes: SENTIENT server, PostgreSQL, shortcuts. Frees 580 MB.".into(), "Keeps: file stores and backups, PostgreSQL's data, Gateway, Platform Manager.".into())
         );
         c.set(Key::KeepPgData, false);
         let (rm, kp) = summary(&c, &r);
         assert!(rm.contains("PostgreSQL's data") && rm.contains("Frees 38 GB"), "{rm}");
         assert!(!kp.contains("PostgreSQL's data"));
-        assert_eq!(size_text(&r[2], &c, &r), "37 GB");
+        assert_eq!(size_text(&r[3], &c, &r), "37 GB");
         c.set(Key::KeepPgData, true);
-        assert_eq!(size_text(&r[2], &c, &r), "kept");
+        assert_eq!(size_text(&r[3], &c, &r), "kept");
         let none = Choice::default();
         assert_eq!(summary(&none, &r).0, "Nothing picked.");
         let r = rows(&fixture("lx-dk").unwrap());
@@ -1514,10 +1527,10 @@ mod tests {
         let (rm, kp) = summary(&c, &r);
         assert!(kp.contains(own_distro()) && !kp.contains("not installed by Setup"), "{kp}");
         assert!(rm.contains("shortcuts"), "{rm}");
-        // A Keep volume switch off: it goes, and the summary says so.
+        // The database's volume goes: so does it, and the summary says so.
         c.set(Key::KeepPgData, false);
         assert!(own_distro_goes(&c, &r));
-        assert_eq!(row_detail(d, &c, &r), "Removed with the data: the database's Keep volume switch is off");
+        assert_eq!(row_detail(d, &c, &r), "Removed with the database's volume");
         let (gone, kept, _) = gone_and_kept(&c, &r);
         assert!(gone.iter().any(|g| g == own_distro()) && !kept.iter().any(|k| k == own_distro()));
         assert!(!kept.iter().any(|k| k.contains("Docker")));
@@ -1538,6 +1551,52 @@ mod tests {
         assert_eq!(d.title, "Docker itself");
         assert!(!follows(d));
         assert!(summary(&default_choice(&r), &r).1.contains("Docker (not installed by Setup)"));
+    }
+
+    /// Every switch means "remove": data is off (kept) at first, and
+    /// turning its switch on drops exactly its `--keep-…` argument.
+    #[test]
+    fn every_switch_on_means_removed() {
+        for name in FIXTURES {
+            let r = rows(&fixture(name).unwrap());
+            let c = default_choice(&r);
+            for row in r.iter().filter(|r| r.key.is_keep()) {
+                assert!(!switched(row, &c, &r), "{name} {:?}", row.key);
+                assert!(!row.title.contains("Keep"), "{name} {}", row.title);
+            }
+            assert!(!deletes_data(&c, &r), "{name}");
+            // What is on is what goes, whatever is switched.
+            for flip in &r {
+                let mut c = default_choice(&r);
+                let to = !switched(flip, &c, &r);
+                switch(&mut c, flip.key, to);
+                let (gone, kept, _) = gone_and_kept(&c, &r);
+                for row in &r {
+                    let on = switched(row, &c, &r);
+                    assert_eq!(gone.contains(&row.name), on, "{name}: {:?} flipped, {:?}", flip.key, row.key);
+                    assert!(!(on && kept.contains(&row.name)), "{name} {:?}", row.key);
+                }
+            }
+        }
+        let r = rows(&fixture("lx-dk").unwrap());
+        let base = to_args(&default_choice(&r), &r);
+        for k in [Key::KeepFiles, Key::KeepPgData, Key::KeepChData] {
+            let flag = format!("--{}", k.id());
+            assert!(base.contains(&flag));
+            let mut c = default_choice(&r);
+            switch(&mut c, k, true);
+            assert!(deletes_data(&c, &r));
+            let want: Vec<String> = base.iter().filter(|a| **a != flag).cloned().collect();
+            assert_eq!(to_args(&c, &r), want);
+            switch(&mut c, k, false);
+            assert_eq!(to_args(&c, &r), base);
+        }
+        // A part that stays: its data's switch is off too, and locked.
+        let mut c = default_choice(&r);
+        switch(&mut c, Key::KeepPgData, true);
+        switch(&mut c, Key::Postgres, false);
+        let pg = r.iter().find(|r| r.key == Key::KeepPgData).unwrap();
+        assert!(!switched(pg, &c, &r) && rule(pg.key, &c, &r).is_some() && !deletes_data(&c, &r));
     }
 
     #[test]
@@ -1648,7 +1707,7 @@ mod tests {
         let mut f = fixture("lx-pg").unwrap();
         f.pg_others = Some(Err(PG_STOPPED.into()));
         let r = rows(&f);
-        assert_eq!(keys(&r), [Key::Sentient, Key::Postgres, Key::KeepPgData, Key::KeepFiles, Key::Gateway, Key::Shortcuts, Key::Manager]);
+        assert_eq!(keys(&r), [Key::Sentient, Key::KeepFiles, Key::Postgres, Key::KeepPgData, Key::Gateway, Key::Shortcuts, Key::Manager]);
         let pg = r.iter().find(|r| r.key == Key::Postgres).unwrap();
         // Says why, and can still be picked.
         assert!(pg.why.is_none());

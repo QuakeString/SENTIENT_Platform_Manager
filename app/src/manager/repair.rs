@@ -298,10 +298,10 @@ impl Render for RepairPage {
                         h_flex()
                             .gap_1()
                             .items_center()
-                            .child(div().text_sm().text_color(theme.muted_foreground).child(text))
+                            .child(div().min_w_0().flex_shrink(1.).text_sm().text_color(theme.muted_foreground).child(text))
                             .child(ui::info("remove-manager-help".into(), help.into())),
                     )
-                    .child(ui::button_row(vec![crate::ui::button("remove-manager").outline().label(if store { t!("Remove the helper") } else { t!("Remove the Platform Manager") }).on_click(|_, window, cx| crate::standalone::remove_manager(window, cx)).into_any_element()])),
+                    .children(ui::card_buttons(&theme, vec![crate::ui::button("remove-manager").outline().label(if store { t!("Remove the helper") } else { t!("Remove the Platform Manager") }).on_click(|_, window, cx| crate::standalone::remove_manager(window, cx)).into_any_element()])),
             );
         }
         let job = self.job.read(cx);
@@ -325,7 +325,7 @@ impl Render for RepairPage {
                         h_flex()
                             .gap_1()
                             .items_center()
-                            .child(div().text_sm().text_color(theme.muted_foreground).child(t!("SENTIENT runs from a compose file the Platform Manager did not write.")))
+                            .child(div().min_w_0().flex_shrink(1.).text_sm().text_color(theme.muted_foreground).child(t!("SENTIENT runs from a compose file the Platform Manager did not write.")))
                             .child(ui::info(
                                 "take-over-help".into(),
                                 t!(
@@ -335,8 +335,9 @@ impl Render for RepairPage {
                                 .into(),
                             )),
                     )
-                    .child(
-                        h_flex().child(
+                    .children(
+                        ui::card_actions(
+                            &theme,
                             crate::ui::button("take-over")
                                 .outline()
                                 .label(t!("Take over the compose file"))
@@ -352,8 +353,9 @@ impl Render for RepairPage {
                 .child(div().text_sm().text_color(theme.muted_foreground).child(
                     t!("For a SENTIENT that does not start or a service that went missing: the services and their configuration are written again from this installation's record, and SENTIENT is started. Data and settings are kept."),
                 ))
-                .child(
-                    h_flex().child(
+                .children(
+                    ui::card_actions(
+                        &theme,
                         crate::ui::button("repair")
                             .outline()
                             .label(t!("Repair"))
@@ -371,16 +373,16 @@ impl Render for RepairPage {
                     h_flex()
                         .gap_1()
                         .items_center()
-                        .child(div().text_sm().text_color(theme.muted_foreground).child(if crate::store::is_store() { t!("Choose what to remove: SENTIENT, its databases, the shortcuts.") } else { t!("Choose what to remove: SENTIENT, its databases, the shortcuts, the Platform Manager.") }))
-                        .child(ui::info("uninstall-help".into(), t!("Each part has its own switch, and each database a Keep its data switch, on by default. A database Setup did not install is never removed. Afterwards the Platform Manager checks that nothing is left and lists what is, with the command to remove it.").into())),
+                        .child(div().min_w_0().flex_shrink(1.).text_sm().text_color(theme.muted_foreground).child(if crate::store::is_store() { t!("Choose what to remove: SENTIENT, its databases, the shortcuts.") } else { t!("Choose what to remove: SENTIENT, its databases, the shortcuts, the Platform Manager.") }))
+                        .child(ui::info("uninstall-help".into(), t!("Each part has its own switch: on means it is removed. Data is kept unless its switch is on. A database Setup did not install is never removed. Afterwards the Platform Manager checks that nothing is left and lists what is, with the command to remove it.").into())),
                 )
-                .child(ui::button_row(vec![crate::ui::button("uninstall").danger().label(t!("Uninstall")).disabled(done).on_click(cx.listener(|this, _, _, cx| this.open_uninstall(cx))).into_any_element()])),
+                .children(ui::card_buttons(&theme, vec![crate::ui::button("uninstall").danger().label(t!("Uninstall")).disabled(done).on_click(cx.listener(|this, _, _, cx| this.open_uninstall(cx))).into_any_element()])),
         )
         .when(uninstalled, |page| {
             page.child(
                 ui::panel(&theme)
                     .children(outcome.map(|(tone, text)| crate::diagnosis::outcome(&theme, tone, text, self.job.read(cx))))
-                    .child(h_flex().child(crate::ui::button("close").primary().label(t!("Close")).on_click(|_, window, _| window.remove_window()))),
+                    .child(h_flex().justify_end().child(crate::ui::button("close").primary().label(t!("Close")).on_click(|_, window, _| window.remove_window()))),
             )
         })
     }

@@ -310,7 +310,7 @@ fn blk(theme: &gpui_kit::component::Theme, warn: bool, title: impl Into<SharedSt
             c.child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(t!("To fix it")))
                 .child(v_flex().gap(px(4.)).text_sm().children(steps.iter().enumerate().map(|(i, s)| h_flex().gap(px(8.)).items_start().child(div().w(px(14.)).flex_shrink_0().text_color(theme.muted_foreground).child(format!("{}.", i + 1))).child(div().flex_1().min_w_0().child(s.clone())))))
         })
-        .when(!actions.is_empty(), |c| c.child(ui::button_row(actions)))
+        .when(!actions.is_empty(), |c| c.child(ui::button_row(actions).justify_end()))
 }
 
 const CARD_PY: f32 = ui::CARD_PY;
@@ -1347,7 +1347,7 @@ impl RestoreFlow {
                     acts,
                 )
                 .child(self.disk_table(theme, &p, true))
-                .child(ui::button_row(acts2)),
+                .child(ui::button_row(acts2).justify_end()),
             );
             return (out, false);
         }

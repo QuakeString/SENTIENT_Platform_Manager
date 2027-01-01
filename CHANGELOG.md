@@ -15,6 +15,30 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Changed
+- **Uninstall: every switch means the same, on = removed.** The data under a
+  part (its volume, its database's data, the file stores and backups) is off at
+  first, so it is kept; switching it on deletes it and asks for the instance
+  name, as before. The same in "Remove the Gateway": "Delete its configuration
+  and data", off at first.
+- SENTIENT and the Sentient Gateway use one card, installed or not, here and on
+  a server: icon, name and state, one line, and the buttons at the right of the
+  card's foot. The cards on Repair and uninstall have their buttons there too.
+- The running job in the top bar looks like the bar's other controls: no dark
+  box, no empty space beside the time. A click on it opens the details, also
+  where only the time fits; its tooltip is the job's name.
+
+### Removed
+- Status: the card that said no other SENTIENT was found on this computer. A
+  place that could not be searched (Docker not running, a stopped WSL
+  distribution) is a line in SENTIENT's own card.
+
+### Fixed
+- Uninstall: what goes and what stays, Cancel and Remove are always in view;
+  only the list of parts scrolls.
+- Repair and uninstall: the text of the Uninstall card ran out of the card in a
+  narrow window.
+
 ## [0.9.39] - 2027-01-01
 
 An update can be cancelled until the running version is replaced.

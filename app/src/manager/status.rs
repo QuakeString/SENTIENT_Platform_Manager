@@ -635,14 +635,15 @@ impl StatusPage {
                             .mt_2()
                             .gap_2()
                             .items_center()
+                            .justify_end()
+                            .child(ui::info(SharedString::from(format!("existing-{i}")), help.into()))
                             .child(
                                 crate::ui::button(("adopt", i))
                                     .primary()
                                     .label(t!("Add this instance"))
                                     .disabled(busy || c.problem.is_some())
                                     .on_click(cx.listener(move |this, _, window, cx| this.confirm_adopt(candidate.clone(), window, cx))),
-                            )
-                            .child(ui::info(SharedString::from(format!("existing-{i}")), help.into())),
+                            ),
                     ),
             );
         }
@@ -658,7 +659,7 @@ fn looked_help(looked: &[String]) -> String {
         text.push('\n');
         text.push_str(l);
     }
-    if looked.iter().any(|l| l.contains("stopped, not looked in")) {
+    if looked.iter().any(|l| crate::adopt::stopped_distro(l)) {
         text.push_str("\n\n");
         text.push_str(t!("A stopped WSL distro is not started just to look in it. Start it and keep it running (SENTIENT in it needs that too), then open Status again."));
     }
@@ -681,18 +682,13 @@ impl Render for StatusPage {
             // "Add existing instance" only when one was found, with its Add
             // button; nothing while looking or when there is none.
             let existing = self.found.as_ref().is_some_and(|f| !f.is_empty()).then(|| self.existing(&theme, cx));
-            // None found: one line, and where it looked behind the (i).
-            let none_found = self.found.as_ref().is_some_and(|f| f.is_empty()).then(|| {
-                ui::panel(&theme).child(
-                    h_flex()
-                        .gap_1()
-                        .items_center()
-                        .child(div().text_sm().text_color(theme.muted_foreground).child(t!("No SENTIENT started some other way was found on this computer.")))
-                        .child(ui::info("looked-help".into(), looked_help(&self.looked).into())),
-                )
-            });
+            // None found: nothing is said, unless a place could not be looked
+            // in and can be (a stopped WSL distro, Docker not running): then
+            // one line in SENTIENT's own card.
+            let none_found = (self.found.as_ref().is_some_and(|f| f.is_empty()) && self.looked.iter().any(|l| crate::adopt::not_looked_in(l)))
+                .then(|| ui::muted_line(&theme, t!("The search for an existing SENTIENT could not look everywhere on this computer."), Some(("looked-help", looked_help(&self.looked).into()))));
             let gw = self.gateway_card(&theme, cx);
-            return page.child(ui::not_installed(&theme)).children(existing).children(none_found).child(gw);
+            return page.child(ui::not_installed_with(&theme, none_found)).children(existing).child(gw);
         };
 
         let busy_action = self.stack_action.filter(|_| self.job.read(cx).is_running());
@@ -878,6 +874,7 @@ impl StatusPage {
             return gateways_card(theme, l, newer.map(|o| o.version), busy, start, manage);
         }
         let one = self.gateway.as_ref().map(|l| sentient_installer_core::gateway::Status { legacy: l.legacy.clone(), ..l.items.first().map(|i| i.status.clone()).unwrap_or_default() });
+        let missing = one.as_ref().is_some_and(|g| !g.installed && g.legacy.is_none());
         let (tone, pill, line): (Tone, &str, String) = match &one {
             None => (Tone::Neutral, t!("Checking…"), String::new()),
             // The older Python gateway alone: its update to the Rust one.
@@ -889,7 +886,7 @@ impl StatusPage {
                     None => t!("The older Python gateway").to_string(),
                 },
             ),
-            Some(g) if !g.installed => (Tone::Neutral, t!("Not installed"), t!("No Sentient Gateway on this computer.").into()),
+            Some(g) if !g.installed => (Tone::Neutral, t!("Not installed"), t!("Collects data from the plant's devices and sends it to SENTIENT.").into()),
             Some(g) => (
                 if g.running { Tone::Good } else { Tone::Bad },
                 if g.running { t!("Running") } else { t!("Stopped") },
@@ -901,23 +898,17 @@ impl StatusPage {
                 ),
             ),
         };
-        let installed = one.is_some_and(|g| g.installed || g.legacy.is_some());
-        ui::panel(theme)
-            .child(h_flex().gap_2().items_center().child(ui::product_logo(ui::Product::Gateway, 24.)).child(div().font_weight(FontWeight::MEDIUM).child(t!("Sentient Gateway"))))
-            .child(
-                h_flex()
-                    .gap_3()
-                    .items_center()
-                    .text_sm()
-                    .child(ui::pill(theme, tone, pill).flex_shrink_0())
-                    .child(div().flex_1().min_w_0().text_color(theme.muted_foreground).child(line))
-                    .child(
-                        crate::ui::button("open-gateway")
-                            .outline()
-                            .label(if installed { t!("Manage") } else { t!("Install") })
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(OpenGateway))),
-                    ),
-            )
+        let open = cx.listener(|_, _, _, cx| cx.emit(OpenGateway));
+        let button = crate::ui::button("open-gateway");
+        let button = if missing { button.primary().label(t!("Install")) } else { button.outline().label(t!("Manage")) };
+        ui::product_card(
+            theme,
+            ui::Product::Gateway,
+            t!("Sentient Gateway"),
+            Some(ui::pill(theme, tone, pill)),
+            (!line.is_empty()).then(|| ui::muted_line(theme, line, None)),
+            vec![button.on_click(open).into_any_element()],
+        )
     }
 }
 
@@ -940,16 +931,8 @@ pub(crate) fn gateways_card(theme: &gpui_kit::component::Theme, l: &crate::gatew
         None => names,
     };
     ui::panel(theme)
-        .child(h_flex().gap_2().items_center().child(ui::product_logo(ui::Product::Gateway, 24.)).child(div().font_weight(FontWeight::MEDIUM).child(t!("Gateways"))))
-        .child(
-            h_flex()
-                .gap_3()
-                .items_center()
-                .text_sm()
-                .child(ui::pill(theme, tone, pill).flex_shrink_0())
-                .child(div().flex_1().min_w_0().text_color(theme.muted_foreground).child(line))
-                .child(manage),
-        )
+        .child(ui::product_head(ui::Product::Gateway, t!("Gateways"), Some(ui::pill(theme, tone, pill))))
+        .child(ui::muted_line(theme, line, None))
         .children(l.items.iter().enumerate().filter(|(_, i)| !i.status.running).map(|(n, i)| {
             let (start, i2) = (start.clone(), i.clone());
             h_flex()
@@ -959,7 +942,7 @@ pub(crate) fn gateways_card(theme: &gpui_kit::component::Theme, l: &crate::gatew
                 .child(ui::pill(theme, Tone::Bad, t!("Stopped")).flex_shrink_0())
                 .child(div().flex_1().min_w_0().child(i.name.clone()))
                 .child(ui::probed(ui::button(("start-gateway", n)).outline().label(t!("Start")).disabled(busy).on_click(move |_, w, cx| start(&i2, w, cx))))
-        }))
+        }))        .children(ui::card_buttons(theme, vec![manage]))
 }
 
 /// "Restarting Database (PostgreSQL)": a service action's job label.

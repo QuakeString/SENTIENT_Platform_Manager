@@ -760,7 +760,7 @@ impl RemoveTarget {
         }
     }
 
-    /// Where "Keep its configuration and data" keeps them.
+    /// Where its configuration and data are kept (the switch is off).
     fn kept_where(&self) -> String {
         match self.kind.as_str() {
             "docker" if !self.volumes.is_empty() => t!("Its volumes are kept: {volumes}. A new gateway container can use them again.", volumes = self.volumes.join(", ")),
@@ -771,8 +771,8 @@ impl RemoveTarget {
     }
 }
 
-/// "Remove the Gateway…": what goes, the "Keep its configuration and data"
-/// switch (on), and for a container the image too (off). `on_ok(keep, image)`.
+/// "Remove the Gateway…": what goes, the "Delete its configuration and
+/// data" switch (off), and for a container the image too (off). `on_ok(keep, image)`.
 pub(crate) fn open_remove_dialog(target: RemoveTarget, on_ok: std::rc::Rc<dyn Fn(bool, bool, &mut App)>, cx: &mut App) {
     let title = match &target.title {
         Some(n) => t!("Remove {name}?", name = n),
@@ -812,11 +812,11 @@ impl Render for RemoveDialog {
                             .min_w_0()
                             .gap_1()
                             .items_center()
-                            .child(div().text_sm().child(t!("Keep its configuration and data")))
-                            .child(ui::info("gw-remove-keep".into(), t.kept_where().into())),
+                            .child(div().text_sm().child(t!("Delete its configuration and data")))
+                            .when(self.keep, |h| h.child(ui::info("gw-remove-keep".into(), t.kept_where().into()))),
                     )
-                    .child(Switch::new("gw-remove-keep-switch").checked(self.keep).on_click(cx.listener(|d, v: &bool, _, cx| {
-                        d.keep = *v;
+                    .child(Switch::new("gw-remove-data-switch").checked(!self.keep).on_click(cx.listener(|d, v: &bool, _, cx| {
+                        d.keep = !*v;
                         cx.notify();
                     }))),
             )
@@ -1203,7 +1203,7 @@ impl Render for GatewayPage {
             let me = cx.entity().downgrade();
             let ready = self.form.ready(&list, way, cx);
             ui::panel(&theme)
-                .child(h_flex().gap_3().items_center().child(ui::product_logo(ui::Product::Gateway, 28.)).child(div().font_weight(FontWeight::MEDIUM).child(if more { "Sentient Gateway" } else { t!("No gateway on this computer") })))
+                .child(ui::product_head(ui::Product::Gateway, t!("Sentient Gateway"), (!more).then(|| ui::pill(&theme, Tone::Neutral, t!("Not installed")))))
                 .child(div().text_sm().text_color(theme.muted_foreground).child(
                     t!("The gateway reads devices next to this computer. In SENTIENT, add a gateway device and copy its access token (Manage credentials)."),
                 ))
@@ -1226,28 +1226,30 @@ impl Render for GatewayPage {
                 ))
                 .children(outcome.clone().map(|(tone, m)| ui::outcome(&theme, tone, m)))
                 .children(self.problem.clone().map(|p| ui::outcome(&theme, Tone::Bad, p)))
-                .child(match o {
+                .children(ui::card_actions(&theme, match o {
                     Some(o) => {
                         let label = t!("Install Sentient Gateway {version}", version = o.version);
                         let about = install_about(cfg!(windows), way, &o.version);
                         h_flex()
+                            .w_full()
                             .gap(crate::ui::button_gap())
                             .flex_wrap()
                             .items_center()
+                            .justify_end()
+                            // Why Install is off, else what it installs.
+                            .child(div().flex_1().min_w(px(200.)).text_sm().text_color(theme.muted_foreground).child(blocker.clone().unwrap_or(about)).children(stale.clone().map(|n| div().text_size(px(13.)).child(n))))
                             .when(more, |r| r.child(crate::ui::probed(crate::ui::button("gw-add-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|p, _, _, cx| p.go(None, false, cx))))))
-                            .child(
+                            .child(crate::ui::probed(
                                 crate::ui::button("gw-install")
                                     .primary()
                                     .label(label)
                                     .disabled(busy || blocker.is_some() || !ready)
                                     .on_click(cx.listener(move |p, _, _, cx| p.install(o.clone(), cx))),
-                            )
-                            // Why Install is off, else what it installs.
-                            .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(blocker.unwrap_or(about)))
-                            .children(stale.clone().map(|n| div().text_size(px(13.)).text_color(theme.muted_foreground).child(n)))
+                            ))
                             .into_any_element()
                     }
                     None => div()
+                        .w_full()
                         .text_sm()
                         .text_color(theme.muted_foreground)
                         .child(match &newest {
@@ -1256,7 +1258,7 @@ impl Render for GatewayPage {
                             None => t!("Looking for the newest gateway…").to_string(),
                         })
                         .into_any_element(),
-                })
+                }))
         };
 
         let below = if status.installed && !self.adding {
@@ -1871,15 +1873,15 @@ pub(crate) fn native_name(l: Option<&List>) -> Option<String> {
 /// Repair and uninstall's Gateway choice: the gateway found, and its removal.
 pub(crate) fn remove_panel(theme: &gpui_kit::component::Theme, id: impl std::fmt::Display, name: String, runs_as: String, button: AnyElement) -> Div {
     ui::panel(theme)
-        .child(h_flex().gap_2().items_center().child(ui::product_logo(ui::Product::Gateway, 24.)).child(div().font_weight(FontWeight::MEDIUM).child(name)))
+        .child(ui::product_head(ui::Product::Gateway, name, None))
         .child(
             h_flex()
                 .gap_1()
                 .items_center()
-                .child(div().text_sm().text_color(theme.muted_foreground).child(runs_as))
+                .child(div().min_w_0().flex_shrink(1.).text_sm().text_color(theme.muted_foreground).child(runs_as))
                 .child(ui::info(SharedString::from(format!("{id}-help")), t!("Remove the Gateway stops it and removes it. Its configuration and data are kept unless you choose otherwise. SENTIENT is not touched.").into())),
         )
-        .child(ui::button_row(vec![button]))
+        .children(ui::card_buttons(theme, vec![button]))
 }
 
 /// Why "Sends to" is not shown for a native gateway an unprivileged

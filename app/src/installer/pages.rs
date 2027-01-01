@@ -1434,7 +1434,7 @@ impl Installer {
                         .justify_center()
                         .child(Icon::new(IconName::Check).large()),
                 )
-                .child(div().text_sm().child(t!("To install SENTIENT later, open it and choose Download and install SENTIENT (or Install from local files).")))
+                .child(div().text_sm().child(t!("To install SENTIENT later, open it and choose Install (or Install from local files).")))
                 .child(h_flex().child(crate::ui::button("open-manager").primary().label(t!("Open Platform Manager")).on_click(
                     |_, _, _| {
                         let _ = crate::self_install::manager_command(&crate::self_install::manager_exe()).arg("--manager").spawn();
