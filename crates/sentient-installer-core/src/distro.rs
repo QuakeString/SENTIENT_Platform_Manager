@@ -56,7 +56,7 @@ pub fn cameras_on(cfg: &DeployConfig) -> bool {
 }
 
 /// The relay's container.
-fn video_container(cfg: &DeployConfig) -> String {
+pub fn video_container(cfg: &DeployConfig) -> String {
     format!("{}-video", cfg.names().app)
 }
 
@@ -1271,6 +1271,30 @@ pub fn remove_keeping_data(sink: ProgressFn, cfg: &DeployConfig) -> Result<(), S
         let _ = run_stream(&sink, &format!("docker rm -f {} {} {} 2>/dev/null || true", n.app, n.pg, n.ch));
     });
     sink(Progress::Done { message: "SENTIENT was removed; its data volumes were kept.".into() });
+    Ok(())
+}
+
+/// Remove SENTIENT and the volumes not kept (Windows, where
+/// [`uninstall`] would take every volume with it). The Platform Manager's
+/// own distro stays, stopped, with what is kept.
+pub fn remove_parts(sink: ProgressFn, cfg: &DeployConfig, parts: &crate::removal::DockerParts) -> Result<(), String> {
+    let n = cfg.names();
+    with_docker_distro(cfg.wsl_distro.as_deref(), || {
+        sink(Progress::Step { name: "Removing the SENTIENT containers".into() });
+        if cfg.stack_defined() {
+            let _ = run_stream(&sink, &format!("{} 2>/dev/null || true", cfg.compose_cmd("down --remove-orphans")));
+        }
+        let _ = run_stream(&sink, &format!("docker rm -f {} {} {} {} 2>/dev/null || true", n.app, n.pg, n.ch, video_container(cfg)));
+        for v in parts.volumes(&n) {
+            let _ = run_stream(&sink, &format!("docker volume rm {} 2>/dev/null || true", shell_quote(&v)));
+        }
+    });
+    #[cfg(windows)]
+    if cfg.wsl_distro.is_none() {
+        remove_keepalive(&forwarded_ports(cfg));
+        let _ = sys::output("wsl.exe", &["--terminate", DISTRO]);
+    }
+    sink(Progress::Done { message: "SENTIENT was removed; the volumes that were not picked are kept.".into() });
     Ok(())
 }
 

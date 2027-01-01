@@ -608,7 +608,7 @@ mod tests {
     fn real_recreate() {
         let v = std::env::var("SPM_GW_REALTEST_VERSION").expect("SPM_GW_REALTEST_VERSION");
         let sink: ProgressFn = std::sync::Arc::new(|p| eprintln!("PROGRESS {p:?}"));
-        eprintln!("RESULT {:?}", super::super::gateway_docker::update(&sink, &v));
+        eprintln!("RESULT {:?}", super::super::gateway_docker::update(&sink, &crate::gateway::Offer::of_tag(v)));
     }
 
     #[test]

@@ -288,6 +288,31 @@ pub struct DockerParts {
     pub keep_files: bool,
     /// The stack has a ClickHouse container at all.
     pub has_clickhouse: bool,
+    /// The camera relay (container, recordings volume), where the stack has
+    /// or had one. Its container goes with SENTIENT.
+    pub video: Option<(String, String)>,
+    /// The cameras' recordings.
+    pub keep_video: bool,
+}
+
+impl DockerParts {
+    /// The volumes that go: only of parts that go, and not the kept ones.
+    pub fn volumes(&self, n: &crate::distro::Names) -> Vec<String> {
+        let mut v = Vec::new();
+        if self.sentient && !self.keep_files {
+            v.push(n.vol_data.clone());
+        }
+        if self.sentient && !self.keep_video {
+            v.extend(self.video.iter().map(|(_, volume)| volume.clone()));
+        }
+        if self.postgres && !self.keep_pg_data {
+            v.push(n.vol_pg.clone());
+        }
+        if self.clickhouse && !self.keep_ch_data {
+            v.push(n.vol_ch.clone());
+        }
+        v
+    }
 }
 
 /// The shell script that removes them: each container with its image, the
@@ -307,6 +332,9 @@ pub fn docker_script(names: &crate::distro::Names, parts: &DockerParts, compose_
     };
     if parts.sentient {
         let data: Vec<&str> = if parts.keep_files { vec![] } else { vec![names.vol_data.as_str()] };
+        if let Some((container, volume)) = &parts.video {
+            one(container, if parts.keep_video { &[] } else { std::slice::from_ref(volume) }.iter().map(String::as_str).collect::<Vec<_>>().as_slice());
+        }
         one(&names.app, &data);
     }
     if parts.postgres {
@@ -679,7 +707,7 @@ mod tests {
     #[test]
     fn docker_removes_containers_images_and_only_unkept_volumes() {
         let names = crate::distro::DeployConfig::default().names();
-        let all = DockerParts { sentient: true, postgres: true, clickhouse: true, keep_pg_data: true, keep_ch_data: false, keep_files: true, has_clickhouse: true };
+        let all = DockerParts { sentient: true, postgres: true, clickhouse: true, keep_pg_data: true, keep_ch_data: false, keep_files: true, has_clickhouse: true, ..Default::default() };
         let s = docker_script(&names, &all, &["/opt/sentient/docker-compose.yml".into()]);
         assert!(s.contains("docker rm -f 'sentient-postgres'") && s.contains("docker rmi \"$IMG\""));
         assert!(!s.contains("volume rm 'st-pg-data'") && !s.contains("volume rm 'st-data'"));
@@ -691,6 +719,24 @@ mod tests {
         if cfg!(unix) {
             assert!(std::process::Command::new("bash").arg("-n").arg("-c").arg(docker_script(&names, &all, &[])).status().unwrap().success());
         }
+    }
+
+    /// The cameras' recordings go only when asked, the relay always with
+    /// SENTIENT (a left container would hold the volume).
+    #[test]
+    fn recordings_go_only_when_asked() {
+        let names = crate::distro::DeployConfig::default().names();
+        let video = Some(("sentient-video".to_string(), "st-video-data".to_string()));
+        let kept = DockerParts { sentient: true, keep_files: true, keep_video: true, video: video.clone(), ..Default::default() };
+        let s = docker_script(&names, &kept, &[]);
+        assert!(s.contains("docker rm -f 'sentient-video'") && !s.contains("volume rm"), "{s}");
+        assert!(kept.volumes(&names).is_empty());
+        let gone = DockerParts { keep_video: false, ..kept.clone() };
+        let s = docker_script(&names, &gone, &[]);
+        assert!(s.contains("volume rm 'st-video-data'") && !s.contains("volume rm 'st-data'"), "{s}");
+        assert_eq!(gone.volumes(&names), ["st-video-data"]);
+        // No cameras: nothing of them is named.
+        assert!(!docker_script(&names, &DockerParts { sentient: true, ..Default::default() }, &[]).contains("video"));
     }
 
     #[test]

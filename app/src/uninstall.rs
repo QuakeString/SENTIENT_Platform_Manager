@@ -97,6 +97,8 @@ pub enum Key {
     Sentient,
     /// SENTIENT's file stores and backups (nested under SENTIENT).
     KeepFiles,
+    /// The cameras' recordings, a volume of their own (nested under SENTIENT).
+    KeepRecordings,
     Postgres,
     KeepPgData,
     /// Only SENTIENT's database and role in a PostgreSQL Setup did not install.
@@ -123,6 +125,7 @@ impl Key {
         match self {
             Key::Sentient => "sentient",
             Key::KeepFiles => "keep-files",
+            Key::KeepRecordings => "keep-recordings",
             Key::Postgres => "postgres",
             Key::KeepPgData => "keep-pg-data",
             Key::PgDatabase => "pg-database",
@@ -139,7 +142,7 @@ impl Key {
     }
 
     pub fn is_keep(self) -> bool {
-        matches!(self, Key::KeepFiles | Key::KeepPgData | Key::KeepChData)
+        matches!(self, Key::KeepFiles | Key::KeepRecordings | Key::KeepPgData | Key::KeepChData)
     }
 }
 
@@ -196,6 +199,8 @@ pub struct Facts {
 pub struct Sizes {
     pub sentient: Option<u64>,
     pub files: Option<u64>,
+    #[serde(default)]
+    pub recordings: Option<u64>,
     pub pg_program: Option<u64>,
     pub pg_data: Option<u64>,
     pub ch_program: Option<u64>,
@@ -216,6 +221,9 @@ pub struct Names {
     pub app_container: String,
     pub image: String,
     pub vol_data: String,
+    /// The cameras' recordings, when this stack has or had cameras.
+    #[serde(default)]
+    pub vol_video: Option<String>,
     pub vol_pg: String,
     pub vol_ch: String,
 }
@@ -276,12 +284,13 @@ pub fn follows(r: &Row) -> bool {
     r.key == Key::Docker && r.why.is_none()
 }
 
-/// Whether SENTIENT's own WSL distribution goes: with SENTIENT, when a
-/// database's data is not kept (uninstall::run unregisters the whole
-/// distribution then; otherwise it stops it and keeps it).
+/// Whether SENTIENT's own WSL distribution goes: with SENTIENT, when no
+/// volume is kept (uninstall::run unregisters the whole distribution then,
+/// and every volume with it; otherwise it removes only what was picked and
+/// keeps the distribution, stopped).
 pub fn own_distro_goes(c: &Choice, rows: &[Row]) -> bool {
     let e = effective(c, rows);
-    e.has(Key::Sentient) && (pg_action(&e).is_some_and(|p| !p.keeps_data()) || ch_action(&e).is_some_and(|h| !h.keeps_data()))
+    e.has(Key::Sentient) && !rows.iter().any(|r| r.key.is_keep() && e.has(r.key)) && [Key::Postgres, Key::Clickhouse].iter().all(|k| e.has(*k) || !rows.iter().any(|r| r.key == *k))
 }
 
 /// A row's second line as it is now: the own distribution's says what
@@ -291,7 +300,7 @@ pub fn row_detail(r: &Row, c: &Choice, rows: &[Row]) -> String {
         return r.detail.clone();
     }
     if own_distro_goes(c, rows) {
-        t!("Removed with the database's volume").into()
+        t!("Removed with the volumes").into()
     } else if effective(c, rows).has(Key::Sentient) {
         t!("Stays, stopped, with the kept volumes").into()
     } else {
@@ -330,6 +339,9 @@ pub fn rows(f: &Facts) -> Vec<Row> {
         row(Key::KeepFiles, Some(Key::Sentient), t!("File stores and backups"), n.files.clone(), f.sizes.files, true, t!("file stores and backups"))
     };
     out.push(files);
+    if let Some(v) = n.vol_video.as_ref().filter(|_| docker) {
+        out.push(row(Key::KeepRecordings, Some(Key::Sentient), &t!("Volume {volume}", volume = v), t!("Camera recordings").into(), f.sizes.recordings, true, &t!("volume {volume}", volume = v)));
+    }
 
     // PostgreSQL.
     let pg_title = if f.timescale { t!("PostgreSQL and TimescaleDB") } else { "PostgreSQL" };
@@ -433,7 +445,7 @@ pub fn rows(f: &Facts) -> Vec<Row> {
     if docker && f.own_distro {
         // Setup made it: it goes with the data (row_detail says which).
         let mut d = row(Key::Docker, None, own_distro(), String::new(), f.sizes.distro, false, own_distro());
-        d.help = Some(t!("Setup made this WSL distribution (sentient) for SENTIENT and installed Docker Engine in it. It is removed together with the database's volume, and stays, stopped, while that volume is kept. The task that starts it with Windows and its command file (docker-keepalive.cmd) go either way.").into());
+        d.help = Some(t!("Setup made this WSL distribution (sentient) for SENTIENT and installed Docker Engine in it. It is removed when no volume is kept, and stays, stopped, otherwise. The task that starts it with Windows and its command file (docker-keepalive.cmd) go either way.").into());
         out.push(d);
     } else if docker {
         let mut d = row(Key::Docker, None, t!("Docker itself"), t!("Not installed by Setup").into(), None, false, "Docker");
@@ -606,7 +618,7 @@ pub fn human(bytes: u64) -> String {
 // ---------------------------------------------------------------------------
 
 /// `uninstall --parts a,b [--keep-files] [--keep-pg-data] [--keep-ch-data]`
-/// for the effective choice.
+/// `[--delete-recordings]` for the effective choice.
 pub fn to_args(c: &Choice, rows: &[Row]) -> Vec<String> {
     let e = effective(c, rows);
     let parts: Vec<&str> = Key::PARTS.iter().filter(|k| e.has(**k)).map(|k| k.id()).collect();
@@ -615,6 +627,11 @@ pub fn to_args(c: &Choice, rows: &[Row]) -> Vec<String> {
         if e.has(k) {
             a.push(format!("--{}", k.id()));
         }
+    }
+    // Said when they go, not when they stay: a Platform Manager that does
+    // not know of them never deletes them.
+    if e.has(Key::Sentient) && rows.iter().any(|r| r.key == Key::KeepRecordings) && !e.has(Key::KeepRecordings) {
+        a.push("--delete-recordings".into());
     }
     a
 }
@@ -636,13 +653,14 @@ pub fn from_args(args: &[String]) -> Result<Choice, String> {
             for k in [Key::KeepFiles, Key::KeepPgData, Key::KeepChData] {
                 c.set(k, flag(&format!("--{}", k.id())));
             }
+            c.set(Key::KeepRecordings, !flag("--delete-recordings"));
         }
         None => {
             let keep = !flag("--delete-data");
             for k in [Key::Sentient, Key::Postgres, Key::Clickhouse, Key::Gateway, Key::Shortcuts] {
                 c.set(k, true);
             }
-            for k in [Key::KeepFiles, Key::KeepPgData, Key::KeepChData] {
+            for k in [Key::KeepFiles, Key::KeepRecordings, Key::KeepPgData, Key::KeepChData] {
                 c.set(k, keep);
             }
             if !keep {
@@ -715,6 +733,10 @@ pub fn facts_quick(record: &InstallationRecord) -> Facts {
         app_container: n.app.clone(),
         image: st.image.clone(),
         vol_data: n.vol_data.clone(),
+        vol_video: (record.engine == Engine::Docker).then(|| sentient_installer_core::distro::video_volume(st)).filter(|v| {
+            // Cameras on, or switched off again with their recordings left.
+            sentient_installer_core::distro::cameras_on(st) || (!windows && docker_out(&["volume", "inspect", "-f", "{{.Name}}", v]).is_some())
+        }),
         vol_pg: n.vol_pg.clone(),
         vol_ch: n.vol_ch.clone(),
     };
@@ -840,6 +862,8 @@ pub fn sizes(record: &InstallationRecord, facts: &Facts) -> Sizes {
                             s.ch_data = b;
                         } else if name == n.vol_data {
                             s.files = b;
+                        } else if facts.names.vol_video.as_deref() == Some(name) {
+                            s.recordings = b;
                         }
                     }
                 }
@@ -973,6 +997,21 @@ fn ch_action(e: &Choice) -> Option<DbRemoval> {
     }
 }
 
+/// The Docker stack's parts that go, and the data that stays.
+fn docker_parts(record: &InstallationRecord, e: &Choice, facts: &Facts) -> removal::DockerParts {
+    removal::DockerParts {
+        sentient: true,
+        postgres: e.has(Key::Postgres),
+        clickhouse: e.has(Key::Clickhouse),
+        keep_pg_data: e.has(Key::KeepPgData),
+        keep_ch_data: e.has(Key::KeepChData),
+        keep_files: e.has(Key::KeepFiles),
+        has_clickhouse: facts.has_clickhouse,
+        video: facts.names.vol_video.clone().map(|v| (sentient_installer_core::distro::video_container(&record.stack), v)),
+        keep_video: e.has(Key::KeepRecordings),
+    }
+}
+
 /// Remove what `c` picks (the Platform Manager excepted: it goes last, as
 /// the account that runs it, [`remove_manager_last`]), then check that
 /// nothing of it is left. Each check is a line in the output
@@ -1014,25 +1053,23 @@ pub fn run(record: InstallationRecord, c: Choice, facts: Facts, sink: ProgressFn
         match record.engine {
             Engine::Native => note(sentient_installer_core::native::remove_sentient_only(nested.clone(), &cfg), "SENTIENT"),
             Engine::Docker if windows => {
-                // Everything is on the distribution's disk.
-                let r = if pg.is_some_and(|p| !p.keeps_data()) || ch.is_some_and(|h| !h.keeps_data()) {
+                // Nothing kept: the whole stack (and Setup's own
+                // distribution, with its disk). All kept: only stopped.
+                // Else the containers and the volumes that were picked.
+                let any_kept = rows.iter().any(|r| r.key.is_keep() && e.has(r.key)) || !e.has(Key::Postgres) || (facts.has_clickhouse && !e.has(Key::Clickhouse));
+                let parts = docker_parts(&record, &e, &facts);
+                let r = if !any_kept {
                     sentient_installer_core::distro::uninstall(nested.clone(), &record.stack)
-                } else {
+                } else if parts.volumes(&record.stack.names()).is_empty() {
                     sentient_installer_core::distro::remove_keeping_data(nested.clone(), &record.stack)
+                } else {
+                    sentient_installer_core::distro::remove_parts(nested.clone(), &record.stack, &parts)
                 };
                 note(r, "SENTIENT");
             }
             Engine::Docker => {
                 let n = record.stack.names();
-                let parts = removal::DockerParts {
-                    sentient: true,
-                    postgres: e.has(Key::Postgres),
-                    clickhouse: e.has(Key::Clickhouse),
-                    keep_pg_data: e.has(Key::KeepPgData),
-                    keep_ch_data: e.has(Key::KeepChData),
-                    keep_files,
-                    has_clickhouse: facts.has_clickhouse,
-                };
+                let parts = docker_parts(&record, &e, &facts);
                 for (picked, name) in [(true, &n.app), (parts.postgres, &n.pg), (parts.clickhouse, &n.ch)] {
                     if picked {
                         if let Some(i) = docker_out(&["inspect", "-f", "{{.Config.Image}}", name]) {
@@ -1195,6 +1232,12 @@ fn expect(record: &InstallationRecord, e: &Choice, facts: &Facts, pg: Option<DbR
             if !e.has(Key::KeepFiles) {
                 x.volumes.push(n.vol_data.clone());
             }
+            if let Some(v) = &facts.names.vol_video {
+                x.containers.push(sentient_installer_core::distro::video_container(st));
+                if !e.has(Key::KeepRecordings) {
+                    x.volumes.push(v.clone());
+                }
+            }
         } else if record.engine == Engine::Native {
             x.processes.push(("SENTIENT".into(), vec!["sentient-server".into()]));
             x.units.push(if facts.windows { sentient_installer_core::native::APP_SERVICE.into() } else { "sentient.service".into() });
@@ -1356,7 +1399,7 @@ pub fn fixture(name: &str) -> Option<Facts> {
         gateway: false,
         gateway_names: Vec::new(),
         other_distros: Vec::new(),
-        sizes: Sizes { sentient: mb(420), files: mb(5100), pg_program: mb(160), pg_data: mb(38200), ch_program: mb(610), ch_data: mb(94100), distro: mb(1900), manager: mb(48) },
+        sizes: Sizes { sentient: mb(420), files: mb(5100), recordings: None, pg_program: mb(160), pg_data: mb(38200), ch_program: mb(610), ch_data: mb(94100), distro: mb(1900), manager: mb(48) },
         store: false,
         own_distro: false,
         names: Names {
@@ -1368,6 +1411,7 @@ pub fn fixture(name: &str) -> Option<Facts> {
             ch_ports: (8123, 9000),
             app_container: "sentient".into(),
             image: "quakestring/sentient:4.4.0.3".into(),
+            vol_video: None,
             vol_data: "st-data".into(),
             vol_pg: "st-pg-data".into(),
             vol_ch: "st-ch-data".into(),
@@ -1527,10 +1571,13 @@ mod tests {
         let (rm, kp) = summary(&c, &r);
         assert!(kp.contains(own_distro()) && !kp.contains("not installed by Setup"), "{kp}");
         assert!(rm.contains("shortcuts"), "{rm}");
-        // The database's volume goes: so does it, and the summary says so.
+        // One volume still kept: it must stay, or that volume would go too.
         c.set(Key::KeepPgData, false);
+        assert!(!own_distro_goes(&c, &r));
+        // None kept: so does it, and the summary says so.
+        c.set(Key::KeepFiles, false);
         assert!(own_distro_goes(&c, &r));
-        assert_eq!(row_detail(d, &c, &r), "Removed with the database's volume");
+        assert_eq!(row_detail(d, &c, &r), "Removed with the volumes");
         let (gone, kept, _) = gone_and_kept(&c, &r);
         assert!(gone.iter().any(|g| g == own_distro()) && !kept.iter().any(|k| k == own_distro()));
         assert!(!kept.iter().any(|k| k.contains("Docker")));
@@ -1540,6 +1587,39 @@ mod tests {
         // Never a part of the job's arguments.
         c.set(Key::Sentient, true);
         assert!(!to_args(&c, &r)[2].split(',').any(|p| p == "docker"));
+    }
+
+    /// Cameras: their recordings have a row of their own, are named in the
+    /// summary, and go only when that switch is on.
+    #[test]
+    fn camera_recordings_have_their_own_switch() {
+        let mut f = fixture("lx-dk").unwrap();
+        assert!(!keys(&rows(&f)).contains(&Key::KeepRecordings));
+        f.names.vol_video = Some("st-video-data".into());
+        let r = rows(&f);
+        assert_eq!(keys(&r)[..3], [Key::Sentient, Key::KeepFiles, Key::KeepRecordings]);
+        let mut c = default_choice(&r);
+        assert!(!switched(&r[2], &c, &r));
+        assert!(summary(&c, &r).1.contains("volume st-video-data"));
+        let args = to_args(&c, &r);
+        assert!(!args.iter().any(|a| a.contains("recordings")), "{args:?}");
+        assert!(from_args(&args[1..]).unwrap().has(Key::KeepRecordings));
+        switch(&mut c, Key::KeepRecordings, true);
+        assert!(deletes_data(&c, &r));
+        assert!(summary(&c, &r).0.contains("volume st-video-data"));
+        let args = to_args(&c, &r);
+        assert_eq!(args.last().map(String::as_str), Some("--delete-recordings"));
+        assert!(!from_args(&args[1..]).unwrap().has(Key::KeepRecordings));
+        // Windows: the distribution stays while the recordings are kept.
+        f.own_distro = true;
+        let r = rows(&f);
+        let mut c = default_choice(&r);
+        for k in [Key::KeepFiles, Key::KeepPgData, Key::KeepChData] {
+            c.set(k, false);
+        }
+        assert!(!own_distro_goes(&c, &r));
+        c.set(Key::KeepRecordings, false);
+        assert!(own_distro_goes(&c, &r));
     }
 
     #[test]
@@ -1628,7 +1708,8 @@ mod tests {
         let c = default_choice(&r);
         let args = to_args(&c, &r);
         assert_eq!(args.join(" "), "uninstall --parts sentient,postgres,clickhouse,shortcuts --keep-files --keep-pg-data --keep-ch-data");
-        assert_eq!(from_args(&args[1..]).unwrap(), effective(&c, &r));
+        // Recordings this stack has not: kept, and no row.
+        assert_eq!(effective(&from_args(&args[1..]).unwrap(), &r), effective(&c, &r));
         let old = effective(&from_args(&[]).unwrap(), &r);
         assert!(old.has(Key::KeepPgData) && old.has(Key::Postgres) && !old.has(Key::Manager));
         let wipe = from_args(&["--delete-data".into()]).unwrap();
