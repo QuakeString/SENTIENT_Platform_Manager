@@ -1114,6 +1114,16 @@ impl InstancesPage {
             }),
         };
         let guide = crate::manager::setup_guide::pane(&ctx, cx);
+        // No room beside the form: under it.
+        if ui::narrow() {
+            return Some(
+                v_flex()
+                    .gap_3()
+                    .child(panel)
+                    .child(div().relative().h(px(420.)).mx(px(-20.)).border_t_1().border_color(theme.border).child(div().absolute().inset_0().child(guide)))
+                    .into_any_element(),
+            );
+        }
         Some(
             h_flex()
                 .items_stretch()

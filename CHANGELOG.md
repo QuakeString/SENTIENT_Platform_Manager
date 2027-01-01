@@ -67,6 +67,10 @@ refreshes that repository's Downloads table.
   folder.
 - Logs: a log that cannot be read says so with Try again, not as a log line;
   the first line is no longer cut.
+- Logs opened only after the computer's service manager had answered; the window
+  stood still until then.
+- Add a remote instance in a narrow window: Setup guide opened out of view; it
+  is now under the form.
 - Platform settings with SENTIENT stopped: the text ran under "Start SENTIENT".
 - Uninstall: what goes and what stays, Cancel and Remove are always in view;
   only the list of parts scrolls.
