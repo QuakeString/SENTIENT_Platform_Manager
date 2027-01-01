@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.39] - 2027-01-01
+
+An update can be cancelled until the running version is replaced.
+
 ### Added
 - **Cancel an update.** Cancel works until the running version is about to be
   stopped and replaced: nothing is changed then, and the old version keeps
