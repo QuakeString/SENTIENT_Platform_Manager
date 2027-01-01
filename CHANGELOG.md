@@ -15,11 +15,36 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Added
+- **Gateway: "Other version"** on Update, here and on a server: every published
+  version, newer or older. Going back keeps the configuration, the data and the
+  values waiting to be sent, and names the connector types the older version
+  does not run.
+- **Gateway: "Install from local files"**: its Linux package, its Windows Setup
+  or its Docker image from a file, for computers without internet, here and on
+  a server; the same for an update. The file is checked against the checksum
+  file beside it, and one for another system is refused with the reason.
+- **Files: search** (the magnifier in the address bar, or Ctrl+F): this folder
+  first, then its subfolders, here and on a server. **Views**: details, list or
+  grid, kept for each side. Typing jumps to the name.
+- Uninstall: the recordings of the cameras have a switch of their own.
+
 ### Changed
+- **One look for the whole app.** Buttons at the right, the main one last;
+  switches instead of tick boxes, and on always means that the thing named
+  happens; one red for what deletes; one wording for each state (Running,
+  Stopped, Not installed, Connected, Not connected, Update available); one page
+  title with its explanation behind the (i); one box for what could not be
+  read, with Try again; dialogs with an icon, a title without a question mark
+  and their buttons under a line.
+- The gateway's install form: fields side by side where there is room, and the
+  reason why Install is off.
+- Update: every product has the same card, here and on a server; an update
+  waits beside What's new and Other version.
 - **Uninstall: every switch means the same, on = removed.** The data under a
   part (its volume, its database's data, the file stores and backups) is off at
   first, so it is kept; switching it on deletes it and asks for the instance
-  name, as before. The same in "Remove the Gateway": "Delete its configuration
+  name, as before. The same in "Remove the gateway": "Delete its configuration
   and data", off at first.
 - SENTIENT and the Sentient Gateway use one card, installed or not, here and on
   a server: icon, name and state, one line, and the buttons at the right of the
@@ -34,6 +59,15 @@ refreshes that repository's Downloads table.
   distribution) is a line in SENTIENT's own card.
 
 ### Fixed
+- Uninstall on Windows with Docker: removing only the database also deleted the
+  volume of the file stores, although its switch was off.
+- Uninstall with cameras on left the video relay running.
+- Files: Delete removes exactly the files the dialog names, also when the
+  selection changed meanwhile; the keyboard works again after Rename and New
+  folder.
+- Logs: a log that cannot be read says so with Try again, not as a log line;
+  the first line is no longer cut.
+- Platform settings with SENTIENT stopped: the text ran under "Start SENTIENT".
 - Uninstall: what goes and what stays, Cancel and Remove are always in view;
   only the list of parts scrolls.
 - Repair and uninstall: the text of the Uninstall card ran out of the card in a

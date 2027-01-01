@@ -116,6 +116,8 @@ mod theme;
 mod timing;
 #[cfg(feature = "gui")]
 mod ui;
+#[cfg(test)]
+mod ui_rules;
 #[cfg(all(test, feature = "gui"))]
 mod popup_gate;
 #[cfg(all(test, feature = "gui"))]
