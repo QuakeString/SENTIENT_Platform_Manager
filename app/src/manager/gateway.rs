@@ -486,7 +486,13 @@ impl GatewayPage {
 
     fn update_to(&mut self, id: Option<String>, offer: Offer, cx: &mut Context<Self>) {
         self.action = Some("update");
-        self.job.update(cx, |job, cx| job.start("Updating the gateway", move |sink| update_here(&sink, &offer, id.as_deref()), cx));
+        let one = self.list.as_ref().and_then(|l| id.as_ref().and_then(|id| l.get(id))).map(|i| i.status.clone()).or_else(|| self.status.clone()).filter(|s| s.installed);
+        let plan = update_plan(one.is_none(), one.map(|s| s.kind()).unwrap_or_default(), &offer.version);
+        self.job.update(cx, |job, cx| {
+            job.set_plan(plan);
+            job.set_cancellable();
+            job.start("Updating the gateway", move |sink| update_here(&sink, &offer, id.as_deref()), cx)
+        });
     }
 
     fn control(&mut self, id: Option<String>, action: &'static str, cx: &mut Context<Self>) {
@@ -656,7 +662,7 @@ impl GatewayPage {
         let job = self.job.read(cx);
         let outcome = match (self.action, job.state()) {
             (Some(_), JobState::Done(m)) => Some((Tone::Good, m.clone())),
-            (Some(_), JobState::Failed(m)) => Some((Tone::Bad, m.clone())),
+            (Some(_), JobState::Failed(m)) => Some((if job.was_cancelled() { Tone::Neutral } else { Tone::Bad }, m.clone())),
             _ => None,
         };
         let this = cx.entity().downgrade();
@@ -963,6 +969,10 @@ impl Render for GatewayPage {
         let job = self.job.read(cx);
         let busy = job.is_running();
 
+        // An update, with its steps and its Cancel, while it runs.
+        if busy && self.action == Some("update") && job.cancel_token().is_some() {
+            return page.child(crate::manager::jobview::JobView::new("gw-run", t!("Updating the gateway"), &self.job).render(cx));
+        }
         if self.lists() {
             return self.list_view(page, &theme, cx);
         }
@@ -989,7 +999,7 @@ impl Render for GatewayPage {
         let controllable = status.kind() != "process";
         let outcome = match (self.action, job.state()) {
             (Some("adopt" | "remove" | "read" | "update" | "rename"), JobState::Done(m)) => Some((Tone::Good, m.clone())),
-            (Some(_), JobState::Failed(m)) => Some((Tone::Bad, m.clone())),
+            (Some(_), JobState::Failed(m)) => Some((if job.was_cancelled() { Tone::Neutral } else { Tone::Bad }, m.clone())),
             _ => None,
         };
         // The older Python gateway beside the Rust one: one line.

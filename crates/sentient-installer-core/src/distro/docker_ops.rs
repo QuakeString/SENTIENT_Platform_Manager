@@ -11,7 +11,7 @@
 //! `:spm-previous` tag to go back to (`rollback`).
 
 use super::{
-    pull_images, run, run_output, run_stream, shell_args, shell_quote, write_host_file, write_stack_files,
+    pull_images, run, run_output, run_stoppable, run_stream, shell_args, shell_quote, write_host_file, write_stack_files,
     DeployConfig, is_running,
 };
 use crate::native::safe_update::{RollbackPoint, breaking_changes, last_lines, quote_ident, snapshot_time};
@@ -652,9 +652,25 @@ pub fn safe_update_to(sink: ProgressFn, cfg: &DeployConfig, target: Option<&str>
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .or_else(|| image_id(&cfg.image));
+    // What that tag names until now (the version before, to roll back to):
+    // named again when the update is cancelled.
+    let kept_before = image_id(&previous_tag);
+    let named_before = image_id(&cfg.image);
     if let Some(id) = &previous {
         run(&sink, &format!("docker tag {} {}", shell_quote(id), shell_quote(&previous_tag)))?;
     }
+    // Cancelled while the image came: the name the stack runs is the image
+    // it had (a pull of that very name moves it), and the version to roll
+    // back to is still there.
+    let as_before = || {
+        if let Some(id) = &named_before {
+            retag_image(id, &cfg.image);
+        }
+        match &kept_before {
+            Some(id) => retag_image(id, &previous_tag),
+            None => untag_image(&previous_tag),
+        };
+    };
 
     // The stack files as this Platform Manager writes them (an install from an
     // older one gets what it has since: the ClickHouse users drop-in that
@@ -669,7 +685,8 @@ pub fn safe_update_to(sink: ProgressFn, cfg: &DeployConfig, target: Option<&str>
     step(&sink, "Getting the new SENTIENT image");
     match target.filter(|t| *t != cfg.image) {
         Some(t) => {
-            let pulled = run(&sink, &format!("docker pull {}", shell_quote(t)));
+            let pulled = run_stoppable(&sink, &format!("docker pull {}", shell_quote(t)));
+            crate::cancel::check().inspect_err(|_| as_before())?;
             if let Err(e) = &pulled {
                 log(&sink, format!("note: {e}; using the images already on this machine"));
             }
@@ -681,7 +698,9 @@ pub fn safe_update_to(sink: ProgressFn, cfg: &DeployConfig, target: Option<&str>
             log(&sink, format!("{t} runs as {}, the image the compose file names.", cfg.image));
         }
         None => {
-            if let Err(e) = pull_images(&sink, cfg) {
+            let pulled = pull_images(&sink, cfg);
+            crate::cancel::check().inspect_err(|_| as_before())?;
+            if let Err(e) = pulled {
                 log(&sink, format!("note: {e}; using the images already on this machine"));
                 if image_id(&cfg.image).is_none() {
                     let why = pull_failure_hint(&e).map(|h| format!(" {h}")).unwrap_or_default();
@@ -694,6 +713,9 @@ pub fn safe_update_to(sink: ProgressFn, cfg: &DeployConfig, target: Option<&str>
         return Err(format!("The image {} is not on this machine and could not be pulled. Nothing has been changed.", cfg.image));
     }
 
+    // Nothing that runs has been changed until here: a Cancel is obeyed up
+    // to this line.
+    crate::cancel::close().inspect_err(|_| as_before())?;
     stop_app(&sink, cfg).inspect_err(|_| {
         // The new image already has the name the stack runs: without the
         // previous one back, this start would be the new version, on a

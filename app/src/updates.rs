@@ -582,12 +582,10 @@ pub fn store_updates() -> &'static str {
 
 /// Download `asset` of the Platform Manager `offer` to `file`.
 fn fetch(offer: &Offer, asset: &releases::Asset, file: &std::path::Path, sink: &ProgressFn) -> Result<(), String> {
-    let response = sentient_installer_core::net::agent()
-        .get(&asset.browser_download_url)
-        .set("User-Agent", "SENTIENT-Platform-Manager")
-        .call()
+    let url = asset.browser_download_url.clone();
+    let response = sentient_installer_core::cancel::wait(move || sentient_installer_core::net::agent().get(&url).set("User-Agent", "SENTIENT-Platform-Manager").call().map_err(|e| e.to_string()))
         .map_err(|e| t!("The download of Platform Manager {version} could not start ({error}). Nothing was changed.", version = offer.version, error = e))?;
-    let mut reader = response.into_reader();
+    let mut reader = sentient_installer_core::cancel::Reader::new(response.into_reader());
     let mut out = std::fs::File::create(file).map_err(|e| format!("create {}: {e}", file.display()))?;
     let mut copied: u64 = 0;
     let mut buf = vec![0u8; 256 * 1024];
@@ -601,6 +599,7 @@ fn fetch(offer: &Offer, asset: &releases::Asset, file: &std::path::Path, sink: &
     };
     loop {
         use std::io::{Read as _, Write as _};
+        sentient_installer_core::cancel::check()?;
         let n = match reader.read(&mut buf) {
             Ok(n) => n,
             Err(_) => return Err(incomplete(copied)),
@@ -691,6 +690,7 @@ pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
         Some(Ok(package)) if owner.is_some() => {
             if let Some(script) = owner.as_ref().and_then(|o| o.install_script(&package)) {
                 sink(Progress::Step { name: checking.into() });
+                sentient_installer_core::cancel::close()?;
                 sink(Progress::Step { name: replacing.into() });
                 return install_package(offer, &package, &script, sink);
             }
@@ -736,6 +736,8 @@ pub fn install_manager(offer: &Offer, sink: &ProgressFn) -> Result<(), String> {
     if let Some(w) = crate::authenticode::check(&file).map_err(|e| refuse(t!("{what} is not used: {error}. Nothing was changed.", what = what, error = e)))? {
         sink(Progress::Log { line: format!("{what}: {w} (allowed until releases are code-signed).") });
     }
+    // Nothing has been changed until here: a Cancel is obeyed up to this line.
+    sentient_installer_core::cancel::close()?;
     #[cfg(target_os = "linux")]
     if let Some(script) = owner.as_ref().and_then(|o| o.install_script(&file)) {
         sink(Progress::Step { name: replacing.into() });

@@ -128,6 +128,10 @@ pub(crate) fn own_message_only(error: &str, shown: &[String]) -> bool {
 
 fn report_failure(e: String, json: bool, sink: &ProgressFn) {
     use sentient_installer_core::diagnose::{self, Diagnosis, Fix};
+    if cancelled() {
+        let message = sentient_installer_core::cancel::MESSAGE.to_string();
+        return if json { sink(Progress::Error { message }) } else { failed(message) };
+    }
     let lines: Vec<String> = TAIL.lock().map(|t| t.iter().cloned().collect()).unwrap_or_default();
     let d = match lines.iter().rev().find_map(|l| Diagnosis::decode(l)) {
         Some(d) => Some(d).filter(|_| !json),
@@ -236,13 +240,44 @@ fn json_printer() -> ProgressFn {
     })
 }
 
+/// [`run`] until `file` is there, as long as the job can still be
+/// cancelled: it says on its output when it no longer can.
+pub fn run_cancellable(args: &[String], file: std::path::PathBuf) -> i32 {
+    use sentient_installer_core::cancel;
+    let json = args.iter().any(|a| a == "--json");
+    let asked = file.clone();
+    let token = cancel::Token::with_file(file, move || {
+        if let (true, Ok(line)) = (json, serde_json::to_string(&Progress::Log { line: cancel::MARK.into() })) {
+            println!("{line}");
+        }
+    });
+    // A step that waits for a program (docker pull) does not look for the
+    // file itself: looking here stops the program.
+    let watching = token.clone();
+    std::thread::spawn(move || {
+        while watching.is_open() && !watching.is_cancelled() {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+    });
+    let code = cancel::scope(&token, || run(args));
+    // Read: nobody else takes it away on a server.
+    let _ = std::fs::remove_file(asked);
+    code
+}
+
+/// The job was cancelled in time: that is its answer, whatever the step it
+/// stopped in said.
+fn cancelled() -> bool {
+    sentient_installer_core::cancel::current().is_some_and(|t| t.is_cancelled())
+}
+
 pub fn run(args: &[String]) -> i32 {
     let code = run_job(args);
     // A --json job that failed answers its failure as JSON, always: a window
     // on another computer follows only the job's standard output, and a
     // failure told only on standard error looked like success there.
     if code != 0 && args.first().is_some_and(|a| a == "--json") && !ERROR_SENT.load(std::sync::atomic::Ordering::SeqCst) {
-        let message = LAST_FAILURE.lock().ok().and_then(|f| f.clone()).unwrap_or_else(|| format!("The job stopped (exit code {code})."));
+        let message = if cancelled() { Some(sentient_installer_core::cancel::MESSAGE.to_string()) } else { None }.or_else(|| LAST_FAILURE.lock().ok().and_then(|f| f.clone())).unwrap_or_else(|| format!("The job stopped (exit code {code})."));
         if let Ok(line) = serde_json::to_string(&Progress::Error { message }) {
             println!("{line}");
         }
@@ -610,7 +645,10 @@ fn run_job(args: &[String]) -> i32 {
             // A version: the one the asking Platform Manager showed (any
             // channel); none: the newest on this computer's channel.
             "gateway-update" => match args.get(1) {
-                Some(v) => gateway::release(v),
+                Some(v) => {
+                    let v = v.clone();
+                    sentient_installer_core::cancel::wait(move || gateway::release(&v))
+                }
                 None => newest(),
             }
             .and_then(|offer| gateway::update(&sink, &offer)),

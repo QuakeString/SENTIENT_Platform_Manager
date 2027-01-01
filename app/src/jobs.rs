@@ -11,6 +11,7 @@
 
 use futures::StreamExt as _;
 use gpui_kit::{App, AppContext as _, Context, SharedString, Task};
+use sentient_installer_core::cancel::{self, Token};
 use sentient_installer_core::diagnose::{self, Diagnosis, FixAction};
 use sentient_installer_core::progress::{PlanStep, Progress, ProgressFn};
 
@@ -135,6 +136,11 @@ pub struct Job {
     /// Its error panel (crate::diagnosis), made when it failed.
     diag_view: Option<gpui_kit::Entity<crate::diagnosis::DiagnosisView>>,
     fix_handler: Option<PageFixes>,
+    /// The next run can be cancelled until its point of no return
+    /// (sentient_installer_core::cancel).
+    next_cancel: bool,
+    /// This run's Cancel; None: it never could be.
+    cancel: Option<std::sync::Arc<Token>>,
     _task: Option<Task<()>>,
     /// Re-renders once a second while running, so the step's time moves.
     _ticker: Option<Task<()>>,
@@ -174,6 +180,8 @@ impl Job {
             diagnosis: None,
             diag_view: None,
             fix_handler: None,
+            next_cancel: false,
+            cancel: None,
             _task: None,
             _ticker: None,
         }
@@ -190,6 +198,32 @@ impl Job {
     /// (`Progress::Plan`), which replaces the ones not started yet.
     pub fn set_plan(&mut self, steps: Vec<PlanStep>) {
         self.next_plan = Some(steps);
+    }
+
+    /// The next run can be cancelled until nothing can be stopped safely any
+    /// more: its work says when (sentient_installer_core::cancel::close).
+    pub fn set_cancellable(&mut self) {
+        self.next_cancel = true;
+    }
+
+    /// This run's Cancel, when it has one.
+    pub fn cancel_token(&self) -> Option<&std::sync::Arc<Token>> {
+        self.cancel.as_ref()
+    }
+
+    /// Cancel this run, off the UI thread (it may stop a program or ask a
+    /// server).
+    pub fn request_cancel(&mut self, cx: &mut Context<Self>) {
+        if let Some(t) = self.cancel.clone().filter(|t| t.is_open()) {
+            activity("Cancel");
+            cx.background_executor().spawn(async move { drop(t.request()) }).detach();
+        }
+        cx.notify();
+    }
+
+    /// It ended because it was cancelled: nothing failed.
+    pub fn was_cancelled(&self) -> bool {
+        matches!(self.state, JobState::Failed(_)) && self.cancel.as_ref().is_some_and(|t| t.is_cancelled())
     }
 
     /// The next run continues one that had reached `percent` (0–100): its
@@ -407,6 +441,7 @@ impl Job {
         self.planned = false;
         self.diagnosis = None;
         self.diag_view = None;
+        self.cancel = None;
         cx.notify();
     }
 
@@ -465,6 +500,7 @@ impl Job {
         self.diagnosis = None;
         self.diag_view = None;
         self.step_started = Some(std::time::Instant::now());
+        self.cancel = std::mem::take(&mut self.next_cancel).then(Token::open);
     }
 
     /// Run `work`, named `label` (what the progress strip, the bell and a
@@ -556,9 +592,17 @@ impl Job {
         // A remote job: only what it printed is known here (its agent
         // diagnoses itself and sends the answer as a DIAG line).
         let remote = self.instance.is_some();
+        let token = self.cancel.clone();
         let worker = cx.background_executor().spawn(async move {
             let _action = sentient_installer_core::elevation::user_action();
-            let result = work(sink);
+            let result = match &token {
+                Some(t) => cancel::scope(t, || work(sink)),
+                None => work(sink),
+            };
+            // Cancelled: whatever the step it stopped in said about it.
+            if result.is_err() && token.is_some_and(|t| t.is_cancelled()) {
+                return (Err(t!("Cancelled. Nothing was changed.").to_string()), None);
+            }
             let diag = result.as_ref().err().and_then(|e| {
                 let lines: Vec<String> = tail.lock().map(|t| t.iter().cloned().collect()).unwrap_or_default();
                 if let Some(d) = lines.iter().rev().find_map(|l| Diagnosis::decode(l)) {
@@ -728,6 +772,7 @@ impl Job {
     fn finish(&mut self, result: Result<(), String>) {
         match &result {
             Ok(()) => activity(&format!("Done: {}", self.last_done.as_deref().unwrap_or("finished"))),
+            Err(e) if self.cancel.as_ref().is_some_and(|t| t.is_cancelled()) => activity(e),
             Err(e) => activity(&format!("Failed: {e}")),
         }
         let now = std::time::Instant::now();

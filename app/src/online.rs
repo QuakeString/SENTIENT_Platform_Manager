@@ -124,13 +124,14 @@ pub fn downloads_dir(version: &str) -> PathBuf {
 /// SENTIENT's own file is downloaded then, as a delta when the release has
 /// one from the installed version.
 pub fn download(version: Option<&str>, update: Option<&crate::installation::InstallationRecord>, sink: &ProgressFn) -> Result<(String, PathBuf), String> {
-    let feed = releases::fetch(releases::SENTIENT_REPO).ok();
+    use sentient_installer_core::cancel;
+    let feed = cancel::wait(|| Ok(releases::fetch(releases::SENTIENT_REPO).ok()))?;
     let started = crate::updates::signing_started(feed.as_deref(), sentient_installer_core::signing::Product::Sentient);
     let url = match version {
         Some(v) => manifest::release_url(v),
         None => manifest::LATEST.to_string(),
     };
-    let (m, trust) = manifest::fetch_signed(&url, started)?;
+    let (m, trust) = cancel::wait(move || manifest::fetch_signed(&url, started))?;
     m.wanted()?;
     // Native Linux: a server binary this glibc cannot load is not
     // downloaded (Setup and the Update page say so before; this covers

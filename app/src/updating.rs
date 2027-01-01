@@ -56,9 +56,19 @@ fn staged(sink: &ProgressFn, record: &InstallationRecord, package: &Path) -> Res
         .arg(&tar)
         .arg("-C")
         .arg(&staging)
-        .status()
+        .spawn()
+        .and_then(|mut c| {
+            sentient_installer_core::cancel::register_pid(c.id());
+            let ended = c.wait();
+            sentient_installer_core::cancel::clear_pid();
+            ended
+        })
         .map(|s| s.success())
         .unwrap_or(false);
+    if let Err(e) = sentient_installer_core::cancel::check() {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(e);
+    }
     if ok { Ok((staging, true)) } else { Err(t!("Could not unpack {file}", file = tar.display())) }
 }
 

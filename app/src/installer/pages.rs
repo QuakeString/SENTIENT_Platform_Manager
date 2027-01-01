@@ -1402,7 +1402,7 @@ impl Installer {
         // the shared job view shows it (crate::manager::jobview).
         let undiagnosed = job.diagnosis_view().is_none();
         let mut view = crate::manager::jobview::JobView::new("install", if self.manager_only { t!("Installing the Platform Manager") } else { t!("Installing SENTIENT") }, &self.install)
-            .cancel(crate::manager::jobview::Cancel::Cannot(t!("Setup cannot stop half-way: a failed step says what to fix, and Setup can then run again.")));
+            .cancel(crate::manager::jobview::Cancel::Cannot(t!("Setup cannot stop half-way: a failed step says what to fix, and Setup can then run again.").into()));
         if restart {
             // Not a failure: the step waits for the restart, and Restart
             // now is the footer's primary button.

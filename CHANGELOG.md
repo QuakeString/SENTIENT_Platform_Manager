@@ -15,6 +15,18 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Added
+- **Cancel an update.** Cancel works until the running version is about to be
+  stopped and replaced: nothing is changed then, and the old version keeps
+  running. After that it is off and says why. For SENTIENT (with and without
+  Docker), the gateway and the Platform Manager itself, on this computer and on
+  the servers you manage; a server with an older Platform Manager cannot be
+  cancelled from here. The notice shown while the Platform Manager updates
+  itself has the button too.
+
+### Fixed
+- A cancelled data move no longer stops the jobs started after it.
+
 ## [0.9.38] - 2026-12-31
 
 SENTIENT can be installed on another Windows computer from here.

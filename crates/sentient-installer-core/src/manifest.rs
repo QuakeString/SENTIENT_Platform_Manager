@@ -220,9 +220,8 @@ pub fn download(sink: &ProgressFn, art: &Artifact, dir: &Path) -> Result<PathBuf
 
     let url = direct_url(&art.url);
     sink(Progress::Log { line: format!("downloading {}", art.file) });
-    let resp = crate::net::agent().get(&url)
-        .call()
-        .map_err(|e| format!("download {}: {e}", art.file))?;
+    let what = art.file.clone();
+    let resp = crate::cancel::wait(move || crate::net::agent().get(&url).call().map_err(|e| format!("download {what}: {e}")))?;
 
     // A file host handing back a web page is the common failure. Catch it here
     // so the error names the real problem instead of "hash mismatch".
@@ -241,11 +240,13 @@ pub fn download(sink: &ProgressFn, art: &Artifact, dir: &Path) -> Result<PathBuf
         .header("content-length")
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(art.size);
-    let mut reader = resp.into_reader();
+    let mut reader = crate::cancel::Reader::new(resp.into_reader());
     let mut file = std::fs::File::create(&dest).map_err(|e| format!("create {}: {e}", dest.display()))?;
     let mut buf = vec![0u8; 1 << 20];
     let mut done: u64 = 0;
     loop {
+        // What is there is not kept: the next try checks a file's SHA-256.
+        crate::cancel::check()?;
         let n = reader.read(&mut buf).map_err(|e| format!("download {}: {e}", art.file))?;
         if n == 0 {
             break;
@@ -334,7 +335,7 @@ fn unpack_checked(packed: &Path, part: &Path, art: &Artifact) -> Result<(), Stri
     let file = std::fs::File::open(packed).map_err(|e| format!("open {}: {e}", packed.display()))?;
     let mut from = zstd::stream::read::Decoder::new(file).map_err(|e| e.to_string())?;
     let mut to = std::fs::File::create(part).map_err(|e| format!("create {}: {e}", part.display()))?;
-    std::io::copy(&mut from, &mut to).map_err(|e| format!("unpack {}: {e}", packed.display()))?;
+    crate::cancel::copy(&mut from, &mut to).map_err(|e| format!("unpack {}: {e}", packed.display()))?;
     drop(to);
     let got = hash_file(part)?;
     if got.eq_ignore_ascii_case(&art.sha256) { Ok(()) } else { Err(format!("{} is not the file the release lists", art.file)) }

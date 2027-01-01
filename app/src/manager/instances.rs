@@ -143,6 +143,7 @@ impl InstancesPage {
                     let name = this.instance(&id).map(|i| i.name).unwrap_or_default();
                     match job.read(cx).state() {
                         JobState::Done(_) if this.job_dialog => crate::modal::set_title(t!("Finished on {server}", server = name), cx),
+                        JobState::Failed(_) if this.job_dialog && job.read(cx).was_cancelled() => crate::modal::set_title(t!("Cancelled").to_string(), cx),
                         JobState::Failed(_) if this.job_dialog => crate::modal::set_title(t!("Did not finish on {server}", server = name), cx),
                         _ => {}
                     }
@@ -517,6 +518,7 @@ impl InstancesPage {
         }
         self.job.update(cx, |job, cx| {
             job.set_plan(plan);
+            job.set_cancellable();
             job.start(label,
                 move |sink| {
                     sink(sentient_installer_core::progress::Progress::Step { name: crate::jobplan::CONNECT.into() });
@@ -524,7 +526,7 @@ impl InstancesPage {
                     if generic {
                         sink(sentient_installer_core::progress::Progress::Step { name: label.to_string() });
                     }
-                    let job_id = remote::start_job(&inst, &args)?;
+                    let job_id = crate::manager::remote_pages::start_or_close(&inst, &args, true)??;
                     remote::follow(&inst, &job_id, &sink)
                 },
                 cx,

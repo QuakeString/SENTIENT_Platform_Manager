@@ -760,6 +760,7 @@ mod windows {
             }
             None => sink(Progress::Log { line: format!("Gateway {} publishes no checksum for its installer; it is used as downloaded.", offer.version) }),
         }
+        crate::cancel::close()?;
         let mut args: Vec<String> = vec!["/VERYSILENT".into(), "/SUPPRESSMSGBOXES".into(), "/NORESTART".into()];
         let log = dir.join("setup.log");
         args.push(format!("/LOG={}", log.display()));
@@ -1079,14 +1080,13 @@ mod windows {
     }
 
     fn download(url: &str, to: &std::path::Path) -> Result<(), String> {
-        let response = crate::net::agent()
-            .get(url)
-            .set("User-Agent", "SENTIENT-Platform-Manager")
-            .call()
-            .map_err(|e| format!("download {url}: {e}"))?;
-        let mut reader = response.into_reader();
+        let from = url.to_string();
+        let response = crate::cancel::wait(move || {
+            crate::net::agent().get(&from).set("User-Agent", "SENTIENT-Platform-Manager").call().map_err(|e| format!("download {from}: {e}"))
+        })?;
+        let mut reader = crate::cancel::Reader::new(response.into_reader());
         let mut out = std::fs::File::create(to).map_err(|e| format!("create {}: {e}", to.display()))?;
-        std::io::copy(&mut reader, &mut out).map_err(|e| format!("download {url}: {e}"))?;
+        crate::cancel::copy(&mut reader, &mut out).map_err(|e| format!("download {url}: {e}"))?;
         Ok(())
     }
 

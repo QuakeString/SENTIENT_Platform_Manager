@@ -280,7 +280,10 @@ impl UpdatePage {
         let (older, kind) = (one.is_none(), one.map(|s| s.kind()).unwrap_or_default());
         self.gateway_id = id.clone();
         let plan = crate::manager::gateway::update_plan(older, kind, &offer.version);
-        self.gateway_job.update(cx, |job, _| job.set_plan(plan));
+        self.gateway_job.update(cx, |job, _| {
+            job.set_plan(plan);
+            job.set_cancellable();
+        });
         self.gateway_job.update(cx, |job, cx| job.start("Updating the gateway", move |sink| crate::manager::gateway::update_here(&sink, &offer, id.as_deref()), cx));
         cx.notify();
     }
@@ -428,6 +431,7 @@ impl UpdatePage {
         };
         self.plan_run(title, crate::jobplan::docker_to(self.shape(), &version, how), cx);
         self.job.update(cx, |job, cx| {
+            job.set_cancellable();
             job.start("Updating SENTIENT", move |sink| crate::updating::run_to(record, None, Some(&target), accept, sink).map(|_| ()), cx)
         });
     }
@@ -439,6 +443,7 @@ impl UpdatePage {
         let accept = self.accept_breaking;
         self.plan_run(t!("Updating SENTIENT {installed} to {version}", installed = self.installed(), version = version), crate::jobplan::update(self.shape(), Some(&version), Some(&version)), cx);
         self.job.update(cx, |job, cx| {
+            job.set_cancellable();
             job.start("Downloading SENTIENT",
                 move |sink| {
                     let (_, dir) = crate::online::download(Some(&version), Some(&record), &sink)?;
@@ -569,9 +574,13 @@ impl UpdatePage {
             if accept {
                 args.push("--accept-breaking".into());
             }
-            self.job.update(cx, |job, cx| job.start("Updating SENTIENT", move |sink| crate::rootjob::run(&args, &sink).map(|_| ()), cx));
+            self.job.update(cx, |job, cx| {
+                job.set_cancellable();
+                job.start("Updating SENTIENT", move |sink| crate::rootjob::run(&args, &sink).map(|_| ()), cx)
+            });
         } else {
             self.job.update(cx, |job, cx| {
+                job.set_cancellable();
                 job.start("Updating SENTIENT", move |sink| crate::updating::run(record, package.as_deref(), accept, sink).map(|_| ()), cx)
             });
         }
@@ -1591,6 +1600,9 @@ pub fn start_manager_update(job: &Entity<Job>, offer: Option<crate::updates::Off
         return;
     }
     let plan = crate::updates::SELF_UPDATE_STEPS.iter().map(|s| sentient_installer_core::progress::PlanStep::new(*s).weight(if *s == "Downloading" { 4. } else { 1. })).collect();
-    job.update(cx, |job, _| job.set_plan(plan));
+    job.update(cx, |job, _| {
+        job.set_plan(plan);
+        job.set_cancellable();
+    });
     job.update(cx, |job, cx| job.start("Updating the Platform Manager", move |sink| crate::updates::install_manager(&offer, &sink).map(|_| ()), cx));
 }
