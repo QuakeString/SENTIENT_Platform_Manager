@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.40] - 2027-01-02
+
+One clear look in every window, the gateway in any version or from a file, and search in Files.
+
 ### Added
 - **Gateway: "Other version"** on Update, here and on a server: every published
   version, newer or older. Going back keeps the configuration, the data and the
@@ -27,6 +31,8 @@ refreshes that repository's Downloads table.
 - **Files: search** (the magnifier in the address bar, or Ctrl+F): this folder
   first, then its subfolders, here and on a server. **Views**: details, list or
   grid, kept for each side. Typing jumps to the name.
+- Cameras: the video relay keeps recordings for alarm clips and playback, on a
+  volume of their own. It needs a SENTIENT newer than 4.4.3.38.
 - Uninstall: the recordings of the cameras have a switch of their own.
 
 ### Changed
