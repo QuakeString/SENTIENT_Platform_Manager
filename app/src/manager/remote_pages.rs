@@ -1795,7 +1795,7 @@ impl RemotePages {
     /// "Install SENTIENT": the flow, or off with why.
     fn install_sentient_button(&self, primary: bool, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.job.read(cx).is_running();
-        let b = crate::ui::button("r-install-sentient").label(t!("Install SENTIENT"));
+        let b = crate::ui::button("r-install-sentient").label(t!("Install"));
         let b = if primary { b.primary() } else { b.outline() };
         match install_blocked(busy) {
             Some(why) => div().id("r-install-sentient-why").child(b.disabled(true)).tooltip(crate::ui::tooltip(why)).into_any_element(),
@@ -1832,16 +1832,11 @@ impl RemotePages {
             _ => String::new(),
         };
         let gw_version = self.updates.read(cx).found.as_ref().and_then(|f| f.gateway.clone().ok()).flatten().map(|o| o.version).unwrap_or_default();
+        // The same card as on this computer, the version it would install
+        // after its name.
         let offer = |logo: ui::Product, name: &'static str, text: &'static str, button: AnyElement, version: String| {
-            v_flex()
-                .flex_1()
-                .gap_2()
-                .p(px(16.))
-                .rounded(px(12.))
-                .bg(theme.muted)
-                .child(h_flex().gap_2().items_center().child(ui::product_logo(logo, 24.)).child(div().font_weight(FontWeight::MEDIUM).child(name)))
-                .child(div().flex_1().text_sm().text_color(theme.muted_foreground).child(text))
-                .child(h_flex().gap_3().items_center().flex_wrap().child(button).when(!version.is_empty(), |r| r.child(div().text_sm().text_color(theme.muted_foreground).child(version))))
+            let line = ui::muted_line(&theme, if version.is_empty() { text.to_string() } else { format!("{text} {version}.") }, None);
+            ui::product_card(&theme, logo, name, Some(ui::pill(&theme, Tone::Neutral, t!("Not installed"))), Some(line), vec![button])
         };
         let sentient = offer(
             ui::Product::Sentient,
@@ -1854,10 +1849,10 @@ impl RemotePages {
             offer(
                 ui::Product::Gateway,
                 t!("Sentient Gateway"),
-                t!("Reads the plant's devices next to this server and sends their data to a SENTIENT, here or elsewhere."),
+                t!("Collects data from the plant's devices and sends it to SENTIENT."),
                 {
                     let why = install_blocked(busy);
-                    let b = crate::ui::button("r-go-gateway").outline().label(t!("Install the gateway")).disabled(why.is_some()).on_click(|_, _, cx| go_gateway(cx));
+                    let b = crate::ui::button("r-go-gateway").primary().label(t!("Install")).disabled(why.is_some()).on_click(|_, _, cx| go_gateway(cx));
                     match why {
                         Some(why) => div().id("r-go-gateway-why").flex_shrink_0().child(b).tooltip(crate::ui::tooltip(why)).into_any_element(),
                         None => b.into_any_element(),
@@ -1932,17 +1927,6 @@ impl RemotePages {
             (v, false) if v.is_empty() => t!("sends to {address}", address = format!("{host}:{}", get("port"))),
             (v, false) => t!("{version}, sends to {address}", version = v, address = format!("{host}:{}", get("port"))),
         };
-        let row = |logo: ui::Product, name: &'static str, pill: AnyElement, detail: String, action: AnyElement| {
-            h_flex()
-                .gap_3()
-                .items_center()
-                .min_h(px(44.))
-                .child(ui::product_logo(logo, 22.))
-                .child(div().w(px(150.)).min_w(px(90.)).child(name))
-                .child(pill)
-                .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(detail))
-                .child(action)
-        };
         let gw_pill = if self.gateway.got().is_none() {
             ui::pill(&theme, Tone::Neutral, t!("Installed"))
         } else if running {
@@ -1960,11 +1944,25 @@ impl RemotePages {
             let manage = crate::ui::button("r-st-gateway").outline().label(t!("Manage")).on_click(|_, _, cx| go_gateway(cx)).into_any_element();
             crate::manager::status::gateways_card(&theme, &l, None, self.job.read(cx).is_running(), start, manage)
         });
-        let products = ui::panel(&theme)
-            .gap_0()
-            .when(several.is_none(), |p| p.child(row(ui::Product::Gateway, t!("Sentient Gateway"), gw_pill.into_any_element(), detail, crate::ui::button("r-st-gateway").ghost().label(t!("Open")).on_click(|_, _, cx| go_gateway(cx)).into_any_element())).child(div().h(px(1.)).bg(theme.border)))
-            .child(row(ui::Product::Sentient, "SENTIENT", ui::pill(&theme, Tone::Neutral, t!("Not installed")).into_any_element(), String::new(), self.install_sentient_button(false, cx)));
-        v_flex().gap(px(ui::GAP)).child(server).children(several).child(products)
+        let gateway = several.unwrap_or_else(|| {
+            ui::product_card(
+                &theme,
+                ui::Product::Gateway,
+                t!("Sentient Gateway"),
+                Some(gw_pill),
+                (!detail.is_empty()).then(|| ui::muted_line(&theme, detail, None)),
+                vec![crate::ui::button("r-st-gateway").outline().label(t!("Manage")).on_click(|_, _, cx| go_gateway(cx)).into_any_element()],
+            )
+        });
+        let sentient = ui::product_card(
+            &theme,
+            ui::Product::Sentient,
+            "SENTIENT",
+            Some(ui::pill(&theme, Tone::Neutral, t!("Not installed"))),
+            Some(ui::muted_line(&theme, t!("The platform: devices, dashboards, rules and its database. Runs here in Docker or as services."), None)),
+            vec![self.install_sentient_button(true, cx)],
+        );
+        v_flex().gap(px(ui::GAP)).child(server).child(sentient).child(gateway)
     }
 
     fn status_page(&self, cx: &mut Context<Self>) -> Div {
@@ -3275,7 +3273,7 @@ impl RemotePages {
                         .child(div().text_sm().text_color(theme.muted_foreground).child(t!("SENTIENT runs from a compose file the Platform Manager did not write.")))
                         .child(ui::info("r-take-over-help".into(), t!("The Platform Manager does not change that file. Changing settings or the database type needs the Platform Manager's own compose file: the same containers on the same data.").into())),
                 )
-                .child(h_flex().child(self.take_over_button("r-take-over", busy, cx)))
+                .children(ui::card_actions(&theme, self.take_over_button("r-take-over", busy, cx)))
         });
         // The Gateway choices, one for each the server has.
         let l = self.gw_list();
@@ -3298,13 +3296,13 @@ impl RemotePages {
             .child(div().text_sm().text_color(theme.muted_foreground).child(
                 t!("For a SENTIENT that does not start or a service that went missing: the services and their configuration are written again from this installation's record, and SENTIENT is started. Data and settings are kept."),
             ))
-            .child(h_flex().child(crate::ui::button("r-repair").outline().label(t!("Repair")).disabled(busy || !installed).on_click(cx.listener(|this, _, _, cx| this.run_job(t!("Repairing"), vec!["repair".into()], cx)))))).children(gw)
+            .children(ui::card_actions(&theme, crate::ui::button("r-repair").outline().label(t!("Repair")).disabled(busy || !installed).on_click(cx.listener(|this, _, _, cx| this.run_job(t!("Repairing"), vec!["repair".into()], cx)))))).children(gw)
             .when(installed, |c| {
                 c.child(
                     ui::panel(&theme)
                         .child(div().font_weight(FontWeight::MEDIUM).child(t!("Uninstall")))
                         .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Choose what to remove from this server, the same way as on this computer.")))
-                        .child(ui::button_row(vec![crate::ui::button("r-uninstall").danger().label(t!("Uninstall")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.open_uninstall(cx))).into_any_element()])),
+                        .children(ui::card_buttons(&theme, vec![crate::ui::button("r-uninstall").danger().label(t!("Uninstall")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.open_uninstall(cx))).into_any_element()])),
                 )
             })
     }
@@ -3731,15 +3729,10 @@ impl RemotePages {
         });
         ui::panel(&theme)
             .child(
-                h_flex()
-                    .gap_3()
-                    .items_center()
-                    .child(ui::product_logo(ui::Product::Gateway, 24.))
-                    .child(div().font_weight(FontWeight::MEDIUM).child(t!("Sentient Gateway")))
-                    .when(!more, |r| {
-                        r.child(ui::pill(&theme, Tone::Neutral, t!("Not installed")))
-                            .child(ui::info("gw-not-installed".into(), t!("Looked for: {checks}", checks = sentient_installer_core::gateway::CHECKS).into()))
-                    }),
+                ui::product_head(ui::Product::Gateway, t!("Sentient Gateway"), None).when(!more, |r| {
+                    r.child(ui::info("gw-not-installed".into(), t!("Looked for: {checks}", checks = sentient_installer_core::gateway::CHECKS).into()))
+                        .child(ui::pill(&theme, Tone::Neutral, t!("Not installed")).flex_shrink_0())
+                }),
             )
             .child(div().text_sm().text_color(theme.muted_foreground).child(
                 t!("The gateway reads devices next to this server. In SENTIENT, add a gateway device and copy its access token (Manage credentials)."),

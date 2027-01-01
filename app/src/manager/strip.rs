@@ -31,6 +31,21 @@ const SHOW_DONE: Duration = Duration::from_secs(4);
 pub const CHIP_MIN: f32 = 104.;
 /// The name shows only when this much is free beside the monitors.
 const WITH_NAME: f32 = 300.;
+/// The space left and right of the chip's content, as the monitors'.
+const CHIP_PAD: f32 = 10.;
+
+/// A running job's time: "1:28", "12:05", "1:02:03".
+fn clock(secs: u64) -> String {
+    if secs >= 3600 { format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60) } else { format!("{}:{:02}", secs / 60, secs % 60) }
+}
+
+/// The width of a time at `size` px with tabular figures: the same for
+/// every time of its length, so nothing moves from one second to the next.
+fn clock_width(t: &str, size: f32) -> f32 {
+    let colons = t.matches(':').count();
+    ((t.len() - colons) as f32 * size * 0.6 + colons as f32 * size * 0.3).ceil()
+}
+
 /// Details shows from this much.
 const WITH_DETAILS: f32 = 190.;
 
@@ -70,8 +85,10 @@ pub struct Strip {
     pub events: Vec<Event>,
     /// Retry for events of this run (not kept across restarts).
     retries: std::collections::HashMap<u64, Rc<dyn Fn(&mut App)>>,
-    /// The top bar is light (dark text): the chip's inset is fainter.
+    /// The top bar is light (dark text).
     pub light_bar: std::cell::Cell<bool>,
+    /// Hover (and an open panel) over the bar's controls, set by the bar.
+    pub hover: std::cell::Cell<Hsla>,
     /// The window's width: below 900 the chip shows only its spinner, time
     /// and Details; at the minimum width only the spinner and time.
     pub window_w: std::cell::Cell<f32>,
@@ -108,7 +125,7 @@ pub fn install(cx: &mut App) -> Entity<Strip> {
     if let Some(s) = cx.try_global::<StripSlot>() {
         return s.0.clone();
     }
-    let strip = cx.new(|_| Strip { events: load_events(), retries: Default::default(), light_bar: std::cell::Cell::new(false), window_w: std::cell::Cell::new(1100.), slot_w: std::cell::Cell::new(400.), job: None, label: None, finished_at: None, opened_for_failure: false, quiet: 0, panel_open: cfg!(debug_assertions) && std::env::var_os("SPM_DEBUG_STRIP_PANEL").is_some(), _observe: None, _hide: None });
+    let strip = cx.new(|_| Strip { events: load_events(), retries: Default::default(), light_bar: std::cell::Cell::new(false), hover: std::cell::Cell::new(transparent_black()), window_w: std::cell::Cell::new(1100.), slot_w: std::cell::Cell::new(400.), job: None, label: None, finished_at: None, opened_for_failure: false, quiet: 0, panel_open: cfg!(debug_assertions) && std::env::var_os("SPM_DEBUG_STRIP_PANEL").is_some(), _observe: None, _hide: None });
     cx.set_global(StripSlot(strip.clone()));
     strip
 }
@@ -410,6 +427,20 @@ impl Strip {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::{CHIP_MIN, CHIP_PAD, clock, clock_width};
+
+    #[test]
+    fn the_time_changes_width_only_with_its_length() {
+        assert_eq!((clock(88).as_str(), clock(725).as_str(), clock(3723).as_str()), ("1:28", "12:05", "1:02:03"));
+        assert_eq!(clock_width("0:00", 13.), clock_width("9:59", 13.));
+        assert!(clock_width("9:59", 13.) < clock_width("10:00", 13.) && clock_width("59:59", 13.) < clock_width("1:00:00", 13.));
+        // The smallest form, with the longest time, fits the room the bar keeps.
+        assert!(2. * CHIP_PAD + 16. + 8. + clock_width("10:00:00", 13.) <= CHIP_MIN);
+    }
+}
+
 /// The job's name, time and Details as a chip in the top bar (its text takes
 /// the bar's colour); the line under the bar is `Strip::line`.
 impl Render for Strip {
@@ -433,6 +464,7 @@ impl Render for Strip {
             JobState::Idle => return div().into_any_element(),
         };
         let label = self.label.clone();
+        let hover = self.hover.get();
         // A job with its own chip text and panel (the Files transfers): the
         // chip is a button that opens the panel under it.
         if let (Some((chip, panel)), true) = (job.chip(), running) {
@@ -449,13 +481,13 @@ impl Render for Strip {
                         .min_w_0()
                         .max_w(px(self.slot_w.get().max(CHIP_MIN).min(560.)))
                         .overflow_hidden()
-                        .h(px(28.))
-                        .px(px(12.))
+                        .h(px(crate::theme::BAR_CTRL_H))
+                        .px(px(CHIP_PAD))
                         .gap_2()
                         .items_center()
-                        .rounded(px(14.))
-                        .bg(black().opacity(if self.light_bar.get() { 0.10 } else { 0.22 }))
-                        .when(open, |c| c.bg(black().opacity(if self.light_bar.get() { 0.16 } else { 0.30 })))
+                        .rounded(px(crate::theme::BAR_CTRL_RADIUS))
+                        .when(open, |c| c.bg(hover))
+                        .hover(move |c| c.bg(hover))
                         .text_size(px(13.))
                         .cursor_pointer()
                         .child(gpui_kit::component::Icon::new(IconName::ArrowRight).small())
@@ -467,7 +499,7 @@ impl Render for Strip {
                 )
                 .when(open, |c| {
                     c.child(deferred(
-                        div().absolute().top(px(28. + 10.)).right(px(-120.)).child(crate::ui::appear(
+                        div().absolute().top(px(crate::theme::BAR_CTRL_H + 10.)).right(px(-120.)).child(crate::ui::appear(
                             v_flex()
                                 .id("strip-panel")
                                 .relative()
@@ -494,11 +526,14 @@ impl Render for Strip {
         // What fits the slot: name + time + Details, then time + Details,
         // then the time alone; the chip never reaches the monitors.
         let slot = (self.slot_w.get() - 16.).max(CHIP_MIN - 16.);
+        // The whole chip opens the details; its tooltip is the job's name
+        // (the narrow forms do not show it).
+        let tip: SharedString = text.clone().into();
         let compact = running && slot < WITH_NAME;
         let tiny = running && slot < WITH_DETAILS;
         let mark = match tone {
             Tone::Good => gpui_kit::component::Icon::new(IconName::CircleCheck).small().into_any_element(),
-            Tone::Bad => gpui_kit::component::Icon::new(IconName::CircleX).small().text_color(rgb(0xfca5a5)).into_any_element(),
+            Tone::Bad => gpui_kit::component::Icon::new(IconName::CircleX).small().text_color(if self.light_bar.get() { rgb(0xb91c1c) } else { rgb(0xfca5a5) }).into_any_element(),
             _ => gpui_kit::component::Icon::new(IconName::LoaderCircle)
                 .small()
                 .with_animation("strip-spin", Animation::new(Duration::from_millis(1000)).repeat(), |i, t| i.transform(Transformation::rotate(percentage(t))))
@@ -508,44 +543,35 @@ impl Render for Strip {
             .id("progress-strip")
             .min_w_0()
             .max_w(px(self.slot_w.get().max(CHIP_MIN).min(560.)))
-            .when(running, |c| c.min_w(px(CHIP_MIN - 8.)))
             .overflow_hidden()
             .relative()
             .child(crate::ui::layout_probe("chip"))
-            .h(px(28.))
-            .pl(px(10.))
-            .pr(px(4.))
+            .child(crate::ui::layout_probe("bar-ctrl"))
+            // A control of the bar like the monitors and the bell: no fill of
+            // its own, their hover.
+            .h(px(crate::theme::BAR_CTRL_H))
+            .px(px(CHIP_PAD))
             .gap_2()
             .items_center()
-            .rounded(px(8.))
-            // The top bar's one inset style (the switcher's): darker than the
-            // bar, fainter on a light bar.
-            .bg(black().opacity(if self.light_bar.get() { 0.10 } else { 0.22 }))
+            .rounded(px(crate::theme::BAR_CTRL_RADIUS))
+            .cursor_pointer()
+            .hover(move |c| c.bg(hover))
+            .tooltip(crate::ui::tooltip(tip))
+            .on_click(move |_, _, cx| match job_e.read(cx).details() {
+                Some(open) => open(cx),
+                None => open_details(job_e.clone(), label.clone(), cx),
+            })
             .text_size(px(13.))
             .child(mark)
             .when(!compact || !running, |r| r.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(text)))
             // The time in a fixed slot, so Details does not move each second.
             .when(running, |r| {
                 let secs = job.step_elapsed().map(|d| d.as_secs()).unwrap_or(0);
-                let t = if secs >= 3600 { format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60) } else { format!("{}:{:02}", secs / 60, secs % 60) };
-                r.child(div().relative().child(crate::ui::live_value_left("00:00:00", 13., t).opacity(0.85)).child(crate::ui::layout_probe("chip-time")))
+                let t = clock(secs);
+                r.child(div().relative().flex_shrink_0().w(px(clock_width(&t, 13.))).whitespace_nowrap().font_features(crate::ui::tabular()).opacity(0.85).child(t).child(crate::ui::layout_probe("chip-time")))
             })
             .when(!tiny, |r| r.child(
-                div()
-                    .id("strip-details")
-                    .flex_shrink_0()
-                    .px(px(8.))
-                    .py(px(2.))
-                    .rounded(px(6.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .underline()
-                    .cursor_pointer()
-                    .hover(|d| d.bg(white().opacity(0.12)))
-                    .child(t!("Details"))
-                    .on_click(move |_, _, cx| match job_e.read(cx).details() {
-                        Some(open) => open(cx),
-                        None => open_details(job_e.clone(), label.clone(), cx),
-                    }),
+                div().flex_shrink_0().font_weight(FontWeight::MEDIUM).underline().child(t!("Details")),
             ))
             .when(!running, |r| {
                 r.child(
@@ -555,9 +581,10 @@ impl Render for Strip {
                         .p(px(3.))
                         .rounded(px(6.))
                         .cursor_pointer()
-                        .hover(|d| d.bg(white().opacity(0.12)))
+                        .hover(move |d| d.bg(hover))
                         .child(gpui_kit::component::Icon::new(IconName::Close).xsmall())
                         .on_click(cx.listener(|s, _, _, cx| {
+                            cx.stop_propagation();
                             s.job = None;
                             s._observe = None;
                             cx.notify();

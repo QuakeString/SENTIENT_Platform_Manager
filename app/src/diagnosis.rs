@@ -188,7 +188,7 @@ impl Render for DiagnosisView {
                             .child(div().font_weight(FontWeight::SEMIBOLD).child(d.cause.clone()))
                             .child(div().child(d.why.clone())),
                     )
-                    .when(!actions.is_empty(), |c| c.child(ui::button_row(actions)))
+                    .when(!actions.is_empty(), |c| c.child(ui::button_row(actions).justify_end()))
                     .when(fixing || !matches!(fix_state, JobState::Idle), |c| {
                         let label = self.fix_label.clone().unwrap_or_default();
                         c.child(match &fix_state {

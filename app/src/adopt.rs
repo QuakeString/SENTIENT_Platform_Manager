@@ -233,6 +233,19 @@ fn docker_candidate(found: &distro::adopt::FoundStack) -> Candidate {
     }
 }
 
+/// A line of [`Search::looked`] for a stopped WSL distro (in the language
+/// shown): it is not started just to look in it.
+pub fn stopped_distro(line: &str) -> bool {
+    let text = t!("WSL distro {distro}: stopped, not looked in (start it, then look again)", distro = "\u{1}");
+    text.split_once('\u{1}').is_some_and(|(a, b)| line.starts_with(a) && line.ends_with(b))
+}
+
+/// A line of [`Search::looked`] for a place that could not be looked in,
+/// and can be once something is started.
+pub fn not_looked_in(line: &str) -> bool {
+    stopped_distro(line) || line == t!("Docker on this computer: not running, or this account may not use it")
+}
+
 /// Every SENTIENT Docker stack here, with a line per place looked in
 /// added to `looked`.
 fn docker_search(looked: &mut Vec<String>) -> Vec<(Candidate, distro::adopt::FoundStack)> {

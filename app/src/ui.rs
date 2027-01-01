@@ -540,6 +540,40 @@ pub fn card_actions(theme: &Theme, buttons: impl IntoElement) -> [Div; 2] {
     ]
 }
 
+/// [`card_actions`] with several buttons: they wrap on a narrow window and
+/// stay at the right end.
+pub fn card_buttons(theme: &Theme, buttons: Vec<AnyElement>) -> [Div; 2] {
+    card_actions(theme, button_row(buttons).flex_1().min_w_0().justify_end())
+}
+
+/// A product card's heading: its icon, its name, and its state right
+/// after the name (the right end is for buttons).
+pub fn product_head(product: Product, name: impl Into<SharedString>, pill: Option<Div>) -> Div {
+    h_flex()
+        .w_full()
+        .gap_2()
+        .items_center()
+        .child(product_logo(product, 24.))
+        .child(div().min_w_0().font_weight(FontWeight::MEDIUM).child(name.into()))
+        .children(pill.map(|p| p.flex_shrink_0()))
+}
+
+/// One muted line that wraps, its (i) after it.
+pub fn muted_line(theme: &Theme, text: impl Into<SharedString>, help: Option<(&'static str, SharedString)>) -> Div {
+    h_flex()
+        .gap_1()
+        .items_center()
+        .child(div().min_w_0().flex_shrink(1.).text_sm().text_color(theme.muted_foreground).child(text.into()))
+        .children(help.map(|(id, h)| info(id.into(), h)))
+}
+
+/// The one card for a product (SENTIENT, the Sentient Gateway), here and on
+/// a server, installed or not: its heading ([`product_head`]), a line, and
+/// its buttons at the foot's right end, the primary one last.
+pub fn product_card(theme: &Theme, product: Product, name: impl Into<SharedString>, pill: Option<Div>, line: Option<Div>, buttons: Vec<AnyElement>) -> Div {
+    panel(theme).child(product_head(product, name, pill)).children(line).children(card_buttons(theme, buttons))
+}
+
 /// A fact with its explanation behind an (i), never as a line of text.
 pub fn fact_help(theme: &Theme, label: &'static str, value: impl Into<SharedString>, help: impl Into<SharedString>) -> Div {
     let help: SharedString = help.into();
@@ -689,44 +723,38 @@ pub fn not_installed(theme: &Theme) -> Div {
     // An install that stopped for the WSL restart comes first.
     match crate::installer::plan::pending_offer_now() {
         crate::installer::plan::PendingOffer::Button | crate::installer::plan::PendingOffer::Resume => {
-            return panel(theme)
-                .child(div().font_weight(FontWeight::MEDIUM).child(t!("The SENTIENT install has not finished")))
-                .child(div().text_sm().text_color(theme.muted_foreground).child(t!("It stopped for the Windows restart. Setup continues where it stopped, with the choices you made.")))
-                .child(button_row(vec![
-                    crate::ui::button("resume-install").primary().label(t!("Continue the SENTIENT install")).on_click(|_, window, cx| crate::standalone::resume_install(window, cx)).into_any_element(),
-                    crate::ui::button("install-sentient").outline().label(t!("Start a new install")).on_click(|_, window, cx| crate::standalone::install_sentient(window, cx)).into_any_element(),
-                ]));
+            return product_card(
+                    theme,
+                    Product::Sentient,
+                    t!("The SENTIENT install has not finished"),
+                    None,
+                    Some(muted_line(theme, t!("It stopped for the Windows restart. Setup continues where it stopped, with the choices you made."), None)),
+                    vec![
+                        crate::ui::button("install-sentient").outline().label(t!("Start a new install")).on_click(|_, window, cx| crate::standalone::install_sentient(window, cx)).into_any_element(),
+                        crate::ui::button("resume-install").primary().label(t!("Continue the SENTIENT install")).on_click(|_, window, cx| crate::standalone::resume_install(window, cx)).into_any_element(),
+                    ],
+                );
         }
         crate::installer::plan::PendingOffer::AfterRestart => {
             return panel(theme)
-                .child(div().font_weight(FontWeight::MEDIUM).child(t!("Restart Windows to finish installing SENTIENT")))
+                .child(product_head(Product::Sentient, t!("Restart Windows to finish installing SENTIENT"), None))
                 .child(div().text_sm().text_color(theme.muted_foreground).child(t!("WSL 2 is turned on after the restart. Setup then continues by itself after you sign in.")));
         }
         crate::installer::plan::PendingOffer::None => {}
     }
-    // One short line; the how-to behind the (i). The buttons wrap on a
-    // narrow window. Removing the Platform Manager lives in Repair.
-    panel(theme)
-        .child(div().font_weight(FontWeight::MEDIUM).child(t!("SENTIENT isn't installed on this computer")))
-        .child(
-            gpui_kit::component::h_flex()
-                .gap_1()
-                .items_center()
-                // Wraps in a narrow window (a longer language), the (i) after it.
-                .child(div().min_w_0().flex_shrink(1.).text_sm().text_color(theme.muted_foreground).child(t!("Install it from the internet or from a SENTIENT package folder.")))
-                .child(info(
-                    "install-help".into(),
-                    t!("Download and install: Setup downloads the version you choose from GitHub.\n\nInstall from local files: without internet, choose the unpacked SENTIENT package folder (the one with SENTIENT-Setup and payload).").into(),
-                )),
-        )
-        .child(button_row(vec![
-            {
-                crate::ui::button("install-sentient").primary().label(t!("Download and install SENTIENT")).on_click(|_, window, cx| crate::standalone::install_sentient(window, cx)).into_any_element()
-            },
-            {
-                crate::ui::button("install-sentient-package").outline().label(t!("Install from local files")).on_click(|_, window, cx| crate::standalone::install_sentient_from_package(window, cx)).into_any_element()
-            },
-        ]))
+    // One short line; the how-to behind the (i). Removing the Platform
+    // Manager lives in Repair.
+    product_card(
+        theme,
+        Product::Sentient,
+        "SENTIENT",
+        Some(pill(theme, Tone::Neutral, t!("Not installed"))),
+        Some(muted_line(theme, t!("Install it from the internet or from a SENTIENT package folder."), Some(("install-help", t!("Install: Setup downloads the version you choose from GitHub.\n\nInstall from local files: without internet, choose the unpacked SENTIENT package folder (the one with SENTIENT-Setup and payload).").into())))),
+        vec![
+            crate::ui::button("install-sentient-package").outline().label(t!("Install from local files")).on_click(|_, window, cx| crate::standalone::install_sentient_from_package(window, cx)).into_any_element(),
+            crate::ui::button("install-sentient").primary().label(t!("Install")).on_click(|_, window, cx| crate::standalone::install_sentient(window, cx)).into_any_element(),
+        ],
+    )
 }
 
 /// A row of buttons that wraps on a narrow window: a button never shrinks

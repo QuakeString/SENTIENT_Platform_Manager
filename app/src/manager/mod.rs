@@ -1127,6 +1127,7 @@ impl Manager {
         // The dot changes colour smoothly.
         let state_dot = ui::tween_color("health-dot", state_dot, 300, window);
         self.strip.read(cx).light_bar.set(light_bar);
+        self.strip.read(cx).hover.set(ic.opacity(theme::bar_ctrl_hover(dark)));
         self.strip.read(cx).window_w.set(width);
         // The mockup's top bar: above 900 px the product name and the
         // monitors' bars show; below, only the switcher and the values.
