@@ -23,6 +23,11 @@ refreshes that repository's Downloads table.
   the servers you manage; a server with an older Platform Manager cannot be
   cancelled from here. The notice shown while the Platform Manager updates
   itself has the button too.
+- Platform settings › Network › Cameras: a switch that adds SENTIENT's video
+  relay to a Docker installation for live CCTV pictures on dashboards, opens
+  port 8189 for the pictures, and sets the address browsers use and the
+  networks Find cameras scans. Off (the default), nothing extra runs. It needs
+  a SENTIENT newer than 4.4.3.38, the first with the camera pages.
 
 ### Fixed
 - A cancelled data move no longer stops the jobs started after it.

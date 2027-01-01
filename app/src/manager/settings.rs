@@ -1330,7 +1330,7 @@ impl SettingsPage {
         out
     }
 
-    fn network(&self, theme: &gpui_kit::component::Theme, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn network(&self, theme: &gpui_kit::component::Theme, record: &InstallationRecord, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut ports: Vec<ui::SettingRow> = PORTS.into_iter().map(|(key, _)| self.port_row(key, crate::settings::port_label(key), window, cx)).collect();
         ports.extend(self.setting_row("EDGE_GRPC_PORT", None, window, cx));
         let certs: Vec<ui::SettingRow> = CERTS
@@ -1346,7 +1346,19 @@ impl SettingsPage {
             ui::group(theme, t!("Ports"), ports, vec![], cx).into_any_element(),
             ui::group(theme, t!("Certificates"), certs, vec![], cx).into_any_element(),
             ui::group(theme, t!("Access"), access, vec![], cx).into_any_element(),
+            self.cameras(theme, record, window, cx),
         ]
+    }
+
+    /// Cameras: the switch adds SENTIENT's video relay to a Docker
+    /// installation (distro::cameras_on). A native one has no relay yet.
+    fn cameras(&self, theme: &gpui_kit::component::Theme, record: &InstallationRecord, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let rows: Vec<ui::SettingRow> = if record.engine == Engine::Docker {
+            CAMERA_KEYS.iter().filter_map(|k| self.setting_row(k, None, window, cx)).collect()
+        } else {
+            vec![row(theme, t!("Cameras"), None, false, text_value(theme, t!("Needs a Docker installation for now")))]
+        };
+        ui::group(theme, t!("Cameras"), rows, vec![], cx).into_any_element()
     }
 
     fn retention(&self, theme: &gpui_kit::component::Theme, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -1650,7 +1662,7 @@ impl Render for SettingsPage {
         let body = match self.tab {
             Tab::Platform => self.platform(&theme, &record, window, cx),
             Tab::Database => self.database(&theme, &record, window, cx),
-            Tab::Network => self.network(&theme, window, cx),
+            Tab::Network => self.network(&theme, &record, window, cx),
             Tab::Retention => self.retention(&theme, window, cx),
             Tab::Startup => vec![self.startup.clone().into_any_element()],
             Tab::Advanced => self.advanced(&theme, window, cx),
@@ -1849,12 +1861,15 @@ pub(crate) const TAB_ABOUT: [&str; 5] = [
     "Every setting SENTIENT reads, with its built-in value.",
 ];
 
+/// The Cameras group (Network tab).
+pub(crate) const CAMERA_KEYS: [&str; 3] = ["SENTIENT_VIDEO_ENABLED", "SENTIENT_VIDEO_PUBLIC_HOST", "SENTIENT_VIDEO_SCAN_RANGES"];
+
 /// The catalog settings each of the first four tabs shows on a remote
 /// server (this computer's tabs add what only it can do).
 pub(crate) const TAB_KEYS: [&[&str]; 4] = [
     &["RUST_LOG", "ANALYTICS_ENABLED", "LICENSE_SERVER_URL", "LICENSE_HEARTBEAT_INTERVAL_SECS", "LICENSE_BINDING_CHECK_INTERVAL_SECS"],
     &["DATABASE_POOL_MAX", "DATABASE_POOL_MIN", "DB_POOL_PRIMARY_MAX", "DB_POOL_PRIMARY_MIN", "DB_POOL_REPORT_MAX", "DB_POOL_REPORT_MIN", "DB_MAX_CONNECTIONS", "CLICKHOUSE_TS_BATCH_SIZE", "CLICKHOUSE_TS_BATCH_MAX_DELAY_MS", "CLICKHOUSE_TS_BATCH_THREADS", "SENTIENT_TS_KV_CHUNK_DAYS", "SENTIENT_TS_KV_COMPRESS_AFTER_DAYS"],
-    &["EDGE_GRPC_PORT", "SSL_PEM_CERT", "SSL_PEM_KEY", "MQTT_SSL_PEM_CERT", "MQTT_SSL_PEM_KEY", "MQTT_SSL_PEM_CA", "COAP_SSL_PEM_CERT", "COAP_SSL_PEM_KEY", "SENTIENT_CORS_ALLOWED_ORIGINS", "SECURITY_CLAIM_ALLOW_CLAIMING_BY_DEFAULT"],
+    &["EDGE_GRPC_PORT", "SSL_PEM_CERT", "SSL_PEM_KEY", "MQTT_SSL_PEM_CERT", "MQTT_SSL_PEM_KEY", "MQTT_SSL_PEM_CA", "COAP_SSL_PEM_CERT", "COAP_SSL_PEM_KEY", "SENTIENT_CORS_ALLOWED_ORIGINS", "SECURITY_CLAIM_ALLOW_CLAIMING_BY_DEFAULT", "SENTIENT_VIDEO_ENABLED", "SENTIENT_VIDEO_PUBLIC_HOST", "SENTIENT_VIDEO_SCAN_RANGES"],
     &["AUDIT_LOG_TTL_DAYS", "NOTIFICATIONS_TTL_DAYS", "SENTIENT__EVENT_CLEANUP__EVENTS_TTL_SECS", "SENTIENT__EVENT_CLEANUP__DEBUG_EVENTS_TTL_SECS", "AUDIT_LOG_CLEANUP_ENABLED", "SENTIENT__EVENT_CLEANUP__ENABLED"],
 ];
 
@@ -1870,6 +1885,7 @@ pub(crate) const TAB_GROUPS: [&[(&str, &[&str])]; 4] = [
         ("Ports", &["EDGE_GRPC_PORT"]),
         ("Certificates", &["SSL_PEM_CERT", "SSL_PEM_KEY", "MQTT_SSL_PEM_CERT", "MQTT_SSL_PEM_KEY", "MQTT_SSL_PEM_CA", "COAP_SSL_PEM_CERT", "COAP_SSL_PEM_KEY"]),
         ("Access", &["SENTIENT_CORS_ALLOWED_ORIGINS", "SECURITY_CLAIM_ALLOW_CLAIMING_BY_DEFAULT"]),
+        ("Cameras", &CAMERA_KEYS),
     ],
     &[("How long data is kept", &["AUDIT_LOG_TTL_DAYS", "NOTIFICATIONS_TTL_DAYS", "SENTIENT__EVENT_CLEANUP__EVENTS_TTL_SECS", "SENTIENT__EVENT_CLEANUP__DEBUG_EVENTS_TTL_SECS"]), ("Cleanup", &["AUDIT_LOG_CLEANUP_ENABLED", "SENTIENT__EVENT_CLEANUP__ENABLED"])],
 ];
