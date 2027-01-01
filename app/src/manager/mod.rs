@@ -2544,6 +2544,7 @@ impl Manager {
         // fewer monitors in the top bar as it narrows.
         let width = f32::from(window.viewport_size().width);
         crate::ui::set_narrow(width < 760.);
+        crate::ui::set_stacked(f32::from(window.viewport_size().width) < crate::ui::ROW_STACK_W);
         crate::ui::set_side_by_side(width >= crate::ui::SIDE_BY_SIDE_W);
         self.window_h.set(f32::from(window.viewport_size().height));
         stats::set_open(self.page == Page::Statistics);

@@ -1190,47 +1190,34 @@ impl Render for GatewayPage {
             let blocker = install_blocker(cfg!(windows), &runs, way, &self.can, o.as_ref(), t!("this computer"));
             let me = cx.entity().downgrade();
             let ready = self.form.ready(&list, way, cx);
+            let missing = self.form.missing(&list, way, cx);
+            let on_change: OnChange = std::rc::Rc::new(move |c, cx: &mut App| {
+                me.update(cx, |p, cx| {
+                    p.form.change(c);
+                    cx.notify();
+                })
+                .ok();
+            });
             ui::panel(&theme)
-                .child(ui::product_head(ui::Product::Gateway, t!("Sentient Gateway"), (!more).then(|| ui::pill(&theme, Tone::Neutral, t!("Not installed")))))
-                .child(div().text_sm().text_color(theme.muted_foreground).child(
-                    t!("The gateway reads devices next to this computer. In SENTIENT, add a gateway device and copy its access token (Manage credentials)."),
-                ))
-                .child(self.form.fields(
-                    &theme,
-                    cfg!(windows),
-                    None,
-                    runs.ok(),
-                    &versions,
-                    need,
-                    &list,
-                    cx,
-                    std::rc::Rc::new(move |c, cx: &mut App| {
-                        me.update(cx, |p, cx| {
-                            p.form.change(c);
-                            cx.notify();
-                        })
-                        .ok();
-                    }),
-                ))
+                .child(ui::product_head(ui::Product::Gateway, t!("Sentient Gateway"), (!more).then(|| ui::pill(&theme, Tone::Neutral, t!("Not installed")))).child(self.form.import_button(on_change.clone())))
+                .child(self.form.fields(&theme, cfg!(windows), None, runs.ok(), &versions, need, &list, cx, on_change))
                 .children(outcome.clone().map(|(tone, m)| ui::outcome(&theme, tone, m)))
                 .children(self.problem.clone().map(|p| ui::outcome(&theme, Tone::Bad, p)))
                 .children(ui::card_actions(&theme, match o {
                     Some(o) => {
-                        let label = t!("Install Sentient Gateway {version}", version = o.version);
-                        let about = install_about(cfg!(windows), way, &o.version);
                         h_flex()
                             .w_full()
                             .gap(crate::ui::button_gap())
                             .flex_wrap()
                             .items_center()
                             .justify_end()
-                            // Why Install is off, else what it installs.
-                            .child(div().flex_1().min_w(px(200.)).text_sm().text_color(theme.muted_foreground).child(blocker.clone().unwrap_or(about)).children(stale.clone().map(|n| div().text_size(px(13.)).child(n))))
+                            // What is missing, or why Install is off.
+                            .child(div().flex_1().min_w(px(200.)).text_sm().text_color(theme.muted_foreground).children(blocker.clone().or(missing)).children(stale.clone().map(|n| div().text_size(px(13.)).child(n))))
                             .when(more, |r| r.child(crate::ui::probed(crate::ui::button("gw-add-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|p, _, _, cx| p.go(None, false, cx))))))
                             .child(crate::ui::probed(
                                 crate::ui::button("gw-install")
                                     .primary()
-                                    .label(label)
+                                    .label(t!("Install"))
                                     .disabled(busy || blocker.is_some() || !ready)
                                     .on_click(cx.listener(move |p, _, _, cx| p.install(o.clone(), cx))),
                             ))
@@ -1487,99 +1474,108 @@ impl InstallForm {
         }
     }
 
-    /// The fields: SENTIENT's compose file to fill them from, platform and
-    /// port on one line, the token, the page's password (`page_password`),
-    /// "Runs as" with what the computer can run (`runs_as`): a choice when
-    /// there are two ways, else the one; and the version, one of `versions`
-    /// ([`installable`]), against what the SENTIENT it goes to needs
-    /// (`need`). `token_help`: the token's (i).
+    /// "Import docker-compose.yml", at the right end of the card's heading.
+    pub fn import_button(&self, on_change: OnChange) -> Div {
+        h_flex()
+            .ml_auto()
+            .flex_shrink_0()
+            .gap_1()
+            .items_center()
+            .child(ui::info("gw-compose-help".into(), t!("The file from the gateway's Launch command in SENTIENT (Gateways). Its host, port and access token are filled in here; nothing is installed until you press Install.").into()))
+            .child(ui::probed(crate::ui::button("gw-compose").outline().label(t!("Import docker-compose.yml")).on_click(move |_, _, cx| import_compose(on_change.clone(), cx))))
+    }
+
+    /// What is still missing before Install can run (the foot says it).
+    pub fn missing(&self, list: &List, way: Option<RunsAs>, cx: &App) -> Option<String> {
+        if Self::value(&self.host, cx).is_empty() || Self::value(&self.token, cx).is_empty() {
+            return Some(t!("Enter the SENTIENT host and the gateway device's access token.").into());
+        }
+        if way.is_some() && Self::value(&self.name, cx).is_empty() {
+            return Some(t!("Give the gateway a name of up to 60 characters.").into());
+        }
+        // A clash is said under its group.
+        (!self.ready(list, way, cx) && self.clashes(list, way, cx).iter().all(Option::is_none)).then(|| t!("Check the port and the name.").into())
+    }
+
+    /// The fields in two groups, label left and field right: the connection
+    /// to SENTIENT (host, port, the device's access token) and the gateway
+    /// itself ("Runs as" with what the computer can run (`runs_as`), a
+    /// choice when there are two ways, else the one; the version, one of
+    /// `versions` ([`installable`]), against what the SENTIENT it goes to
+    /// needs (`need`); its name; its page's port, or on Windows its
+    /// password (`page_password`)). `token_help`: more for the token's (i).
     #[allow(clippy::too_many_arguments)]
     pub fn fields(&self, theme: &gpui_kit::component::Theme, page_password: bool, token_help: Option<&'static str>, runs_as: Option<InstallRunsAs>, versions: &[Offer], need: Option<Need>, list: &List, cx: &App, on_change: OnChange) -> Div {
-        let label = |text: &'static str, help: Option<(&'static str, String)>| {
-            h_flex()
-                .gap_1()
-                .items_center()
-                .h(px(22.))
-                .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(text))
-                .children(help.map(|(id, h)| ui::info(id.into(), h.into())))
-        };
-        let field = |l: Div, input: AnyElement| v_flex().gap_1p5().child(l).child(input);
-        let import = on_change.clone();
+        use ui::SettingRow;
         let way = runs_as.as_ref().and_then(|r| self.way(r));
         let [name_taken, token_taken, port_taken] = self.clashes(list, way, cx);
-        let bad = |m: Option<String>| m.map(|m| ui::outcome(theme, Tone::Bad, m));
+        let bad = |m: Option<String>| m.map(|m| ui::outcome(theme, Tone::Bad, m).into_any_element());
+        // A field as wide as the control column, a number's narrow one.
+        let wide = |input: Input| ui::probed_input(input).w(px(if ui::stacked() { ui::FIELD_W } else { ui::FIELD_W + ui::COL_GAP + ui::CURRENT_W }));
+        let short = |input: Input| ui::probed_input(input).w(px(96.));
+        let token_about = t!("The gateway reads devices next to this computer. In SENTIENT, add a gateway device and copy its access token (Manage credentials).");
+        let connection = vec![
+            SettingRow::wide(t!("SENTIENT host"), None, wide(Input::new(&self.host))),
+            SettingRow::wide(t!("MQTT port"), None, short(Input::new(&self.port))),
+            SettingRow::wide(t!("Device access token"), Some(token_help.map_or_else(|| token_about.to_string(), |h| format!("{token_about}\n\n{h}"))), wide(Input::new(&self.token).mask_toggle())),
+        ];
+        let mut rows = Vec::new();
         let runs_name = match way {
             Some(RunsAs::Native) => Some(t!("Service {name}", name = many::NATIVE_ID)),
             Some(RunsAs::Docker) => Some(t!("Docker container {name}", name = many::container_for(&Self::value(&self.name, cx)))),
             None => None,
         };
-        v_flex()
-            .gap_3()
-            .child(
+        if let Some(runs) = runs_as {
+            let value = if let Some(why) = runs.native_off.clone() {
+                // One is native already: shown, and why it is off.
                 h_flex()
-                    .gap_1()
-                    .items_center()
-                    .child(ui::probed(crate::ui::button("gw-compose").outline().label(t!("Import docker-compose.yml")).on_click(move |_, _, cx| import_compose(import.clone(), cx))))
-                    .child(ui::info("gw-compose-help".into(), t!("The file from the gateway's Launch command in SENTIENT (Gateways). Its host, port and access token are filled in here; nothing is installed until you press Install.").into())),
-            )
-            .children(self.imported.clone().map(|(tone, m)| ui::outcome(theme, tone, m)))
-            .when_some(runs_name, |p, runs| {
-                p.child(field(label(t!("Name"), None), ui::probed_input(Input::new(&self.name)).into_any_element()).child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(if Self::value(&self.name, cx).is_empty() { t!("Give the gateway a name of up to 60 characters.").to_string() } else { runs.to_string() }))).children(bad(name_taken))
-            })
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(field(label(t!("SENTIENT host"), None), ui::probed_input(Input::new(&self.host)).into_any_element()).flex_1())
-                    .child(field(label(t!("MQTT port"), None), ui::probed_input(Input::new(&self.port)).into_any_element()).w_24()),
-            )
-            .child(field(label(t!("Device access token"), token_help.map(|h| ("gw-token-help", h.to_string()))), ui::probed_input(Input::new(&self.token).mask_toggle()).into_any_element()))
-            .children(bad(token_taken))
-            .when(page_password, |p| {
-                p.child(
-                    h_flex()
-                        .gap_3()
-                        .child(field(label(t!("Local page password"), None), div().child(Input::new(&self.password).mask_toggle()).into_any_element()).flex_1())
-                        .child(field(label(t!("Again"), None), div().child(Input::new(&self.password2).mask_toggle()).into_any_element()).flex_1()),
-                )
-            })
-            .child(h_flex().gap_4().flex_wrap().items_start().when_some(runs_as, |p, runs| {
-                let value = if let Some(why) = runs.native_off.clone() {
-                    // One is native already: shown, and why it is off.
-                    h_flex()
-                        .child(ui::seg_track(theme).child(ui::seg_item_off(theme, "gw-runs-native", t!("Native service"), ui::info("gw-runs-native-why".into(), why.into()))).child(ui::seg_item(theme, "gw-runs-docker", t!("Docker container"), true)))
-                        .into_any_element()
-                } else if runs.ways.len() > 1 {
-                    let now = self.way(&runs);
-                    let track = runs.ways.iter().fold(ui::seg_track(theme), |t, w| {
-                        let (w, on_change) = (*w, on_change.clone());
-                        let (id, name) = match w {
-                            RunsAs::Native => ("gw-runs-native", t!("Native service")),
-                            RunsAs::Docker => ("gw-runs-docker", t!("Docker container")),
-                        };
-                        t.child(ui::seg_item(theme, id, name, now == Some(w)).on_click(move |_, _, cx| on_change(FormChange::RunsAs(w), cx)))
-                    });
-                    h_flex().child(track).into_any_element()
-                } else {
-                    div().text_sm().child(runs.value).into_any_element()
-                };
-                p.child(field(label(t!("Runs as"), Some(("gw-runs-help", runs.help))), value))
-            })
-            .when_some(self.version(versions), |p, chosen| {
-                let need = need.clone();
-                let items: Vec<(String, String, bool)> = versions.iter().map(|o| (o.version.clone(), version_label(o, need.as_ref()), o.version == chosen.version)).collect();
-                let menu = ui::fitted_dropdown("gw-version", crate::ui::button("gw-version").outline().label(chosen.version.clone()).dropdown_caret(true), move |menu, _, _| {
-                    items.iter().fold(menu, |menu, (v, label, checked)| {
-                        let (v, on_change) = (v.clone(), on_change.clone());
-                        menu.item(PopupMenuItem::new(label.clone()).checked(*checked).on_click(move |_, _, cx| on_change(FormChange::Version(v.clone()), cx)))
-                    })
+                    .child(ui::seg_track(theme).child(ui::seg_item_off(theme, "gw-runs-native", t!("Native service"), ui::info("gw-runs-native-why".into(), why.into()))).child(ui::seg_item(theme, "gw-runs-docker", t!("Docker container"), true)))
+                    .into_any_element()
+            } else if runs.ways.len() > 1 {
+                let now = self.way(&runs);
+                let track = runs.ways.iter().fold(ui::seg_track(theme), |t, w| {
+                    let (w, on_change) = (*w, on_change.clone());
+                    let (id, name) = match w {
+                        RunsAs::Native => ("gw-runs-native", t!("Native service")),
+                        RunsAs::Docker => ("gw-runs-docker", t!("Docker container")),
+                    };
+                    t.child(ui::seg_item(theme, id, name, now == Some(w)).on_click(move |_, _, cx| on_change(FormChange::RunsAs(w), cx)))
                 });
-                p.child(field(label(t!("Version"), need.map(|n| ("gw-version-help", need_text(&n)))), menu))
-            })
-            .when(way.is_some(), |p| {
-                p.child(field(label(t!("Local page port"), Some(("gw-page-port-help", t!("The port of the gateway's own web page.").to_string()))), ui::probed_input(Input::new(&self.page)).into_any_element()).w(px(150.)))
-            }))
-            .children(bad(port_taken))
-            .children(self.version(versions).and_then(|o| older_note(theme, need.as_ref(), &o.version)))
+                h_flex().child(track).into_any_element()
+            } else {
+                ui::row_text(runs.value).into_any_element()
+            };
+            rows.push(SettingRow::wide(t!("Runs as"), Some(runs.help), value));
+        }
+        if let Some(chosen) = self.version(versions) {
+            let items: Vec<(String, String, bool)> = versions.iter().map(|o| (o.version.clone(), version_label(o, need.as_ref()), o.version == chosen.version)).collect();
+            let about = install_about(page_password, way, &chosen.version);
+            let help = need.as_ref().map_or_else(|| about.clone(), |n| format!("{about}\n\n{}", need_text(n)));
+            let menu = ui::fitted_dropdown("gw-version", crate::ui::button("gw-version").outline().label(chosen.version.clone()).dropdown_caret(true), move |menu, _, _| {
+                items.iter().fold(menu, |menu, (v, label, checked)| {
+                    let (v, on_change) = (v.clone(), on_change.clone());
+                    menu.item(PopupMenuItem::new(label.clone()).checked(*checked).on_click(move |_, _, cx| on_change(FormChange::Version(v.clone()), cx)))
+                })
+            });
+            rows.push(SettingRow::wide(t!("Version"), Some(help), menu));
+        }
+        if let Some(runs) = runs_name {
+            rows.push(SettingRow { desc: Some(runs), ..SettingRow::wide(t!("Name"), None, wide(Input::new(&self.name))) });
+            rows.push(SettingRow::wide(t!("Local page port"), Some(t!("The port of the gateway's own web page.").to_string()), short(Input::new(&self.page))));
+        }
+        if page_password {
+            rows.push(SettingRow::wide(t!("Local page password"), None, wide(Input::new(&self.password).mask_toggle())));
+            rows.push(SettingRow::wide(t!("Again"), None, wide(Input::new(&self.password2).mask_toggle())));
+        }
+        let older = self.version(versions).and_then(|o| older_note(theme, need.as_ref(), &o.version)).map(IntoElement::into_any_element);
+        v_flex()
+            // Edge to edge in the card, as the settings cards' groups.
+            .mx(px(-ui::CARD_PX))
+            .border_t_1()
+            .border_color(theme.border)
+            .children(self.imported.clone().map(|(tone, m)| div().px(px(18.)).pt(px(12.)).child(ui::outcome(theme, tone, m))))
+            .child(ui::group(theme, t!("Connection to SENTIENT"), connection, bad(token_taken).into_iter().collect(), cx))
+            .child(ui::group(theme, t!("Gateway"), rows, bad(name_taken).into_iter().chain(bad(port_taken)).chain(older).collect(), cx))
     }
 }
 

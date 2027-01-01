@@ -3693,6 +3693,7 @@ impl RemotePages {
         let (can, runs, way) = self.gateway_ways(list);
         let more = !list.items.is_empty();
         let ready = self.gw_form.ready(list, way, cx);
+        let missing = self.gw_form.missing(list, way, cx);
         let how = install_how(windows, way);
         let found = self.updates.read(cx).found.as_ref().map(|f| f.gateway.clone());
         let versions = self.updates.read(cx).found.as_ref().map(|f| crate::manager::gateway::installable(&f.gateway_versions, windows, way, &can)).unwrap_or_default();
@@ -3706,15 +3707,15 @@ impl RemotePages {
                 let v = o.version.clone();
                 let button = crate::ui::button("r-gw-install")
                     .primary()
-                    .label(t!("Install the gateway"))
+                    .label(t!("Install"))
                     .disabled(busy || blocker.is_some() || !ready)
                     .on_click(cx.listener(move |this, _, _, cx| this.start_gateway_install(v.clone(), how, cx)));
-                // What is installed on the left, Install at the card's end.
+                // What is missing on the left, Install at the card's end.
                 h_flex()
                     .w_full()
                     .gap(crate::ui::button_gap())
                     .items_center()
-                    .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).child(crate::manager::gateway::install_about(windows, way, &o.version)))
+                    .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).children(blocker.clone().or(missing)))
                     .when(more, |r| r.child(crate::ui::probed(crate::ui::button("r-gw-add-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|p, _, _, cx| p.gw_go(None, false, cx))))))
                     .child(match blocker.clone() {
                         // A disabled button carries its reason as a tooltip.
@@ -3734,7 +3735,7 @@ impl RemotePages {
                 .into_any_element(),
         };
         let me = cx.entity().downgrade();
-        let on_change = std::rc::Rc::new(move |c, cx: &mut App| {
+        let on_change: crate::manager::gateway::OnChange = std::rc::Rc::new(move |c, cx: &mut App| {
             me.update(cx, |p, cx| {
                 p.gw_form.change(c);
                 cx.notify();
@@ -3743,14 +3744,10 @@ impl RemotePages {
         });
         ui::panel(&theme)
             .child(
-                ui::product_head(ui::Product::Gateway, t!("Sentient Gateway"), None).when(!more, |r| {
-                    r.child(ui::info("gw-not-installed".into(), t!("Looked for: {checks}", checks = sentient_installer_core::gateway::CHECKS).into()))
-                        .child(ui::pill(&theme, Tone::Neutral, t!("Not installed")).flex_shrink_0())
-                }),
+                ui::product_head(ui::Product::Gateway, t!("Sentient Gateway"), (!more).then(|| ui::pill(&theme, Tone::Neutral, t!("Not installed"))))
+                    .when(!more, |r| r.child(ui::info("gw-not-installed".into(), t!("Looked for: {checks}", checks = sentient_installer_core::gateway::CHECKS).into())))
+                    .child(self.gw_form.import_button(on_change.clone())),
             )
-            .child(div().text_sm().text_color(theme.muted_foreground).child(
-                t!("The gateway reads devices next to this server. In SENTIENT, add a gateway device and copy its access token (Manage credentials)."),
-            ))
             .child(self.gw_form.fields(&theme, windows, Some(crate::manager::gateway::remote_token_help()), Some(runs_row), &versions, need, list, cx, on_change))
             .children(self.gw_problem.clone().map(|p| ui::outcome(&theme, Tone::Bad, p)))
             .children(ui::card_actions(&theme, action))
