@@ -15,6 +15,13 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Added
+
+- Platform settings › Network › Cameras: a switch that adds SENTIENT's video
+  relay to a Docker installation for live CCTV pictures on dashboards, opens
+  port 8189 for the pictures, and sets the address browsers use and the
+  networks Find cameras scans. Off, nothing extra runs.
+
 ## [0.9.38] - 2026-12-31
 
 SENTIENT can be installed on another Windows computer from here.
