@@ -484,10 +484,28 @@ impl GatewayPage {
         self.job.update(cx, |job, cx| job.start("Installing the gateway", move |sink| install_here(&sink, &offer, &settings, way), cx));
     }
 
+    /// "Install from local files": the file chosen is the form's version.
+    fn choose_file(&mut self, cx: &mut Context<Self>) {
+        let me = cx.entity().downgrade();
+        let to = file_target(cfg!(windows), std::env::consts::ARCH, &self.can);
+        choose_file(
+            to,
+            std::rc::Rc::new(move |r, cx| {
+                me.update(cx, |p, cx| {
+                    p.form.change(FormChange::File(r));
+                    cx.notify();
+                })
+                .ok();
+            }),
+            cx,
+        );
+    }
+
     fn update_to(&mut self, id: Option<String>, offer: Offer, cx: &mut Context<Self>) {
         self.action = Some("update");
         let one = self.list.as_ref().and_then(|l| id.as_ref().and_then(|id| l.get(id))).map(|i| i.status.clone()).or_else(|| self.status.clone()).filter(|s| s.installed);
         let plan = update_plan(one.is_none(), one.map(|s| s.kind()).unwrap_or_default(), &offer.version);
+        let plan = if offer.local.is_some() { steps_from_file(plan) } else { plan };
         self.job.update(cx, |job, cx| {
             job.set_plan(plan);
             job.set_cancellable();
@@ -953,6 +971,10 @@ impl Render for GatewayPage {
                 self.open_take_over(cx);
             }
         }
+        // Asked for on Status, once what this computer can run is known.
+        if self.can.docker.is_some() && self.status.as_ref().is_some_and(|s| !s.installed) && take_ask_for_file() {
+            self.choose_file(cx);
+        }
         let theme = cx.theme().clone();
         let page = self.head(&theme, cx);
         let u = self.updates.read(cx);
@@ -1203,36 +1225,36 @@ impl Render for GatewayPage {
                 .child(self.form.fields(&theme, cfg!(windows), None, runs.ok(), &versions, need, &list, cx, on_change))
                 .children(outcome.clone().map(|(tone, m)| ui::outcome(&theme, tone, m)))
                 .children(self.problem.clone().map(|p| ui::outcome(&theme, Tone::Bad, p)))
-                .children(ui::card_actions(&theme, match o {
-                    Some(o) => {
-                        h_flex()
-                            .w_full()
-                            .gap(crate::ui::button_gap())
-                            .flex_wrap()
-                            .items_center()
-                            .justify_end()
-                            // What is missing, or why Install is off.
-                            .child(div().flex_1().min_w(px(200.)).text_sm().text_color(theme.muted_foreground).children(blocker.clone().or(missing)).children(stale.clone().map(|n| div().text_size(px(13.)).child(n))))
-                            .when(more, |r| r.child(crate::ui::probed(crate::ui::button("gw-add-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|p, _, _, cx| p.go(None, false, cx))))))
-                            .child(crate::ui::probed(
-                                crate::ui::button("gw-install")
-                                    .primary()
-                                    .label(t!("Install"))
-                                    .disabled(busy || blocker.is_some() || !ready)
-                                    .on_click(cx.listener(move |p, _, _, cx| p.install(o.clone(), cx))),
-                            ))
-                            .into_any_element()
-                    }
-                    None => div()
+                .children(ui::card_actions(&theme, {
+                    // No release known (no internet, or still looking): a
+                    // file at hand can be installed all the same.
+                    let text = match (&o, &newest) {
+                        (Some(_), _) => blocker.clone().or(missing),
+                        (None, Some(Err(e))) => Some(t!("The gateway releases could not be read: {error}", error = e)),
+                        (None, Some(Ok(_))) => Some(t!("No gateway release on this channel.").to_string()),
+                        (None, None) => Some(t!("Looking for the newest gateway…").to_string()),
+                    };
+                    h_flex()
                         .w_full()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(match &newest {
-                            Some(Err(e)) => t!("The gateway releases could not be read: {error}", error = e),
-                            Some(Ok(_)) => t!("No gateway release on this channel.").to_string(),
-                            None => t!("Looking for the newest gateway…").to_string(),
-                        })
-                        .into_any_element(),
+                        .gap(crate::ui::button_gap())
+                        .flex_wrap()
+                        .items_center()
+                        .justify_end()
+                        // What is missing, or why Install is off.
+                        .child(div().flex_1().min_w(px(200.)).text_sm().text_color(theme.muted_foreground).children(text).children(stale.clone().map(|n| div().text_size(px(13.)).child(n))))
+                        .when(more, |r| r.child(crate::ui::probed(crate::ui::button("gw-add-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|p, _, _, cx| p.go(None, false, cx))))))
+                        .child(local_files_button("gw-local", busy, cx.listener(|p, _, _, cx| p.choose_file(cx))))
+                        .child(crate::ui::probed(
+                            crate::ui::button("gw-install")
+                                .primary()
+                                .label(t!("Install"))
+                                .disabled(busy || blocker.is_some() || !ready || o.is_none())
+                                .on_click(cx.listener(move |p, _, _, cx| {
+                                    if let Some(o) = o.clone() {
+                                        p.install(o, cx);
+                                    }
+                                })),
+                        ))
                 }))
         };
 
@@ -1278,6 +1300,8 @@ pub(crate) struct InstallForm {
     pick: Option<RunsAs>,
     /// The version picked (None: the newest).
     version: Option<String>,
+    /// A file at hand instead of a release ("Install from local files").
+    file: Option<sentient_installer_core::gateway_file::LocalFile>,
     /// A compose file read ([`import_compose`]): its values go in the
     /// fields at the next draw, and what is said about it.
     import: Option<Connection>,
@@ -1338,18 +1362,25 @@ impl InstallForm {
         let password2 = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("Again")));
         let name = cx.new(|cx| InputState::new(window, cx));
         let page = cx.new(|cx| InputState::new(window, cx));
-        Self { name, page, prepared: false, names: None, host: host_input, port: port_input, token, password, password2, default_host: host.to_string(), default_port: port.to_string(), pick: None, version: None, import: None, imported: None, clear_pending: false }
+        Self { name, page, prepared: false, names: None, host: host_input, port: port_input, token, password, password2, default_host: host.to_string(), default_port: port.to_string(), pick: None, version: None, file: None, import: None, imported: None, clear_pending: false }
     }
 
     /// How the install runs the gateway: as picked, while it is still
     /// offered, else the first one offered (None: Windows).
     pub fn way(&self, offered: &InstallRunsAs) -> Option<RunsAs> {
+        // A file runs it one way.
+        if let Some(f) = &self.file {
+            return f.runs_as();
+        }
         self.pick.filter(|w| offered.ways.contains(w)).or_else(|| offered.ways.first().copied())
     }
 
     /// The version to install: as picked, while it is still offered, else
     /// the newest one offered.
     pub fn version(&self, offered: &[Offer]) -> Option<Offer> {
+        if let Some(f) = &self.file {
+            return Some(Offer::of_file(f.clone()));
+        }
         self.version.as_ref().and_then(|v| offered.iter().find(|o| o.version == *v)).or_else(|| offered.first()).cloned()
     }
 
@@ -1357,6 +1388,9 @@ impl InstallForm {
         match c {
             FormChange::RunsAs(w) => self.pick = Some(w),
             FormChange::Version(v) => self.version = Some(v),
+            FormChange::File(Ok(f)) => (self.file, self.imported) = (Some(f), None),
+            FormChange::File(Err(why)) => self.imported = Some((Tone::Bad, why.into())),
+            FormChange::NoFile => self.file = None,
             FormChange::Compose(name, read) => {
                 self.imported = Some(import_note(&name, &read));
                 self.import = read.ok().flatten();
@@ -1467,7 +1501,7 @@ impl InstallForm {
         if !std::mem::take(&mut self.clear_pending) {
             return;
         }
-        (self.version, self.imported, self.prepared) = (None, None, false);
+        (self.version, self.file, self.imported, self.prepared) = (None, None, None, false);
         let values = cleared_values(&self.default_host, &self.default_port);
         for (input, (_, v)) in self.inputs().into_iter().zip(values) {
             input.update(cx, |s, cx| s.set_value(v, window, cx));
@@ -1526,7 +1560,14 @@ impl InstallForm {
             None => None,
         };
         if let Some(runs) = runs_as {
-            let value = if let Some(why) = runs.native_off.clone() {
+            let value = if self.file.is_some() {
+                ui::row_text(match way {
+                    Some(RunsAs::Native) => t!("Native service"),
+                    Some(RunsAs::Docker) => t!("Docker container"),
+                    None => t!("Windows service SentientGateway"),
+                })
+                .into_any_element()
+            } else if let Some(why) = runs.native_off.clone() {
                 // One is native already: shown, and why it is off.
                 h_flex()
                     .child(ui::seg_track(theme).child(ui::seg_item_off(theme, "gw-runs-native", t!("Native service"), ui::info("gw-runs-native-why".into(), why.into()))).child(ui::seg_item(theme, "gw-runs-docker", t!("Docker container"), true)))
@@ -1547,7 +1588,23 @@ impl InstallForm {
             };
             rows.push(SettingRow::wide(t!("Runs as"), Some(runs.help), value));
         }
-        if let Some(chosen) = self.version(versions) {
+        if let Some(f) = &self.file {
+            // The file is the version: its name, and whether it could be
+            // checked; the cross goes back to the releases.
+            let clear = on_change.clone();
+            rows.push(SettingRow {
+                desc: Some(if f.checked { t!("Checked against the checksum file beside it.").into() } else { t!("No checksum file lies beside it, so the file could not be checked.").into() }),
+                ..SettingRow::wide(
+                    t!("Version"),
+                    None,
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(ui::row_text(format!("{} · {}", f.version, f.file_name())).min_w_0())
+                        .child(ui::probed(crate::ui::button("gw-file-clear").ghost().icon(gpui_kit::component::IconName::Close).tooltip(t!("Install a release instead")).on_click(move |_, _, cx| clear(FormChange::NoFile, cx)))),
+                )
+            });
+        } else if let Some(chosen) = self.version(versions) {
             let items: Vec<(String, String, bool)> = versions.iter().map(|o| (o.version.clone(), version_label(o, need.as_ref()), o.version == chosen.version)).collect();
             let about = install_about(page_password, way, &chosen.version);
             let help = need.as_ref().map_or_else(|| about.clone(), |n| format!("{about}\n\n{}", need_text(n)));
@@ -1583,6 +1640,10 @@ impl InstallForm {
 pub(crate) enum FormChange {
     RunsAs(RunsAs),
     Version(String),
+    /// A gateway file chosen, read and found to fit; or why not.
+    File(Result<sentient_installer_core::gateway_file::LocalFile, String>),
+    /// A release again.
+    NoFile,
     /// A compose file's name and what was read of it: its connection, None
     /// when it has no gateway, or why the file could not be read.
     Compose(String, Result<Option<Connection>, String>),
@@ -1617,6 +1678,181 @@ fn import_compose(on_change: OnChange, cx: &mut App) {
         cx.update(|cx| on_change(FormChange::Compose(name, read), cx));
     })
     .detach();
+}
+
+/// A page asked for the chooser of "Install from local files" (Status): the
+/// Gateway page opens it, once.
+static CHOOSE_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn ask_for_file() {
+    CHOOSE_FILE.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub(crate) fn take_ask_for_file() -> bool {
+    CHOOSE_FILE.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// "Install from local files": choose a gateway file on this computer, read
+/// what it is, and say at once when it is not for `to`. Nothing is looked
+/// up on the internet.
+pub(crate) fn choose_file(to: sentient_installer_core::gateway_file::Target, done: std::rc::Rc<dyn Fn(Result<sentient_installer_core::gateway_file::LocalFile, String>, &mut App)>, cx: &mut App) {
+    // Screens: the file named, without the desktop's chooser.
+    let canned = std::env::var_os("SPM_DEBUG_GATEWAY_FILE").filter(|_| cfg!(debug_assertions)).map(std::path::PathBuf::from);
+    let start = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|h| std::path::PathBuf::from(h).join("Downloads")).filter(|d| d.is_dir());
+    let rx = canned.is_none().then(|| {
+        crate::chooser::open(
+            cx,
+            crate::chooser::Ask { title: t!("Choose the gateway's file"), start: start.as_deref(), directory: false },
+            PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(t!("Use this file").into()) },
+        )
+    });
+    cx.spawn(async move |cx| {
+        let path = match rx {
+            None => canned,
+            Some(rx) => match rx.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                _ => None,
+            },
+        };
+        let Some(path) = path else { return };
+        let read = cx
+            .background_executor()
+            .spawn(async move {
+                let f = sentient_installer_core::gateway_file::read(&path)?;
+                match f.unfit(&to) {
+                    Some(why) => Err(why),
+                    None => Ok(f),
+                }
+            })
+            .await;
+        cx.update(|cx| done(read, cx));
+    })
+    .detach();
+}
+
+/// What a computer that takes a gateway file is, from what is known of it.
+pub(crate) fn file_target(windows: bool, machine: &str, can: &CanRun) -> sentient_installer_core::gateway_file::Target {
+    sentient_installer_core::gateway_file::Target { windows, machine: machine.to_string(), native: can.native.clone(), docker: can.docker }
+}
+
+/// "Other version" of one gateway, here or on a server: every release its
+/// way of running can take (not the one installed), and "Update from a
+/// file". Picking opens the version dialog; `go` starts the update.
+/// `all`: None while the releases are read; `failed`: why they were not.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn other_version(
+    key: &str,
+    name: String,
+    s: Status,
+    all: Option<Vec<Offer>>,
+    failed: Option<String>,
+    need: Option<Need>,
+    target: sentient_installer_core::gateway_file::Target,
+    can: CanRun,
+    busy: bool,
+    go: std::rc::Rc<dyn Fn(Offer, &mut App)>,
+    again: std::rc::Rc<dyn Fn(&mut App)>,
+) -> AnyElement {
+    use crate::manager::update::{VersionList, version_menu};
+    let windows = target.windows;
+    let way = if windows { None } else if s.kind() == "docker" { Some(RunsAs::Docker) } else { Some(RunsAs::Native) };
+    let installed = s.version.clone().unwrap_or_default();
+    let offers: Vec<Offer> = all.as_deref().map(|a| installable(a, windows, way, &can)).unwrap_or_default().into_iter().filter(|o| o.version != installed).collect();
+    // One it cannot be updated from here at all (a compose file's, one put
+    // there by hand): the button says why.
+    let any = offers.first().cloned().unwrap_or_else(|| Offer { packages: Vec::new(), ..Offer::of_tag(installed.clone()) });
+    if let Some(why) = gateway::offer_blocker(&s, &any, windows).filter(|_| !offers.is_empty()) {
+        return div().id(SharedString::from(format!("{key}-why"))).child(crate::ui::button(SharedString::from(key.to_string())).outline().label(t!("Other version")).disabled(true)).tooltip(crate::ui::tooltip(why)).into_any_element();
+    }
+    let list = match (&all, failed) {
+        (_, Some(e)) if offers.is_empty() => VersionList::Failed(e),
+        (None, _) => VersionList::Loading,
+        _ => VersionList::Got(offers.iter().map(|o| (o.version.clone(), version_label(o, need.as_ref()), false)).collect()),
+    };
+    let ask = {
+        let (s, name, go) = (s.clone(), name.clone(), go.clone());
+        std::rc::Rc::new(move |o: Offer, cx: &mut App| crate::manager::update::open_version_dialog(ask_version(&name, &s, o, windows, go.clone()), cx))
+    };
+    let (by_file, by_list) = (ask.clone(), ask);
+    version_menu(
+        SharedString::from(key.to_string()),
+        SharedString::from(key.to_string()),
+        list,
+        busy,
+        std::rc::Rc::new(move |v, _, cx| {
+            if let Some(o) = offers.iter().find(|o| o.version == v).cloned() {
+                by_list(o, cx);
+            }
+        }),
+        Some(std::rc::Rc::new(move |_, cx| {
+            let (s, by_file) = (s.clone(), by_file.clone());
+            choose_file(
+                target.clone(),
+                std::rc::Rc::new(move |r, cx| match r.and_then(|f| {
+                    let o = Offer::of_file(f);
+                    match gateway::offer_blocker(&s, &o, windows) {
+                        Some(why) => Err(why),
+                        None => Ok(o),
+                    }
+                }) {
+                    Ok(o) => by_file(o, cx),
+                    Err(e) => ui::show_error(t!("The file cannot be used"), e, cx),
+                }),
+                cx,
+            )
+        })),
+        again,
+    )
+}
+
+/// The version dialog of a gateway.
+fn ask_version(name: &str, s: &Status, o: Offer, windows: bool, go: std::rc::Rc<dyn Fn(Offer, &mut App)>) -> crate::manager::update::VersionAsk {
+    let installed = s.version.clone().unwrap_or_default();
+    let order = sentient_installer_core::releases::compare(&o.version, &installed);
+    let about = if order.is_lt() {
+        t!("{version} is older than {installed}. The configuration and the data stay; a setting only {installed} knows is left out while {version} runs. If {version} does not start, the gateway's log says why, and this menu brings {installed} back.", version = o.version, installed = installed)
+    } else {
+        match s.kind() {
+            "docker" => t!("{installed} to {version}. The container starts again with its volumes and settings.", installed = installed, version = o.version),
+            _ => t!("{installed} to {version}. The configuration and the web page's password are kept.", installed = installed, version = o.version),
+        }
+    };
+    let about = match &o.local {
+        Some(f) if f.checked => format!("{about} {}", t!("Checked against the checksum file beside it.")),
+        Some(_) => format!("{about} {}", t!("No checksum file lies beside it, so the file could not be checked.")),
+        None => about,
+    };
+    crate::manager::update::VersionAsk {
+        product: ui::Product::Gateway,
+        name: name.to_string().into(),
+        from: installed.clone(),
+        to: o.local.as_ref().map_or_else(|| o.version.clone(), |f| format!("{} · {}", o.version, f.file_name())),
+        about,
+        pill: None,
+        why: gateway::offer_blocker(s, &o, windows),
+        breaking: false,
+        ok: if order.is_lt() { t!("Go back to {version}", version = o.version) } else if order.is_eq() { t!("Install {version} again", version = o.version) } else { t!("Update to {version}", version = o.version) }.into(),
+        go: std::rc::Rc::new(move |_, _, cx| go(o.clone(), cx)),
+    }
+}
+
+/// The button, outlined, left of Install: on Status and in the form's foot.
+pub(crate) fn local_files_button(id: &'static str, busy: bool, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {
+    crate::ui::probed(crate::ui::button(id).outline().label(t!("Install from local files")).disabled(busy).on_click(on_click)).into_any_element()
+}
+
+/// Steps that fetch, as steps that read a file at hand.
+pub(crate) fn steps_from_file(steps: Vec<sentient_installer_core::progress::PlanStep>) -> Vec<sentient_installer_core::progress::PlanStep> {
+    steps
+        .into_iter()
+        .map(|s| {
+            if s.name.starts_with("Downloading") || s.name.starts_with("Pulling") {
+                sentient_installer_core::progress::PlanStep::new("Reading the file").when(&["Reading Sentient Gateway", "Loading "]).weight(s.weight)
+            } else {
+                s
+            }
+        })
+        .collect()
 }
 
 /// A compose file is a few KB: anything bigger is another file.
@@ -1771,6 +2007,10 @@ pub(crate) fn install_blocker(windows: bool, runs: &Result<InstallRunsAs, String
         return Some(why.clone());
     }
     let o = offer?;
+    // A file at hand was read and found to fit.
+    if o.local.is_some() {
+        return None;
+    }
     if windows {
         return o.installer.is_none().then(|| t!("Gateway {version} has no Windows installer.", version = o.version));
     }
@@ -1805,6 +2045,7 @@ fn install_here(sink: &sentient_installer_core::progress::ProgressFn, offer: &Of
     let mut args = crate::remote::gateway_install_args(&settings.host, settings.port, &offer.version, crate::remote::GatewayInstall::Native);
     args.retain(|a| a != "--staged");
     args.push("--secrets-stdin".into());
+    let args = crate::remote::from_gateway_file(args, offer.local.as_ref().map(|f| f.path.as_path()));
     crate::rootjob::run_with_input(&args, Some(format!("{line}\n").as_str()), sink).map(|_| ())
 }
 
@@ -1812,7 +2053,11 @@ fn install_here(sink: &sentient_installer_core::progress::ProgressFn, offer: &Of
 /// administrator (crate::rootjob), any other in this process.
 pub(crate) fn update_here(sink: &sentient_installer_core::progress::ProgressFn, offer: &Offer, id: Option<&str>) -> Result<(), String> {
     if needs_root(id) {
-        return crate::rootjob::run(&gateways::one(id, vec!["gateway-update".to_string(), offer.version.clone()]), sink).map(|_| ());
+        let job = match &offer.local {
+            Some(f) => vec!["gateway-update".to_string(), "--file".into(), f.path.display().to_string()],
+            None => vec!["gateway-update".to_string(), offer.version.clone()],
+        };
+        return crate::rootjob::run(&gateways::one(id, job), sink).map(|_| ());
     }
     gateway::update_one(sink, offer, id)
 }
@@ -2498,7 +2743,7 @@ mod tests {
 
     fn offer(v: &str, installer: bool) -> Offer {
         let asset = sentient_installer_core::releases::Asset { name: format!("SentientGatewaySetup-{v}.exe"), browser_download_url: String::new(), size: 1, digest: None };
-        Offer { version: v.into(), date: "2026-11-17".into(), notes: String::new(), page: String::new(), installer: installer.then_some(asset), checksum: None, packages: Vec::new(), deltas: Vec::new(), sums: None, image_missing: false }
+        Offer { version: v.into(), date: "2026-11-17".into(), notes: String::new(), page: String::new(), installer: installer.then_some(asset), checksum: None, packages: Vec::new(), deltas: Vec::new(), sums: None, image_missing: false, local: None }
     }
 
     #[test]

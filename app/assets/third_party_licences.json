@@ -1,5 +1,5 @@
 {
- "cargo_lock": "ba1256c2baca0eeb",
+ "cargo_lock": "6dcfc3dbc03c0144",
  "crates": [
   {
    "name": "accesskit",
@@ -660,6 +660,18 @@
    "version": "0.3.1",
    "license": "MIT OR Apache-2.0",
    "repository": "https://github.com/RustCrypto/utils"
+  },
+  {
+   "name": "crc",
+   "version": "3.4.0",
+   "license": "MIT OR Apache-2.0",
+   "repository": "https://github.com/mrhooray/crc-rs.git"
+  },
+  {
+   "name": "crc-catalog",
+   "version": "2.5.0",
+   "license": "MIT OR Apache-2.0",
+   "repository": "https://github.com/akhilles/crc-catalog.git"
   },
   {
    "name": "crc32fast",
@@ -1896,6 +1908,12 @@
    "version": "1.0.22",
    "license": "MIT OR Apache-2.0",
    "repository": "https://github.com/nical/lyon"
+  },
+  {
+   "name": "lzma-rs",
+   "version": "0.3.0",
+   "license": "MIT",
+   "repository": "https://github.com/gendx/lzma-rs"
   },
   {
    "name": "mac",

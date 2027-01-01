@@ -54,6 +54,8 @@ pub struct UpdatePage {
     gateway: Option<crate::gateways::List>,
     /// The one last updated, of several (its id): the progress is about it.
     gateway_id: Option<String>,
+    /// The version it goes to.
+    gateway_to: String,
     gateway_job: Entity<Job>,
     /// Applying the changes for this installation (crate::changes).
     changes_job: Entity<Job>,
@@ -150,6 +152,7 @@ impl UpdatePage {
             manager_job,
             gateway: None,
             gateway_id: None,
+            gateway_to: String::new(),
             gateway_job,
             changes_job,
             changes_later: false,
@@ -262,21 +265,28 @@ impl UpdatePage {
         }));
     }
 
-    /// Update the gateway to the offered release (gateway::update: the
-    /// older Python gateway is carried to the Rust one the same way).
-    /// `id`: which one, of those here.
-    fn start_gateway_update(&mut self, id: Option<String>, cx: &mut Context<Self>) {
-        let Some(offer) = self.updates.read(cx).found.as_ref().and_then(|f| f.gateway.as_ref().ok().cloned().flatten()) else { return };
+    /// The gateway `id` to `offer`: another release, or a file at hand.
+    fn start_gateway_to(&mut self, id: Option<String>, offer: sentient_installer_core::gateway::Offer, cx: &mut Context<Self>) {
         let one = id.as_ref().and_then(|id| self.gateway.as_ref().and_then(|l| l.get(id))).map(|i| i.status.clone());
         let (older, kind) = (one.is_none(), one.map(|s| s.kind()).unwrap_or_default());
         self.gateway_id = id.clone();
+        self.gateway_to = offer.version.clone();
         let plan = crate::manager::gateway::update_plan(older, kind, &offer.version);
+        let plan = if offer.local.is_some() { crate::manager::gateway::steps_from_file(plan) } else { plan };
         self.gateway_job.update(cx, |job, _| {
             job.set_plan(plan);
             job.set_cancellable();
         });
         self.gateway_job.update(cx, |job, cx| job.start("Updating the gateway", move |sink| crate::manager::gateway::update_here(&sink, &offer, id.as_deref()), cx));
         cx.notify();
+    }
+
+    /// Update the gateway to the offered release (gateway::update: the
+    /// older Python gateway is carried to the Rust one the same way).
+    /// `id`: which one, of those here.
+    fn start_gateway_update(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        let Some(offer) = self.updates.read(cx).found.as_ref().and_then(|f| f.gateway.as_ref().ok().cloned().flatten()) else { return };
+        self.start_gateway_to(id, offer, cx);
     }
 
     /// Read which version the Docker container runs (the tag may be
@@ -976,6 +986,30 @@ impl UpdatePage {
                 let target = gateway_offer.as_ref().map(|o| o.version.clone()).filter(|t| sentient_installer_core::releases::is_newer(t, &v, false));
                 row = row.button(crate::ui::button(("gateway-notes", n)).outline().label(t!("What's new")).on_click(move |_, _, cx| open_published_notes("Sentient Gateway", v.clone(), target.clone(), NotesOf::Gateway, cx)));
             }
+            if s.installed {
+                let can = self.gateway.as_ref().map(crate::manager::gateway::CanRun::of_list).unwrap_or_default();
+                let all = found.as_ref().map(|f| f.gateway_versions.clone());
+                let need = found.as_ref().and_then(|f| crate::manager::gateway::needed(&f.compatibility, &self.installed(), s.host.as_deref().unwrap_or_default()));
+                let (me, again) = (cx.entity().downgrade(), cx.entity().downgrade());
+                let id = id.clone();
+                row = row.button(crate::manager::gateway::other_version(
+                    &format!("gateway-other-{n}"),
+                    name.clone(),
+                    s.clone(),
+                    all,
+                    found.as_ref().and_then(|f| f.gateway.as_ref().err().cloned()),
+                    need,
+                    crate::manager::gateway::file_target(cfg!(windows), std::env::consts::ARCH, &can),
+                    can,
+                    gw_busy,
+                    std::rc::Rc::new(move |o, cx: &mut App| {
+                        me.update(cx, |p, cx| p.start_gateway_to(id.clone(), o, cx)).ok();
+                    }),
+                    std::rc::Rc::new(move |cx: &mut App| {
+                        again.update(cx, |p, cx| p.updates.update(cx, |u, cx| u.check_now(cx))).ok();
+                    }),
+                ));
+            }
             if let Some(u) = update {
                 row = row.pill(ui::pill(theme, Tone::Warn, t!("Update available"))).primary(crate::manager::gateway::update_button(theme, if n == 0 { "gateway-update".to_string() } else { format!("gateway-update-{n}") }, &u, gw_busy, std::rc::Rc::new({
                     let (this, id) = (cx.entity().downgrade(), id.clone());
@@ -991,7 +1025,7 @@ impl UpdatePage {
             let j = self.gateway_job.read(cx);
             let failed = matches!(j.state(), JobState::Failed(_));
             (j.is_running() || failed || matches!(j.state(), JobState::Done(_))).then(|| {
-                let version = gateway_offer.as_ref().map(|o| o.version.clone()).unwrap_or_default();
+                let version = self.gateway_to.clone();
                 let title = match gateways.iter().find(|(id, ..)| gateways.len() > 1 && id.is_some() && *id == self.gateway_id) {
                     Some((_, name, _)) => t!("Updating {parts}", parts = format!("{name} · {version}")),
                     None => t!("Updating the Sentient Gateway to {version}", version = version),
@@ -1256,7 +1290,7 @@ impl ProductRow {
 /// again with a click. `file`: the last entry, "Update from a file".
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn version_menu(
-    key: &'static str,
+    key: impl Into<SharedString>,
     id: SharedString,
     list: VersionList,
     busy: bool,

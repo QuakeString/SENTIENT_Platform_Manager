@@ -907,7 +907,16 @@ impl StatusPage {
             t!("Sentient Gateway"),
             Some(ui::pill(theme, tone, pill)),
             (!line.is_empty()).then(|| ui::muted_line(theme, line, None)),
-            vec![button.on_click(open).into_any_element()],
+            missing
+                .then(|| {
+                    crate::manager::gateway::local_files_button("gateway-local", false, cx.listener(|_, _, _, cx| {
+                        crate::manager::gateway::ask_for_file();
+                        cx.emit(OpenGateway)
+                    }))
+                })
+                .into_iter()
+                .chain([button.on_click(open).into_any_element()])
+                .collect(),
         )
     }
 }

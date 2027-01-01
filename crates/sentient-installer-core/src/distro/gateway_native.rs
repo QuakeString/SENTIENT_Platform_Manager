@@ -382,14 +382,17 @@ pub fn package_here() -> Result<Package, NoPackage> {
 
 /// The command that installs (or upgrades to) the package in `file`, which
 /// was checked already: dnf and zypper would refuse it for having no GPG
-/// signature.
-pub fn install_command(format: Format, file: &str) -> String {
+/// signature. `older`: than the one installed (apt, dnf and zypper refuse
+/// to go back unless they are told to).
+pub fn install_command(format: Format, file: &str, older: bool) -> String {
     let f = crate::exec::shq(file);
     match format {
-        Format::Deb => format!("DEBIAN_FRONTEND=noninteractive apt-get install -y -o DPkg::Lock::Timeout=120 -o Dpkg::Use-Pty=0 {f}"),
+        Format::Deb => format!("DEBIAN_FRONTEND=noninteractive apt-get install -y{} -o DPkg::Lock::Timeout=120 -o Dpkg::Use-Pty=0 {f}", if older { " --allow-downgrades" } else { "" }),
         Format::Rpm => format!(
-            "if command -v dnf >/dev/null 2>&1; then dnf install -y --nogpgcheck {f}; \
-             else zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm {f}; fi"
+            "if command -v dnf >/dev/null 2>&1; then dnf {} -y --nogpgcheck {f}; \
+             else zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm{} {f}; fi",
+            if older { "downgrade" } else { "install" },
+            if older { " --oldpackage" } else { "" }
         ),
         Format::Arch => format!("pacman -U --noconfirm {f}"),
     }
@@ -464,6 +467,23 @@ fn put_package(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
         return Err("Installing the gateway's package needs administrator rights.".into());
     }
     let package = package_here().map_err(|n| n.to_string())?;
+    let older = status().version.is_some_and(|v| crate::releases::compare(&offer.version, &v).is_lt());
+    if let Some(local) = &offer.local {
+        if let Some(why) = local.unfit(&crate::gateway_file::Target { native: Some(Ok(package.clone())), ..Default::default() }) {
+            return Err(why);
+        }
+        sink(Progress::Step { name: format!("Reading Sentient Gateway {}", offer.version) });
+        let dir = WorkDir::new()?;
+        // The managers go by the ending.
+        let file = dir.0.join(match package.format {
+            Format::Deb => "sentient-gateway.deb",
+            Format::Rpm => "sentient-gateway.rpm",
+            Format::Arch => "sentient-gateway.pkg.tar.zst",
+        });
+        local.copy_to(&file)?;
+        sink(Progress::Log { line: if local.checked { format!("{}: SHA-256 checked against the file beside it.", local.file_name()) } else { format!("{}: there was no checksum to check it against.", local.file_name()) } });
+        return put_file(sink, offer, package.format, &file, older);
+    }
     let asset = package.find(&offer.packages, &offer.version).ok_or_else(|| format!("Gateway {} has no package for this computer ({}).", offer.version, package.word()))?;
     let dir = WorkDir::new()?;
     let sums = match &offer.sums {
@@ -484,9 +504,13 @@ fn put_package(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
             fetch_checked(sink, offer, asset, sums.as_deref(), &dir.0)?
         }
     };
+    put_file(sink, offer, package.format, &file, older)
+}
+
+fn put_file(sink: &ProgressFn, offer: &Offer, format: Format, file: &Path, older: bool) -> Result<(), String> {
     crate::cancel::close()?;
     sink(Progress::Step { name: format!("Installing Sentient Gateway {}", offer.version) });
-    crate::exec::stream(sink, "sh", &["-c", &install_command(package.format, &file.to_string_lossy())])
+    crate::exec::stream(sink, "sh", &["-c", &install_command(format, &file.to_string_lossy(), older)])
         .map_err(|e| format!("The gateway's package was not installed: the package manager stopped ({e}). Its messages are in the log."))
 }
 
@@ -1001,11 +1025,11 @@ sshd.service                                 disabled        disabled\n";
 
     #[test]
     fn the_package_goes_to_its_own_manager() {
-        let deb = install_command(Format::Deb, "/tmp/a b/gw.deb");
+        let deb = install_command(Format::Deb, "/tmp/a b/gw.deb", false);
         assert!(deb.contains("apt-get install -y") && deb.ends_with("'/tmp/a b/gw.deb'"), "{deb}");
-        let rpm = install_command(Format::Rpm, "/tmp/gw.rpm");
+        let rpm = install_command(Format::Rpm, "/tmp/gw.rpm", false);
         assert!(rpm.contains("dnf install -y") && rpm.contains("zypper --non-interactive"), "{rpm}");
-        assert_eq!(install_command(Format::Arch, "/tmp/gw.pkg.tar.zst"), "pacman -U --noconfirm '/tmp/gw.pkg.tar.zst'");
+        assert_eq!(install_command(Format::Arch, "/tmp/gw.pkg.tar.zst", false), "pacman -U --noconfirm '/tmp/gw.pkg.tar.zst'");
     }
 
     #[test]

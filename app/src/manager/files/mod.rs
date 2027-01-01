@@ -340,6 +340,13 @@ impl Pane {
         out
     }
 
+    /// What an action is about: the items selected that are shown now (a
+    /// search still answering may have taken one off the list), each once
+    /// (not what is inside a folder that is selected too).
+    fn picked(&self) -> Vec<String> {
+        outermost(self.shown_rows().rows.iter().filter(|r| self.selected.contains(&r.name)).map(|r| r.name.clone()).collect(), self.sep())
+    }
+
     fn searching(&self) -> bool {
         self.search.as_ref().is_some_and(|s| !s.text.trim().is_empty())
     }
@@ -1334,10 +1341,10 @@ impl FilesPage {
 
     fn clip_copy(&mut self, side: usize, cx: &mut Context<Self>) {
         let p = &self.panes[side];
-        if p.selected.is_empty() {
+        if p.picked().is_empty() {
             return;
         }
-        cx.set_global(ClipSlot(Some(Clip { place: p.place.clone(), admin: p.admin, from: p.by_folder(&p.selected.iter().cloned().collect::<Vec<_>>()), cut: false })));
+        cx.set_global(ClipSlot(Some(Clip { place: p.place.clone(), admin: p.admin, from: p.by_folder(&p.picked()), cut: false })));
         cx.notify();
     }
 
@@ -1345,10 +1352,10 @@ impl FilesPage {
     /// computer to another it copies and the originals stay).
     fn clip_cut(&mut self, side: usize, cx: &mut Context<Self>) {
         let p = &self.panes[side];
-        if p.selected.is_empty() || !p.writable() {
+        if p.picked().is_empty() || !p.writable() {
             return;
         }
-        cx.set_global(ClipSlot(Some(Clip { place: p.place.clone(), admin: p.admin, from: p.by_folder(&p.selected.iter().cloned().collect::<Vec<_>>()), cut: true })));
+        cx.set_global(ClipSlot(Some(Clip { place: p.place.clone(), admin: p.admin, from: p.by_folder(&p.picked()), cut: true })));
         cx.notify();
     }
 
@@ -1357,7 +1364,7 @@ impl FilesPage {
     /// "C:\\Users\\x"), to this computer's clipboard; a short note says so.
     fn copy_location(&mut self, side: usize, cx: &mut Context<Self>) {
         let p = &self.panes[side];
-        let mut names: Vec<String> = p.selected.iter().cloned().collect();
+        let mut names = p.picked();
         names.sort();
         if names.is_empty() {
             return;
@@ -1528,10 +1535,14 @@ impl FilesPage {
     /// C7: what goes, asked first.
     fn confirm_delete(&mut self, side: usize, cx: &mut Context<Self>) {
         let p = &self.panes[side];
-        if p.selected.is_empty() || !p.writable() {
+        if !p.writable() {
             return;
         }
-        let rows: Vec<Entry> = p.shown_rows().rows.iter().filter(|r| p.selected.contains(&r.name)).cloned().collect();
+        // The dialog's rows and the paths that go are the same list, made
+        // now: whatever the selection or a search does meanwhile.
+        let picked = p.picked();
+        let rows: Vec<Entry> = p.shown_rows().rows.iter().filter(|r| picked.contains(&r.name)).cloned().collect();
+        let paths: Vec<String> = rows.iter().map(|r| p.place.join(&p.path, &r.name)).collect();
         let n = rows.len();
         if n == 0 {
             return;
@@ -1545,14 +1556,14 @@ impl FilesPage {
         let note = if p.place.is_remote() { t!("The server has no recycle bin; they are gone for good.") } else { t!("They are deleted for good, not moved to the recycle bin.") };
         let me = cx.entity().downgrade();
         let body = cx.new(|_| DeleteBody { rows, note });
-        let footer = cx.new(|_| DeleteFooter { me, side });
+        let footer = cx.new(|_| DeleteFooter { me, side, paths });
         crate::modal::open(crate::modal::Modal { title: title.into(), body: body.into(), width: 520., icon: Some(Icon::empty().path("icons/trash.svg")), on_close: None }, cx);
         crate::modal::set_footer(footer.into(), cx);
     }
 
-    fn delete(&mut self, side: usize, cx: &mut Context<Self>) {
+    /// `paths`: what the dialog named, nothing else.
+    fn delete(&mut self, side: usize, paths: Vec<String>, cx: &mut Context<Self>) {
         let p = &self.panes[side];
-        let paths: Vec<String> = p.selected.iter().map(|n| p.place.join(&p.path, n)).collect();
         let dir = p.path.clone();
         crate::manager::strip::quiet(true, cx);
         self.run(
@@ -1740,6 +1751,11 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
             }
         }
     }
+}
+
+/// Names without those that are inside another of them.
+fn outermost(names: Vec<String>, sep: char) -> Vec<String> {
+    names.iter().filter(|n| !names.iter().any(|o| n.strip_prefix(o.as_str()).is_some_and(|rest| rest.starts_with(sep)))).cloned().collect()
 }
 
 /// A press that opens a folder: the second of a double click, without
@@ -1975,7 +1991,7 @@ impl FilesPage {
             let tip = found.map(|f| format!("{short}\n{f}")).unwrap_or_else(|| short.to_string());
             self.cell(&theme, p.view, short, renaming, None, icon, found).id(id).tooltip(ui::tooltip(tip))
         };
-        let drag = Drag { side, names: if on { p.selected.iter().cloned().collect() } else { vec![r.name.clone()] }, dir: r.dir };
+        let drag = Drag { side, names: if on { p.picked() } else { vec![r.name.clone()] }, dir: r.dir };
         let me = cx.entity().downgrade();
         let other_label = if self.panes[other].place.is_remote() { t!("Copy to {server}", server = self.panes[other].label()) } else { t!("Copy to this computer").to_string() };
         let name = r.name.clone();
@@ -2004,7 +2020,7 @@ impl FilesPage {
                 };
                 menu.when(!single, |m| {
                     m.item(PopupMenuItem::new(other_label.clone()).icon(Icon::empty().path("icons/download.svg")).on_click(act(|p, side, _, cx| {
-                        let names = p.panes[side].selected.iter().cloned().collect();
+                        let names = p.panes[side].picked();
                         p.copy(side, names, 1 - side, cx);
                     })))
                     .separator()
@@ -2496,7 +2512,7 @@ impl FilesPage {
             .when(!self.single && !p.selected.is_empty() && !drop_here, |r| {
                 let label = if self.panes[other].place.is_remote() { t!("Copy to server") } else if p.place.is_remote() { t!("Copy to this computer") } else { t!("Copy to the other side") };
                 r.child(crate::ui::button(SharedString::from(format!("f-copy-{side}"))).primary().icon(IconName::ArrowRight).label(label).disabled(!self.panes[other].writable()).on_click(cx.listener(move |this, _, _, cx| {
-                    let names = this.panes[side].selected.iter().cloned().collect();
+                    let names = this.panes[side].picked();
                     this.copy(side, names, 1 - side, cx);
                 })))
             });
@@ -2846,11 +2862,12 @@ impl Render for DeleteBody {
 struct DeleteFooter {
     me: WeakEntity<FilesPage>,
     side: usize,
+    paths: Vec<String>,
 }
 
 impl Render for DeleteFooter {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (me, side) = (self.me.clone(), self.side);
+        let (me, side, paths) = (self.me.clone(), self.side, self.paths.clone());
         h_flex()
             .w_full()
             .gap(crate::ui::button_gap())
@@ -2858,7 +2875,7 @@ impl Render for DeleteFooter {
             .child(crate::ui::probed(crate::ui::button("del-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
             .child(crate::ui::probed(crate::modal::danger_button(cx.theme(), "del-go", t!("Delete").into(), move |_, _, cx| {
                 crate::modal::close(cx);
-                me.update(cx, |p, cx| p.delete(side, cx)).ok();
+                me.update(cx, |p, cx| p.delete(side, paths.clone(), cx)).ok();
             })))
     }
 }
@@ -2877,6 +2894,13 @@ mod location_tests {
     }
 
     use super::os_path;
+
+    #[test]
+    fn what_is_inside_a_selected_folder_is_not_taken_twice() {
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(super::outermost(v(&["a", "a/b", "a/b/c.txt", "ab", "d/e"]), '/'), v(&["a", "ab", "d/e"]));
+        assert_eq!(super::outermost(v(&["x\\y", "x"]), '\\'), v(&["x"]));
+    }
 
     #[test]
     fn sorting_keeps_folders_first_and_names_natural() {

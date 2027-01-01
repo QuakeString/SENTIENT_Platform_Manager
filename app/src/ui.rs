@@ -1656,7 +1656,7 @@ const MENU_MIN_H: f32 = 120.;
 thread_local! {
     /// Where each fitted dropdown's trigger was last painted: top, bottom
     /// and the window's height (logical pixels).
-    static MENU_ROOM: std::cell::RefCell<std::collections::HashMap<&'static str, (f32, f32, f32)>> = Default::default();
+    static MENU_ROOM: std::cell::RefCell<std::collections::HashMap<SharedString, (f32, f32, f32)>> = Default::default();
 }
 
 /// Whether a menu under a trigger at `top`..`bottom` of a `window_h` high
@@ -1674,17 +1674,19 @@ pub fn menu_fit(top: f32, bottom: f32, window_h: f32) -> (bool, f32) {
 /// where there is room and scrolls past [`menu_fit`]'s height. `key` names
 /// the trigger (its place is remembered from the last frame).
 pub fn fitted_dropdown(
-    key: &'static str,
+    key: impl Into<SharedString>,
     trigger: gpui_kit::component::button::Button,
     items: impl Fn(gpui_kit::component::menu::PopupMenu, &mut Window, &mut Context<gpui_kit::component::menu::PopupMenu>) -> gpui_kit::component::menu::PopupMenu + 'static,
 ) -> AnyElement {
     use gpui_kit::base::ElementExt as _;
     use gpui_kit::component::menu::DropdownMenu as _;
-    let fit = |k: &str| MENU_ROOM.with(|m| m.borrow().get(k).copied()).map(|(t, b, h)| menu_fit(t, b, h));
-    let up = fit(key).is_some_and(|(up, _)| up);
+    let key: SharedString = key.into();
+    let fit = |k: &SharedString| MENU_ROOM.with(|m| m.borrow().get(k).copied()).map(|(t, b, h)| menu_fit(t, b, h));
+    let up = fit(&key).is_some_and(|(up, _)| up);
     let anchor = if up { Anchor::BottomLeft } else { Anchor::TopLeft };
+    let k2 = key.clone();
     let menu = trigger.dropdown_menu_with_anchor(anchor, move |menu, window, cx| {
-        let h = fit(key).map(|(_, h)| h).unwrap_or(MENU_MAX_H);
+        let h = fit(&k2).map(|(_, h)| h).unwrap_or(MENU_MAX_H);
         items(menu.max_h(px(h)).scrollable(true), window, cx)
     });
     div()
@@ -1693,7 +1695,7 @@ pub fn fitted_dropdown(
         .child(menu)
         .on_prepaint(move |b, window, _| {
             let room = (b.top().as_f32(), b.bottom().as_f32(), window.viewport_size().height.as_f32());
-            MENU_ROOM.with(|m| m.borrow_mut().insert(key, room));
+            MENU_ROOM.with(|m| m.borrow_mut().insert(key.clone(), room));
             // Drawn for the other side (first frame, the trigger moved): draw
             // again, so the menu opens where there is room.
             if up != menu_fit(room.0, room.1, room.2).0 {

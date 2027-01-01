@@ -1618,6 +1618,8 @@ impl RemotePages {
                     if generic {
                         sink(sentient_installer_core::progress::Progress::Step { name: label.to_string() });
                     }
+                    // A gateway file at hand goes to the server first.
+                    let args = remote::with_gateway_file(&inst, args, &sink)?;
                     let a: Vec<&str> = args.iter().map(String::as_str).collect();
                     let run = start_or_close(&inst, &a, updated.is_ok())?.and_then(|id| remote::follow(&inst, &id, &sink));
                     match (run, updated) {
@@ -1830,15 +1832,15 @@ impl RemotePages {
         let gw_version = self.updates.read(cx).found.as_ref().and_then(|f| f.gateway.clone().ok()).flatten().map(|o| o.version).unwrap_or_default();
         // The same card as on this computer, the version it would install
         // after its name.
-        let offer = |logo: ui::Product, name: &'static str, text: &'static str, button: AnyElement, version: String| {
+        let offer = |logo: ui::Product, name: &'static str, text: &'static str, buttons: Vec<AnyElement>, version: String| {
             let line = ui::muted_line(&theme, if version.is_empty() { text.to_string() } else { format!("{text} {version}.") }, None);
-            ui::product_card(&theme, logo, name, Some(ui::pill(&theme, Tone::Neutral, t!("Not installed"))), Some(line), vec![button])
+            ui::product_card(&theme, logo, name, Some(ui::pill(&theme, Tone::Neutral, t!("Not installed"))), Some(line), buttons)
         };
         let sentient = offer(
             ui::Product::Sentient,
             "SENTIENT",
             t!("The platform: devices, dashboards, rules and its database. Runs here in Docker or as services."),
-            self.install_sentient_button(true, cx),
+            vec![self.install_sentient_button(true, cx)],
             version,
         );
         let gateway = (self.kind != Kind::Gateway).then(|| {
@@ -1846,14 +1848,20 @@ impl RemotePages {
                 ui::Product::Gateway,
                 t!("Sentient Gateway"),
                 t!("Collects data from the plant's devices and sends it to SENTIENT."),
-                {
-                    let why = install_blocked(busy);
-                    let b = crate::ui::button("r-go-gateway").primary().label(t!("Install")).disabled(why.is_some()).on_click(|_, _, cx| go_gateway(cx));
-                    match why {
-                        Some(why) => div().id("r-go-gateway-why").flex_shrink_0().child(b).tooltip(crate::ui::tooltip(why)).into_any_element(),
-                        None => b.into_any_element(),
-                    }
-                },
+                vec![
+                    crate::manager::gateway::local_files_button("r-go-gateway-local", install_blocked(busy).is_some(), |_, _, cx| {
+                        crate::manager::gateway::ask_for_file();
+                        go_gateway(cx)
+                    }),
+                    {
+                        let why = install_blocked(busy);
+                        let b = crate::ui::button("r-go-gateway").primary().label(t!("Install")).disabled(why.is_some()).on_click(|_, _, cx| go_gateway(cx));
+                        match why {
+                            Some(why) => div().id("r-go-gateway-why").flex_shrink_0().child(b).tooltip(crate::ui::tooltip(why)).into_any_element(),
+                            None => b.into_any_element(),
+                        }
+                    },
+                ],
                 gw_version,
             )
         });
@@ -2452,6 +2460,37 @@ impl RemotePages {
                         r = r.button(crate::ui::button(("r-gateway-notes", n)).outline().label(t!("What's new")).on_click(move |_, _, cx| {
                             crate::manager::update::open_published_notes("Sentient Gateway", v.clone(), target.clone(), crate::manager::update::NotesOf::Gateway, cx)
                         }));
+                    }
+                    if status.installed {
+                        let detected = self.inst.detected.as_ref().map(|d| (d.distro.as_str(), d.arch.as_str()));
+                        let line = l.line_of(None);
+                        let can = crate::manager::gateway::CanRun::of_line(&|k| line.get(k).cloned().unwrap_or_default(), detected);
+                        let all = self.updates.read(cx).found.as_ref().map(|f| f.gateway_versions.clone());
+                        let machine = detected.map(|d| d.1).unwrap_or_default().to_string();
+                        let (me, again) = (cx.entity().downgrade(), cx.entity().downgrade());
+                        let id = item.and_then(|i| self.gw_id_of(i));
+                        r = r.button(crate::manager::gateway::other_version(
+                            &format!("r-gateway-other-{n}"),
+                            item.map_or_else(|| t!("Sentient Gateway").to_string(), |i| i.name.clone()),
+                            status.clone(),
+                            all,
+                            found.as_ref().and_then(|r| r.as_ref().err().cloned()),
+                            self.gateway_need(status.host.as_deref().unwrap_or_default(), cx),
+                            crate::manager::gateway::file_target(remote::is_windows(&self.inst), &machine, &can),
+                            can,
+                            busy,
+                            std::rc::Rc::new(move |o: sentient_installer_core::gateway::Offer, cx: &mut App| {
+                                let job = match &o.local {
+                                    Some(f) => vec!["gateway-update".to_string(), "--file".into(), f.path.display().to_string()],
+                                    None => vec!["gateway-update".to_string(), o.version.clone()],
+                                };
+                                let args = crate::gateways::one(id.as_deref(), job);
+                                me.update(cx, |p, cx| p.run_job(t!("Updating the gateway"), args, cx)).ok();
+                            }),
+                            std::rc::Rc::new(move |cx: &mut App| {
+                                again.update(cx, |p, cx| p.updates.update(cx, |u, cx| u.check_now(cx))).ok();
+                            }),
+                        ));
                     }
                     if let Some(u) = update {
                         let this = cx.entity().downgrade();
@@ -3702,38 +3741,36 @@ impl RemotePages {
         // Why Install cannot run (its tooltip).
         let blocker = crate::manager::gateway::install_blocker(windows, &runs, way, &can, offer.as_ref(), &self.inst.name);
         let runs_row = runs.unwrap_or_else(|why| crate::manager::gateway::InstallRunsAs { ways: Vec::new(), value: t!("Docker container (Docker is not on this server)").to_string(), help: why, native_off: None });
-        let action = match offer {
-            Some(o) => {
-                let v = o.version.clone();
-                let button = crate::ui::button("r-gw-install")
-                    .primary()
-                    .label(t!("Install"))
-                    .disabled(busy || blocker.is_some() || !ready)
-                    .on_click(cx.listener(move |this, _, _, cx| this.start_gateway_install(v.clone(), how, cx)));
-                // What is missing on the left, Install at the card's end.
-                h_flex()
-                    .w_full()
-                    .gap(crate::ui::button_gap())
-                    .items_center()
-                    .child(div().flex_1().min_w_0().text_sm().text_color(theme.muted_foreground).children(blocker.clone().or(missing)))
-                    .when(more, |r| r.child(crate::ui::probed(crate::ui::button("r-gw-add-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|p, _, _, cx| p.gw_go(None, false, cx))))))
-                    .child(match blocker.clone() {
-                        // A disabled button carries its reason as a tooltip.
-                        Some(why) => div().id("r-gw-install-why").flex_shrink_0().child(ui::probed(button)).tooltip(crate::ui::tooltip(why)).into_any_element(),
-                        None => div().flex_shrink_0().child(ui::probed(button)).into_any_element(),
-                    })
-                    .into_any_element()
-            }
-            None => div()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child(match &found {
-                    Some(Err(e)) => t!("The gateway releases could not be read: {error}", error = e),
-                    Some(Ok(_)) => t!("No gateway release on this channel.").to_string(),
-                    None => t!("Looking for the newest gateway…").to_string(),
-                })
-                .into_any_element(),
+        let text = match (&offer, &found) {
+            (Some(_), _) => blocker.clone().or(missing),
+            (None, Some(Err(e))) => Some(t!("The gateway releases could not be read: {error}", error = e)),
+            (None, Some(Ok(_))) => Some(t!("No gateway release on this channel.").to_string()),
+            (None, None) => Some(t!("Looking for the newest gateway…").to_string()),
         };
+        let button = crate::ui::button("r-gw-install")
+            .primary()
+            .label(t!("Install"))
+            .disabled(busy || blocker.is_some() || !ready || offer.is_none())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(o) = offer.clone() {
+                    this.start_gateway_install(o, how, cx);
+                }
+            }));
+        // What is missing on the left, Install at the card's end.
+        let action = h_flex()
+            .w_full()
+            .gap(crate::ui::button_gap())
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .child(div().flex_1().min_w(px(200.)).text_sm().text_color(theme.muted_foreground).children(text))
+            .when(more, |r| r.child(crate::ui::probed(crate::ui::button("r-gw-add-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|p, _, _, cx| p.gw_go(None, false, cx))))))
+            .child(crate::manager::gateway::local_files_button("r-gw-local", busy, cx.listener(|p, _, _, cx| p.choose_gateway_file(cx))))
+            .child(match blocker.clone() {
+                // A disabled button carries its reason as a tooltip.
+                Some(why) => div().id("r-gw-install-why").flex_shrink_0().child(ui::probed(button)).tooltip(crate::ui::tooltip(why)).into_any_element(),
+                None => div().flex_shrink_0().child(ui::probed(button)).into_any_element(),
+            });
         let me = cx.entity().downgrade();
         let on_change: crate::manager::gateway::OnChange = std::rc::Rc::new(move |c, cx: &mut App| {
             me.update(cx, |p, cx| {
@@ -3753,11 +3790,33 @@ impl RemotePages {
             .children(ui::card_actions(&theme, action))
     }
 
+    /// "Install from local files": a file on this computer; it is copied to
+    /// the server by the install.
+    fn choose_gateway_file(&mut self, cx: &mut Context<Self>) {
+        let list = self.gw_list();
+        let (can, _, _) = self.gateway_ways(&list);
+        let machine = self.inst.detected.as_ref().map(|d| d.arch.clone()).unwrap_or_default();
+        let to = crate::manager::gateway::file_target(remote::is_windows(&self.inst), &machine, &can);
+        let me = cx.entity().downgrade();
+        crate::manager::gateway::choose_file(
+            to,
+            std::rc::Rc::new(move |r, cx| {
+                me.update(cx, |p, cx| {
+                    p.gw_form.change(crate::manager::gateway::FormChange::File(r));
+                    cx.notify();
+                })
+                .ok();
+            }),
+            cx,
+        );
+    }
+
     /// Install: the form's values once, the job on the server's agent with
     /// the token and the page's password on its standard input
     /// (crate::remote::gateway_install), never on a command line, in a log
     /// or in this computer's profile.
-    fn start_gateway_install(&mut self, version: String, how: remote::GatewayInstall, cx: &mut Context<Self>) {
+    fn start_gateway_install(&mut self, offer: sentient_installer_core::gateway::Offer, how: remote::GatewayInstall, cx: &mut Context<Self>) {
+        let (version, file) = (offer.version.clone(), offer.local.map(|f| f.path));
         use sentient_installer_core::progress::{PlanStep, Progress};
         if self.job.read(cx).is_running() {
             let other = self.job_label.clone().map(|l| l.to_string()).unwrap_or_else(|| t!("another job").into());
@@ -3777,8 +3836,8 @@ impl RemotePages {
         let inst = self.inst.clone();
         // Screens: a canned server gateway is never changed.
         let canned = cfg!(debug_assertions) && (std::env::var_os("SPM_DEBUG_REMOTE_GATEWAY").is_some() || std::env::var_os("SPM_DEBUG_REMOTE_GATEWAYS").is_some());
-        let args = remote::gateway_install_args(&settings.host, settings.port, &version, how);
-        self.last_args = args;
+        let args = remote::from_gateway_file(remote::gateway_install_args(&settings.host, settings.port, &version, how), file.as_deref());
+        self.last_args = args.clone();
         self.gw_adding = false;
         self.shown_job = Some(Kind::Gateway);
         let label = t!("Installing the gateway on {server}", server = inst.name);
@@ -3787,7 +3846,13 @@ impl RemotePages {
         let me = cx.entity().downgrade();
         self.job.update(cx, |job, cx| {
             let mut plan = vec![crate::jobplan::connect(), PlanStep::new("Sending the access token")];
-            plan.extend(gateway_install_steps(windows, how == remote::GatewayInstall::Native, &version));
+            let steps = gateway_install_steps(windows, how == remote::GatewayInstall::Native, &version);
+            if file.is_some() {
+                plan.insert(1, PlanStep::new(remote::GATEWAY_FILE_STEP).weight(3.));
+                plan.extend(crate::manager::gateway::steps_from_file(steps));
+            } else {
+                plan.extend(steps);
+            }
             job.set_plan(plan);
             job.set_label(label);
             job.set_on_page(true);
@@ -3813,9 +3878,8 @@ impl RemotePages {
                     if let Err(e) = remote::deploy(&inst, &sink) {
                         sink(Progress::Log { line: format!("The agent could not be updated: {}", remote::split_failure(&e).0) });
                     }
-                    sink(Progress::Step { name: "Sending the access token".into() });
-                    let sentient_installer_core::gateway::Settings { host, port, token, ui_password, name, page_port } = settings;
-                    remote::gateway_install(&inst, &host, port, &version, how, remote::GatewaySecrets { token, ui_password, name, page_port }, &sink)
+                    let sentient_installer_core::gateway::Settings { token, ui_password, name, page_port, .. } = settings;
+                    remote::gateway_install(&inst, args, remote::GatewaySecrets { token, ui_password, name, page_port }, &sink)
                 },
                 cx,
             )
@@ -3991,6 +4055,9 @@ impl Render for RemotePages {
         // An install running on the server (started earlier, maybe from a
         // window since closed, or before the connection dropped): shown
         // again, followed where it is.
+        if self.kind == Kind::Gateway && self.gateway.got().is_some_and(|(l, _)| l.items.is_empty()) && crate::manager::gateway::take_ask_for_file() {
+            self.choose_gateway_file(cx);
+        }
         if self.install.is_none() && !self.reattach_tried && !self.job.read(cx).is_running() {
             if let Some(id) = self.status.got().and_then(|s| remote::install::running_install(s.running_job.as_deref())).map(str::to_string) {
                 self.reattach_tried = true;
@@ -4274,7 +4341,7 @@ mod windows_gateway_tests {
 
     fn offer(installer: bool, image_missing: bool) -> Offer {
         let asset = Asset { name: "SentientGatewaySetup-4.16.3.exe".into(), browser_download_url: String::new(), size: 1, digest: None };
-        Offer { version: "4.16.3".into(), date: String::new(), notes: String::new(), page: String::new(), deltas: Vec::new(), installer: installer.then_some(asset), checksum: None, packages: Vec::new(), sums: None, image_missing }
+        Offer { version: "4.16.3".into(), date: String::new(), notes: String::new(), page: String::new(), deltas: Vec::new(), installer: installer.then_some(asset), checksum: None, packages: Vec::new(), sums: None, image_missing, local: None }
     }
 
     /// Only another job holds the two installs, on Windows as on Linux.

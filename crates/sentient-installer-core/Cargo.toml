@@ -46,6 +46,9 @@ base64 = "0.22"
 minisign-verify = "0.2"  # release signatures (crate::signing)
 zstd.workspace = true    # packed payloads and delta updates
 qbsdiff = "1.4"          # delta updates of programs (crate::delta)
+tar.workspace = true     # a gateway package or image file is read before it is installed
+flate2 = "1"
+lzma-rs = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 # Automatic sign-in: LogonUserW checks the password, the LSA secret store keeps it.

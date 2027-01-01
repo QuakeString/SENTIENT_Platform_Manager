@@ -256,6 +256,11 @@ until("found to delete", lambda: state[0]["found"] == "1" and state[0]["running"
 key("Return", "Delete")
 time.sleep(1)
 shot("delete")
+# What the dialog named is what goes, whatever the search shows meanwhile:
+# the list changes behind it, then Delete is pressed.
+open(f"{LB}/beta/keep-me.tmp", "w").write("x")
+pump()
+xdo("key", "Tab")
 until("nothing goes before the answer", lambda: os.path.exists(f"{LB}/beta/remove-me.tmp"))
 app.terminate()
 xv.terminate()

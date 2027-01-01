@@ -69,7 +69,7 @@ impl std::fmt::Display for NoPackage {
 
 impl Package {
     /// The architecture `machine` (uname -m, or dpkg's name) in `format`.
-    fn new(format: Format, machine: &str) -> Option<Package> {
+    pub(crate) fn new(format: Format, machine: &str) -> Option<Package> {
         let n = match machine {
             "x86_64" | "amd64" => 0,
             "aarch64" | "arm64" => 1,

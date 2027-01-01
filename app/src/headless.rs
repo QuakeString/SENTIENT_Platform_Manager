@@ -63,10 +63,45 @@ use sentient_installer_core::native::safe_update::RollbackPoint;
 
 use crate::installation::InstallationRecord;
 
+/// `--file <path>`: a gateway file at hand instead of a release.
+fn file_arg(args: &[String]) -> Option<&String> {
+    args.windows(2).find(|w| w[0] == "--file").map(|w| &w[1])
+}
+
+/// The gateway in that file, when this computer can take it.
+fn gateway_file_offer(args: &[String]) -> Result<sentient_installer_core::gateway::Offer, String> {
+    use sentient_installer_core::{gateway, gateway_file};
+    let f = gateway_file::read(std::path::Path::new(file_arg(args).ok_or(USAGE)?))?;
+    let can = gateway::can_run();
+    let here = gateway_file::Target { windows: cfg!(windows), machine: std::env::consts::ARCH.into(), native: Some(can.native), docker: Some(can.docker) };
+    match f.unfit(&here) {
+        Some(why) => Err(why),
+        None => Ok(gateway::Offer::of_file(f)),
+    }
+}
+
+/// Removes a file a Platform Manager copied here for this job, however the
+/// job ends. Only its own: by the name it gives them.
+struct Uploaded(Option<std::path::PathBuf>);
+
+impl Uploaded {
+    fn of(args: &[String]) -> Self {
+        Uploaded(file_arg(args).map(std::path::PathBuf::from).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(crate::remote::GATEWAY_FILE))))
+    }
+}
+
+impl Drop for Uploaded {
+    fn drop(&mut self) {
+        if let Some(p) = &self.0 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 const USAGE: &str = "usage: --job install <plan.json> [--staged] | install-secrets (one JSON line on stdin) | install-facts-json [<port>:<name>,…] | diagnose-fix <fix json> | install-manager [--no-shortcuts] | remove-manager | migrate <stock|timescaledb|clickhouse> | resume-migration | migrate-preflight | movedata-json | movedata-check <store> <folder> | movedata-estimate <store=folder,…> | move-data <store=folder,…> | move-data-remove-old <folder> | move-data-cancel | \
 update [<package folder> | --latest | --version <release>] [--accept-breaking] [--no-delta] | rollback | rollback-info | backup <file> | restore <file> <database> [<key file>] | \
 use-restored <database> | restore-inspect <backup> [--passphrase-file <file> | --passphrase-stdin] | restore-precheck <request.json> [--passphrase-file <file>] | restore-run <request.json> [--passphrase-file <file> | --passphrase-stdin] | restore-history-json | restore-log <id> | restore-cancel | restore-remove-db <name> | backup-list <folder> | find-existing | add-if-one [--pg-admin-password-stdin] | add-existing [<n> | --native] [--pg-admin-password-stdin] | take-over-compose [--compose <file>] [--db-password-file <file>] [--ch-password-file <file>] | takeover-plan [--compose <file>] | takeover-check-password [--clickhouse] --db-password-file <file> | open-at-signin <kiosk|window|off> | auto-signin <account|off> | repair | control <start|stop|restart> [--stop-shared-pg] | service <start|stop|restart> <name> | uninstall [--delete-data] | uninstall --parts <sentient,postgres,pg-database,clickhouse,ch-database,gateway,shortcuts,wsl-distro,wsl,manager> [--keep-files] [--keep-pg-data] [--keep-ch-data] [--wsl-distro] [--wsl] | uninstall-facts-json | apply-settings <file.json> | apply-changes | scheduled-backup | backup-schedule | backup-auto <off|HH:MM> <keep> <everything|last90|configuration> | backup-verify <backup> | backup-delete <backup> | backup-folder <folder> <move|leave> | dir-list <folder> | dir-mkdir <folder> <name> | dir-make-writable <folder> [<uid>] | licence-api --request-stdin | --request-file <file> | admin <sentient-admin args> | replace <backup> [--delete-old] [--passphrase-stdin] | status-json | monitor-json | stats-live [system|services|db] | stats-sample | stats-history <seconds> | stats-install | server-info-json | server-boot-json | server-power <reboot|poweroff> | docker-restart | system-updates | services-json | dbstatus-json | backups-json | backup-details <file> | settings-json | logs [<lines>] | kept | remove-kept <name> | agent-info | agents | serve | pg-others-json | \
-gateway-status | gateway-install-secrets (one JSON line on stdin) | gateway-install <host> <port> [--version <release>] [--staged] | gateway-install-native <host> <port> [--version <release>] [--staged | --secrets-stdin] | gateway-add <host> <port> [--native] [--version <release>] [--staged | --secrets-stdin] | gateway-list-json | gateway-one <id> <gateway job> | gateway-update-each <version> <id>... | gateway-rename (the name on stdin) | gateway-update [<version>] [--no-delta] | gateway-control <start|stop|restart> | gateway-remove [--delete-data] [--remove-image] | gateway-adopt | gateway-take-over [--warn-only] [--container <name>] | gateway-settings-json | gateway-apply <plan.json> | gateway-ui-password (the password on stdin) | gateway-test
+gateway-status | gateway-install-secrets (one JSON line on stdin) | gateway-install <host> <port> [--version <release> | --file <path>] [--staged] | gateway-install-native <host> <port> [--version <release>] [--staged | --secrets-stdin] | gateway-add <host> <port> [--native] [--version <release>] [--staged | --secrets-stdin] | gateway-list-json | gateway-one <id> <gateway job> | gateway-update-each <version> <id>... | gateway-rename (the name on stdin) | gateway-update [<version>] [--no-delta] | gateway-control <start|stop|restart> | gateway-remove [--delete-data] [--remove-image] | gateway-adopt | gateway-take-over [--warn-only] [--container <name>] | gateway-settings-json | gateway-apply <plan.json> | gateway-ui-password (the password on stdin) | gateway-test
 
 Administrator password (native Linux): a job typed in a terminal may ask for it, once for the
 whole job. Started without a terminal (a script, a timer, a service), a job never asks: a step
@@ -322,6 +357,7 @@ fn run_job(args: &[String]) -> i32 {
     let named = args.first().is_some_and(|a| a == "gateway-one").then(|| id.cloned().unwrap_or_default());
     let _gateway = id.map(|id| sentient_installer_core::gateway_many::enter(Some(id)));
     let args = crate::gateways::inner(args);
+    let _uploaded = Uploaded::of(args);
     if let Some(id) = named {
         if !sentient_installer_core::gateway_many::all().iter().any(|s| s.id() == id) {
             let e = format!("There is no gateway {id} here any more.");
@@ -616,6 +652,7 @@ fn run_job(args: &[String]) -> i32 {
                         })
                     };
                     let offer = match args.windows(2).find(|w| w[0] == "--version") {
+                        _ if file_arg(args).is_some() => gateway_file_offer(args),
                         Some(w) => gateway::release(&w[1]),
                         None => newest(),
                     };
@@ -645,6 +682,7 @@ fn run_job(args: &[String]) -> i32 {
             // A version: the one the asking Platform Manager showed (any
             // channel); none: the newest on this computer's channel.
             "gateway-update" => match args.get(1) {
+                _ if file_arg(args).is_some() => gateway_file_offer(args),
                 Some(v) => {
                     let v = v.clone();
                     sentient_installer_core::cancel::wait(move || gateway::release(&v))

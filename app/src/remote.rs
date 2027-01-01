@@ -40,7 +40,7 @@ pub mod winshell;
 /// Platform Manager installed on a server is used as the agent only when it
 /// speaks the same jobs (crate::remote::reuse). A build too old to report it
 /// (no `--job agent-info`) counts as 0.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// The colours offered for a remote instance (this computer is SENTIENT teal).
 pub const PALETTE: [&str; 6] = ["#6b4fa0", "#b4541a", "#4d7c2a", "#a23b5c", "#8a6d1f", "#c2410c"];
@@ -2580,17 +2580,59 @@ pub fn gateway_install_args(host: &str, port: u16, version: &str, how: GatewayIn
     a
 }
 
+/// A gateway job's arguments with a file at hand for the release.
+pub fn from_gateway_file(mut args: Vec<String>, file: Option<&Path>) -> Vec<String> {
+    if let Some(f) = file {
+        if let Some(i) = args.iter().position(|a| a == "--version") {
+            args.drain(i..(i + 2).min(args.len()));
+        }
+        args.extend(["--file".to_string(), f.display().to_string()]);
+    }
+    args
+}
+
+/// What a gateway file copied to a server is called there: the job it is for
+/// removes it (crate::headless).
+pub const GATEWAY_FILE: &str = ".spm-gateway-file-";
+
+/// `args` with the gateway file they name (`--file <path here>`) copied to
+/// the server and named as it is there; others as they are. Blocking, with
+/// progress. The copy is read and checked again by the job.
+pub fn with_gateway_file(inst: &Instance, mut args: Vec<String>, sink: &ProgressFn) -> Result<Vec<String>, String> {
+    let Some(i) = args.iter().position(|a| a == "--file").map(|i| i + 1).filter(|i| *i < args.len()) else { return Ok(args) };
+    let local = PathBuf::from(&args[i]);
+    let size = std::fs::metadata(&local).map_err(|e| format!("{} could not be read: {e}", local.display()))?.len();
+    let sep = if is_windows(inst) { "\\" } else { "/" };
+    // The package managers and Windows go by the ending.
+    let name = local.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    let ending = [".deb", ".rpm", ".pkg.tar.zst", ".exe", ".tar.gz", ".tar"].into_iter().find(|e| name.ends_with(e)).unwrap_or(".bin");
+    let there = format!("{}{sep}{GATEWAY_FILE}{}{ending}", home(inst)?.trim_end_matches(['/', '\\']), chrono::Utc::now().timestamp_millis());
+    sink(Progress::Step { name: GATEWAY_FILE_STEP.into() });
+    sink(Progress::Log { line: format!("{} ({})", local.display(), sentient_installer_core::size::label(size)) });
+    let put = with_progress(inst, &there, &|sent| sink(Progress::Percent { value: sent as f32 / size.max(1) as f32 }), || sftp_put(inst, &local, &sftp_path(inst, &there)));
+    let whole = put.and_then(|()| if remote_size(inst, &there) == size { Ok(()) } else { Err("The file did not reach the server whole.".to_string()) });
+    if let Err(e) = whole {
+        remove_file(inst, &there);
+        return Err(e);
+    }
+    args[i] = there;
+    Ok(args)
+}
+
+pub const GATEWAY_FILE_STEP: &str = "Copying the gateway file to the server";
+
 /// Install the gateway on the server: the secrets on the agent's standard
 /// input first (kept there in a file only root reads; on Windows only SYSTEM
 /// and the Administrators), then the install as a job of its own (the
 /// gateway's package or Docker on Linux, its installer on
 /// Windows), followed to its end. Blocking.
-pub fn gateway_install(inst: &Instance, host: &str, port: u16, version: &str, how: GatewayInstall, secrets: GatewaySecrets, sink: &ProgressFn) -> Result<(), String> {
+pub fn gateway_install(inst: &Instance, args: Vec<String>, secrets: GatewaySecrets, sink: &ProgressFn) -> Result<(), String> {
+    let args = with_gateway_file(inst, args, sink)?;
+    sink(Progress::Step { name: "Sending the access token".into() });
     let line = serde_json::to_string(&secrets).map_err(|e| e.to_string())?;
     drop(secrets);
     job_on_stdin(inst, &["--json".to_string(), "gateway-install-secrets".to_string()], &format!("{line}\n"))?;
     drop(line);
-    let args = gateway_install_args(host, port, version, how);
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     start_job(inst, &a).and_then(|id| follow(inst, &id, sink))
 }
@@ -3785,12 +3827,24 @@ mod tests {
         ready(&inst).unwrap();
         let token = "e2e-gw-token-7Qx2Lp9V".to_string();
         let page = "e2e-page-Pw-3kT8".to_string();
-        gateway_install(&inst, "192.168.122.1", 1883, &version, GatewayInstall::Windows, GatewaySecrets { token: token.clone(), ui_password: page.clone(), ..Default::default() }, &sink).unwrap();
+        // SPM_E2E_GW_FILE: from a file here, the server's internet cut.
+        let file = std::env::var_os("SPM_E2E_GW_FILE").map(PathBuf::from);
+        gateway_install(&inst, from_gateway_file(gateway_install_args("192.168.122.1", 1883, &version, GatewayInstall::Windows), file.as_deref()), GatewaySecrets { token: token.clone(), ui_password: page.clone(), ..Default::default() }, &sink).unwrap();
         let svc = win::ps(&inst, "(Get-Service SentientGateway).Status").unwrap();
         eprintln!("service: {}", svc.trim());
         assert!(svc.contains("Running"), "{svc}");
         let left = win::ps(&inst, "Test-Path 'C:\\ProgramData\\SENTIENT\\gateway-install.secret'").unwrap();
         assert!(left.trim().eq_ignore_ascii_case("false"), "the secret file is removed: {left}");
+        // And to another version, older or newer, from a file too.
+        for f in std::env::var("SPM_E2E_GW_THEN").unwrap_or_default().split(',').filter(|f| !f.is_empty()) {
+            let want = sentient_installer_core::gateway_file::read(Path::new(f)).unwrap().version;
+            let args = with_gateway_file(&inst, vec!["gateway-update".into(), "--file".into(), f.into()], &sink).unwrap();
+            let a: Vec<&str> = args.iter().map(String::as_str).collect();
+            start_job(&inst, &a).and_then(|id| follow(&inst, &id, &sink)).unwrap();
+            let now = gateway(&inst).unwrap();
+            assert_eq!((now["version"].as_str(), now["running"].as_str(), now["host"].as_str()), (want.as_str(), "true", "192.168.122.1"));
+            assert!(remote_size(&inst, &args[2]) == 0, "the copied file is removed");
+        }
         // Neither secret in the job logs or the installer's log.
         let hits = win::ps(&inst, &format!(
             "Get-ChildItem -Recurse -File -ErrorAction SilentlyContinue 'C:\\ProgramData\\SENTIENT','C:\\Windows\\Temp','C:\\Windows\\SystemTemp' | Select-String -SimpleMatch -List -Pattern '{token}','{page}' | ForEach-Object {{ $_.Path }}"
@@ -3811,6 +3865,9 @@ mod tests {
         let version = std::env::var("SPM_E2E_GW_VERSION").expect("SPM_E2E_GW_VERSION");
         let (to, token) = (std::env::var("SPM_E2E_GW_HOST").unwrap(), std::env::var("SPM_E2E_GW_TOKEN").unwrap());
         let native = std::env::var("SPM_E2E_GW_WAY").as_deref() != Ok("docker");
+        // SPM_E2E_GW_FILE: from a file here; the server has no internet and
+        // no SENTIENT to connect to.
+        let file = std::env::var_os("SPM_E2E_GW_FILE").map(PathBuf::from);
         let mut inst = Instance {
             id: "e2e-linux".into(),
             name: "e2e linux".into(),
@@ -3836,7 +3893,7 @@ mod tests {
         eprintln!("before: {before:?}");
         assert_eq!(before["installed"], "false");
         assert!(!native || !before["native"].starts_with("no/"), "{}", before["native"]);
-        gateway_install(&inst, &to, 1883, &version, if native { GatewayInstall::Native } else { GatewayInstall::Docker }, GatewaySecrets { token: token.clone(), ..Default::default() }, &sink).unwrap();
+        gateway_install(&inst, from_gateway_file(gateway_install_args(&to, 1883, &version, if native { GatewayInstall::Native } else { GatewayInstall::Docker }), file.as_deref()), GatewaySecrets { token: token.clone(), ..Default::default() }, &sink).unwrap();
         let after = gateway(&inst).unwrap();
         eprintln!("after: {after:?}");
         assert_eq!((after["kind"].as_str(), after["running"].as_str(), after["version"].as_str()), (if native { "service" } else { "docker" }, "true", version.as_str()));
@@ -3844,7 +3901,10 @@ mod tests {
         assert!(after["recorded"] == "true" || after["managed"] == "true");
         // A container's read may not say (None).
         let connected = gateway_settings(&inst, None).unwrap().connected;
-        assert!(connected == Some(true) || (!native && connected.is_none()), "{connected:?}");
+        assert!(file.is_some() || connected == Some(true) || (!native && connected.is_none()), "{connected:?}");
+        if file.is_some() {
+            assert!(run(&inst, "ls -a ~", None).unwrap().lines().all(|l| !l.starts_with(GATEWAY_FILE)), "the copied file is removed");
+        }
         // The token to look for in a file: sudo logs its command line. The
         // host is looked for the same way, to know the search finds things.
         let home = home(&inst).unwrap();
