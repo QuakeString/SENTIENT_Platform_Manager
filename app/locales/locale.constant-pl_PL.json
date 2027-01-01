@@ -2001,7 +2001,7 @@
   "630aeb116317aae2": "{n} min",
   "ded5262222da4f94": "Tego zadania nie można zatrzymać w połowie bez pozostawienia SENTIENT w stanie przejściowym; samo przywraca stan, gdy krok się nie powiedzie.",
   "56d74c7ce9761059": "Nie można już anulować: nowa wersja jest właśnie wprowadzana.",
-  "60d6d2274d2d24d5": "Anulowanie…",
+  "3d5000bd6655e6eb": "Anulowanie",
   "9df212d89cab196d": "Ukryj",
   "f935c6f2a0896f73": "Kontynuuje od kroku {step} z {count} po ponownym uruchomieniu · {elapsed}",
   "39aec0a8b1950d04": "Kontynuuje po ponownym uruchomieniu · {elapsed}",

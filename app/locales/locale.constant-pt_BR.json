@@ -2001,7 +2001,7 @@
   "630aeb116317aae2": "{n} minutos",
   "ded5262222da4f94": "Esta tarefa não pode ser interrompida no meio sem deixar o SENTIENT em um estado intermediário; ela mesma restaura tudo quando uma etapa falha.",
   "56d74c7ce9761059": "Não é mais possível cancelar: a nova versão está sendo colocada no lugar.",
-  "60d6d2274d2d24d5": "Cancelando…",
+  "3d5000bd6655e6eb": "Cancelando",
   "9df212d89cab196d": "Ocultar",
   "f935c6f2a0896f73": "Continua na etapa {step} de {count} após a reinicialização · {elapsed}",
   "39aec0a8b1950d04": "Continua após a reinicialização · {elapsed}",

@@ -394,7 +394,9 @@ def main():
     if not dialog:
         # A row of outlined buttons' top or bottom edges is not a divider
         # either: the rows inside a button's box are left out like a chart's.
-        bad.extend(broken_dividers(im, panels, scale, top_bar, frame_probes(log, "chart") + frame_probes(log, "button") + frame_probes(log, "field")))
+        # Nor is the line over a card's buttons where that card lies in
+        # another one (Update): it is the inner card's, and ends with it.
+        bad.extend(broken_dividers(im, panels, scale, top_bar, frame_probes(log, "chart") + frame_probes(log, "button") + frame_probes(log, "field") + frame_probes(log, "card-actions")))
     # The menu's selected row opens into the page: no edge line between
     # its curves (the page's colour all across the menu's edge there).
     sel = menu_selection(log)

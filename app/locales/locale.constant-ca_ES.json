@@ -2001,7 +2001,7 @@
   "630aeb116317aae2": "{n} minuts",
   "ded5262222da4f94": "Aquesta tasca no es pot aturar a mig camí sense deixar SENTIENT en un estat intermedi; ho torna a posar tot al seu lloc ella mateixa quan un pas falla.",
   "56d74c7ce9761059": "Ja no es pot cancel·lar: s'està col·locant la versió nova.",
-  "60d6d2274d2d24d5": "S'està cancel·lant…",
+  "3d5000bd6655e6eb": "S'està cancel·lant",
   "9df212d89cab196d": "Amaga",
   "f935c6f2a0896f73": "Continua al pas {step} de {count} després del reinici · {elapsed}",
   "39aec0a8b1950d04": "Continua després del reinici · {elapsed}",

@@ -2001,7 +2001,7 @@
   "630aeb116317aae2": "{n} minutos",
   "ded5262222da4f94": "Esta tarea no se puede detener a medias sin dejar SENTIENT en un estado intermedio; ella misma restablece todo si falla un paso.",
   "56d74c7ce9761059": "Ya no se puede cancelar: se está colocando la versión nueva.",
-  "60d6d2274d2d24d5": "Cancelando…",
+  "3d5000bd6655e6eb": "Cancelando",
   "9df212d89cab196d": "Ocultar",
   "f935c6f2a0896f73": "Continúa en el paso {step} de {count} después del reinicio · {elapsed}",
   "39aec0a8b1950d04": "Continúa después del reinicio · {elapsed}",

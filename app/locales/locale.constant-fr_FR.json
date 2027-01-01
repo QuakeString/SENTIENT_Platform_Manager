@@ -2001,7 +2001,7 @@
   "630aeb116317aae2": "{n} minutes",
   "ded5262222da4f94": "Cette tâche ne peut pas être arrêtée à mi-chemin sans laisser SENTIENT dans un état intermédiaire ; elle remet elle-même les choses en place lorsqu'une étape échoue.",
   "56d74c7ce9761059": "L'annulation n'est plus possible : la nouvelle version est en cours de mise en place.",
-  "60d6d2274d2d24d5": "Annulation…",
+  "3d5000bd6655e6eb": "Annulation",
   "9df212d89cab196d": "Masquer",
   "f935c6f2a0896f73": "Reprend à l'étape {step} sur {count} après le redémarrage · {elapsed}",
   "39aec0a8b1950d04": "Reprend après le redémarrage · {elapsed}",
