@@ -2711,7 +2711,8 @@ pub fn settings_card(theme: &Theme, scroll_id: &'static str, tabs: Div, body: im
         .child(layout_probe("panel"))
         .child(layout_probe("settings-card"))
         .child(tabs)
-        .child(div().id(scroll_id).relative().flex_1().min_h_0().overflow_y_scrollbar().child(layout_probe("page-area")).child(body))
+        // The probe is on the area in view, not in what scrolls inside it.
+        .child(v_flex().relative().flex_1().min_h_0().min_w_0().child(div().id(scroll_id).relative().flex_1().min_h_0().overflow_y_scrollbar().child(body)).child(layout_probe("page-area")))
         .children(bar)
 }
 

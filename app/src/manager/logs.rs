@@ -1093,7 +1093,7 @@ impl Render for LogView {
                     .font_family(theme.mono_font_family.clone())
                     .text_size(px(12.5))
                     .when_some(self.error.clone().filter(|_| total == 0), |p, e| {
-                        p.child(ui::load_error(&theme, t!("The log could not be read."), &e, crate::ui::button("log-retry").outline().label(t!("Try again")).on_click(cx.listener(|v, _, _, cx| v.again(cx)))).m(px(9.)).font_family(theme.font_family.clone()))
+                        p.child(ui::load_error(&theme, t!("The log could not be read."), &e, crate::ui::button("log-retry").outline().label(t!("Try again")).on_click(cx.listener(|v, _, _, cx| v.again(cx)))).m(px(10.)).font_family(theme.font_family.clone()))
                     })
                     .when(total == 0 && self.error.is_none(), |p| {
                         p.child(
