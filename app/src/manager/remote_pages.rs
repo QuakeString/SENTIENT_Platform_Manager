@@ -539,8 +539,6 @@ pub struct RemotePages {
 
     /// Platform settings: what "Check" found for a file path on the server.
     file_checks: std::collections::HashMap<String, Read<bool>>,
-    /// A version picked under "Other version", waiting for its confirmation.
-    pick: Option<String>,
     /// What a sign-in from Update found about the licence (or that it was
     /// cancelled); without one, the agent's reading (RemoteStatus::
     /// licence_versions) labels the versions (crate::manager::licence_gate).
@@ -721,7 +719,6 @@ impl RemotePages {
             preflight: std::env::var("SPM_DEBUG_PREFLIGHT").ok().filter(|_| cfg!(debug_assertions)).map(Preflight::Failed).unwrap_or(Preflight::Idle),
             offer: Read::Loading,
             versions: Read::Loading,
-            pick: None,
             licence_signed: None,
             file_checks: Default::default(),
             log_view: None,
@@ -1157,11 +1154,10 @@ impl RemotePages {
                     }
                 });
                 let native = inst.detected.as_ref().is_some_and(|d| d.install != "Docker");
-                self.pick = None;
                 // Renders: a version picked from "Other version".
                 #[cfg(debug_assertions)]
                 if let Ok(v) = std::env::var("SPM_DEBUG_REMOTE_PICK") {
-                    self.pick = Some(v);
+                    self.ask_version(v, cx);
                 }
                 self.fetch(
                     cx,
@@ -2230,7 +2226,6 @@ impl RemotePages {
             let (this, v) = (this.clone(), version.clone());
             std::rc::Rc::new(move |cx: &mut App| {
                 this.update(cx, |p, cx| {
-                    p.pick = None;
                     p.run_job(t!("Updating SENTIENT"), vec!["update".into(), "--version".into(), v.clone()], cx);
                 })
                 .ok();
@@ -2267,10 +2262,74 @@ impl RemotePages {
         licence_gate::guard(std::rc::Rc::new(ask), read, window, cx);
     }
 
+    /// Native Linux there: why SENTIENT `version` cannot run on its glibc.
+    fn glibc_block(&self, version: &str, min_glibc: Option<&str>) -> Option<String> {
+        use sentient_installer_core::glibc;
+        let det = self.inst.detected.clone().unwrap_or_default();
+        if det.install.eq_ignore_ascii_case("docker") || remote::is_windows(&self.inst) {
+            return None;
+        }
+        glibc::decide(version, glibc::min_glibc(min_glibc, version), &det.libc, &det.os_name, glibc::Here::Server).blocked().map(str::to_string)
+    }
+
+    /// A version picked in "Other version": the same dialog as on this
+    /// computer, then the licence check and the update on the server.
+    fn ask_version(&mut self, version: String, cx: &mut Context<Self>) {
+        use sentient_installer_core::releases::{self, Move};
+        let s = self.status.got().cloned();
+        let running = s.as_ref().map(|s| s.comparable_version()).unwrap_or_default();
+        let shown = s.as_ref().map(|s| s.sentient_version.clone()).unwrap_or_default();
+        let can_pin = s.as_ref().is_some_and(|s| s.floating_tag() && !s.external_compose && s.running_version.is_some());
+        let pin = version == running;
+        let older = releases::movement(&version, &running) == Move::Older;
+        let build = sentient_installer_core::licence_version::build_version(None, &version);
+        let about = if pin {
+            t!("Keep this server on SENTIENT {version}, the version it runs? Only the image tag changes: no update and no database copy.", version = version)
+        } else if older {
+            crate::manager::update::older_text(&running, &version)
+        } else if can_pin {
+            t!("Install SENTIENT {version} on this server instead of {installed}? The compose file then names {version}.", version = version, installed = shown)
+        } else {
+            t!("The update runs on the server by itself: a dropped connection does not stop it, and the previous version comes back if SENTIENT does not start.").to_string()
+        };
+        let ok = if pin {
+            t!("Pin to {version}", version = version)
+        } else if older {
+            t!("Go back to {version}", version = version)
+        } else {
+            t!("Update to {version}", version = version)
+        };
+        let this = cx.entity().downgrade();
+        let (v, b) = (version.clone(), build.clone());
+        let ask = crate::manager::update::VersionAsk {
+            product: ui::Product::Sentient,
+            name: "SENTIENT".into(),
+            from: shown,
+            about,
+            pill: (!pin).then(|| crate::manager::licence_gate::pill_of(&self.licence_read(), &build)),
+            why: self.glibc_block(&version, None).filter(|_| !pin),
+            breaking: false,
+            ok: ok.into(),
+            to: version,
+            go: std::rc::Rc::new(move |_, window, cx| {
+                let (v, b) = (v.clone(), b.clone());
+                this.update(cx, |p, cx| {
+                    if pin {
+                        p.run_job(t!("Pinning SENTIENT's image tag"), vec!["update".into(), "--version".into(), v], cx);
+                    } else {
+                        p.gated_update(v, b, false, window, cx);
+                    }
+                })
+                .ok();
+            }),
+        };
+        cx.defer(move |cx| crate::manager::update::open_version_dialog(ask, cx));
+    }
+
     /// The same layout as this computer's Update: the channel, then one
     /// SENTIENT line with its buttons; the change log opens in a dialog.
     fn update_page(&self, cx: &mut Context<Self>) -> Div {
-        use crate::manager::update::{Offered, product_row, sentient_summary};
+        use crate::manager::update::{Offered, ProductRow, VersionList, sentient_summary};
         let theme = cx.theme().clone();
         let busy = self.job.read(cx).is_running();
         let installed = self.status.got().map(|s| s.sentient_version.clone()).unwrap_or_else(|| t!("Reading…").into());
@@ -2300,28 +2359,26 @@ impl RemotePages {
         let licence = self.licence_read();
         // Nothing offered: what the licence covers, as a quiet line.
         let licence_note = offer.is_none().then(|| crate::manager::licence_gate::row_note(&licence));
-        let mut row = crate::manager::update::product_row_noted(&theme, offer.is_some(), ui::Product::Sentient, "SENTIENT", sub, licence_note);
+        let mut row = ProductRow::new(offer.is_some(), ui::Product::Sentient, "SENTIENT", sub);
+        if let Some(n) = licence_note {
+            row = row.line(n);
+        }
         if let Some((tone, text)) = pill {
-            row = row.child(ui::pill(&theme, tone, text));
+            row = row.pill(ui::pill(&theme, tone, text));
         }
         if let Some(o) = &offer {
             let version = o.version.clone();
             let build = o.licence_build();
             let (o2, inst_v) = (o.clone(), installed.clone());
+            row = row
+                .pill(ui::pill(&theme, Tone::Warn, t!("Update available")))
+                .button(crate::ui::button("r-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| crate::manager::update::open_notes("SENTIENT", &inst_v, &o2, cx)));
             // Docker there, image not on Docker Hub yet; or a native install
             // whose glibc is older than the release needs: said instead of
             // the button.
-            let det = self.inst.detected.clone().unwrap_or_default();
-            let native = !det.install.eq_ignore_ascii_case("docker") && !remote::is_windows(&self.inst);
-            let too_old = native
-                .then(|| {
-                    use sentient_installer_core::glibc;
-                    glibc::decide(&o.version, glibc::min_glibc(o.min_glibc.as_deref(), &o.version), &det.libc, &det.os_name, glibc::Here::Server).blocked().map(str::to_string)
-                })
-                .flatten();
-            row = match o.blocker().or(too_old) {
-                Some(why) => row.child(div().text_sm().text_color(theme.muted_foreground).child(why)),
-                None => row.child(crate::manager::licence_gate::pill(&theme, &licence, &build)).child(
+            row = match o.blocker().or(self.glibc_block(&o.version, o.min_glibc.as_deref())) {
+                Some(why) => row.line(why),
+                None => row.pill(crate::manager::licence_gate::pill(&theme, &licence, &build)).primary(
                     crate::ui::button("r-update")
                         .primary()
                         .label(t!("Update to {version}", version = o.version))
@@ -2329,46 +2386,43 @@ impl RemotePages {
                         .on_click(cx.listener(move |this, _, window, cx| this.gated_update(version.clone(), build.clone(), true, window, cx))),
                 ),
             };
-            row = row
-                .child(crate::ui::button("r-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| crate::manager::update::open_notes("SENTIENT", &inst_v, &o2, cx)));
         } else if self.status.got().is_some() {
             let inst_v = installed.clone();
-            row = row.child(crate::ui::button("r-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| {
+            row = row.button(crate::ui::button("r-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| {
                 crate::manager::update::open_published_notes("SENTIENT", inst_v.clone(), None, crate::manager::update::NotesOf::Sentient, cx)
             }));
         }
-        // The running version stays listed only to pin its tag.
-        let versions: Vec<(crate::online::Version, bool, &'static str)> = match &self.versions {
-            Read::Got(v) => v
-                .iter()
-                .filter(|v| can_pin || v.version != running)
-                .map(|v| {
-                    let note = crate::manager::licence_gate::menu_note(&licence, &sentient_installer_core::licence_version::build_version(None, &v.version));
-                    (v.clone(), v.version == running, note)
-                })
-                .collect(),
-            _ => Vec::new(),
+        let list = match &self.versions {
+            Read::Loading => VersionList::Loading,
+            Read::Failed(e) => VersionList::Failed(e.clone()),
+            // The running version stays listed only to pin its tag.
+            Read::Got(v) => VersionList::Got(
+                v.iter()
+                    .filter(|v| can_pin || v.version != running)
+                    .map(|v| {
+                        let note = crate::manager::licence_gate::menu_note(&licence, &sentient_installer_core::licence_version::build_version(None, &v.version));
+                        let label = if v.version == running { t!("{version} (running)", version = v.label()) } else { format!("{}{note}", v.label()) };
+                        (v.version.clone(), label, false)
+                    })
+                    .collect(),
+            ),
         };
-        let this = cx.entity().downgrade();
-        row = row.child(crate::ui::fitted_dropdown(
-            "r-other",
-            crate::ui::button("r-other").outline().label(t!("Other version")).dropdown_caret(true).disabled(busy || versions.is_empty()),
-            move |menu, _, _| {
-                let mut menu = menu;
-                for (v, is_running, note) in &versions {
-                    let (t, ver) = (this.clone(), v.version.clone());
-                    let label = if *is_running { t!("{version} (running)", version = v.label()) } else { format!("{}{note}", v.label()) };
-                    menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
-                        t.update(cx, |p, cx| {
-                            p.pick = Some(ver.clone());
-                            cx.notify();
-                        })
-                        .ok();
-                    }));
-                }
-                menu
-            },
-        ));
+        let (a, c) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let row = row
+            .button(crate::manager::update::version_menu(
+                "r-other",
+                "r-other".into(),
+                list,
+                busy,
+                std::rc::Rc::new(move |v, _, cx| {
+                    a.update(cx, |p, cx| p.ask_version(v, cx)).ok();
+                }),
+                None,
+                std::rc::Rc::new(move |cx| {
+                    c.update(cx, |p, cx| p.reload(cx)).ok();
+                }),
+            ))
+            .build(&theme);
         // The server's gateway: its update (the older Python one's too), run
         // there by the same gateway-update job.
         let l = self.gw_list();
@@ -2389,25 +2443,25 @@ impl RemotePages {
                     None => crate::manager::gateway::gateway_summary(&status, found.as_ref().map(|r| r.is_ok())),
                 };
                 summary.map(|(sub, pill)| {
-                    let mut r = product_row(&theme, update.as_ref().is_some_and(|u| u.why.is_none()), ui::Product::Gateway, item.map_or_else(|| t!("Sentient Gateway").to_string(), |i| i.name.clone()), sub);
+                    let mut r = ProductRow::new(update.as_ref().is_some_and(|u| u.why.is_none()), ui::Product::Gateway, item.map_or_else(|| t!("Sentient Gateway").to_string(), |i| i.name.clone()), sub);
                     if let Some((tone, text)) = pill {
-                        r = r.child(ui::pill(&theme, tone, text));
+                        r = r.pill(ui::pill(&theme, tone, text));
+                    }
+                    if let Some(v) = status.version.clone() {
+                        let target = gw_offer.as_ref().map(|o| o.version.clone()).filter(|t| sentient_installer_core::releases::is_newer(t, &v, false));
+                        r = r.button(crate::ui::button(("r-gateway-notes", n)).outline().label(t!("What's new")).on_click(move |_, _, cx| {
+                            crate::manager::update::open_published_notes("Sentient Gateway", v.clone(), target.clone(), crate::manager::update::NotesOf::Gateway, cx)
+                        }));
                     }
                     if let Some(u) = update {
                         let this = cx.entity().downgrade();
                         let args = crate::gateways::one(item.and_then(|i| self.gw_id_of(i)).as_deref(), vec!["gateway-update".into(), u.version.clone()]);
-                        r = r.child(crate::manager::gateway::update_button(&theme, if n == 0 { "r-gateway-update".to_string() } else { format!("r-gateway-update-{n}") }, &u, busy, std::rc::Rc::new(move |_, cx: &mut App| {
+                        r = r.pill(ui::pill(&theme, Tone::Warn, t!("Update available"))).primary(crate::manager::gateway::update_button(&theme, if n == 0 { "r-gateway-update".to_string() } else { format!("r-gateway-update-{n}") }, &u, busy, std::rc::Rc::new(move |_, cx: &mut App| {
                             let args = args.clone();
                             this.update(cx, |p, cx| p.run_job(t!("Updating the gateway"), args, cx)).ok();
                         })));
                     }
-                    if let Some(v) = status.version.clone() {
-                        let target = gw_offer.as_ref().map(|o| o.version.clone()).filter(|t| sentient_installer_core::releases::is_newer(t, &v, false));
-                        r = r.child(crate::ui::button(("r-gateway-notes", n)).outline().label(t!("What's new")).on_click(move |_, _, cx| {
-                            crate::manager::update::open_published_notes("Sentient Gateway", v.clone(), target.clone(), crate::manager::update::NotesOf::Gateway, cx)
-                        }));
-                    }
-                    r
+                    r.build(&theme)
                 })
             })
             .collect();
@@ -2416,8 +2470,6 @@ impl RemotePages {
             _ => None,
         };
         let stale = self.updates.read(cx).stale_note();
-        let pick = self.pick.clone();
-        let pin_only = pick.as_deref() == Some(running.as_str());
         ui::panel(&theme)
             .child(
                 h_flex()
@@ -2451,41 +2503,6 @@ impl RemotePages {
             })
             .child(row)
             .children(gateway_rows)
-            .when_some(pick, |p, v| {
-                let v2 = v.clone();
-                p.child(
-                    h_flex()
-                        .gap(crate::ui::button_gap())
-                        .items_center()
-                        .flex_wrap()
-                        .px_3()
-                        .py_2()
-                        .rounded(theme.radius)
-                        .bg(theme.secondary)
-                        .child(div().flex_1().min_w(px(220.)).text_sm().child(if pin_only {
-                            t!("Keep this server on SENTIENT {version}, the version it runs? Only the image tag changes: no update and no database copy.", version = v)
-                        } else if can_pin {
-                            t!("Install SENTIENT {version} on this server instead of {installed}? The compose file then names {version}.", version = v, installed = installed)
-                        } else {
-                            t!("Install SENTIENT {version} on this server instead of {installed}?", version = v, installed = installed)
-                        }))
-                        // Whether the licence covers it (not for the version running).
-                        .when(!pin_only, |r| r.child(crate::manager::licence_gate::pill(&theme, &licence, &sentient_installer_core::licence_version::build_version(None, &v))))
-                        .child(crate::ui::probed(crate::ui::button("r-pick-no").ghost().label(t!("Cancel")).on_click(cx.listener(|this, _, _, cx| {
-                            this.pick = None;
-                            cx.notify();
-                        }))))
-                        .child(crate::ui::probed(crate::ui::button("r-pick-go").primary().label(if pin_only { t!("Pin to {version}", version = v) } else { t!("Install {version}", version = v) }).disabled(busy).on_click(cx.listener(move |this, _, window, cx| {
-                            if pin_only {
-                                this.pick = None;
-                                this.run_job(t!("Pinning SENTIENT's image tag"), vec!["update".into(), "--version".into(), v2.clone()], cx);
-                            } else {
-                                let build = sentient_installer_core::licence_version::build_version(None, &v2);
-                                this.gated_update(v2.clone(), build, false, window, cx);
-                            }
-                        })))),
-                )
-            })
             .child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(
                 t!("The update runs on the server by itself: a dropped connection does not stop it, and the previous version comes back if SENTIENT does not start."),
             ))

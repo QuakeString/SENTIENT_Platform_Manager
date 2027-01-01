@@ -1082,6 +1082,38 @@ impl Render for GatewayPage {
                     None if unreadable => ui::fact_help(&theme, t!("Web page"), t!("Not known"), t!("Nothing answers on its usual address (127.0.0.1:8642). Its settings may name another one: they are readable by an administrator only.")),
                     None => ui::fact_help(&theme, t!("Web page"), t!("Off"), page_off_help(status.kind())),
                 })
+                .child(match (&newer, &newest) {
+                    (Some(o), _) => {
+                        h_flex()
+                            .gap_1()
+                            .items_center()
+                            .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Released {date}", date = o.date)))
+                            .child(ui::info("gw-update-help".into(), {
+                                let mut t = if status.managed { t!("The configuration and the web page's password are kept.").to_string() } else { String::new() };
+                                if !o.notes.is_empty() {
+                                    if !t.is_empty() {
+                                        t.push_str("\n\n");
+                                    }
+                                    t.push_str(&o.notes);
+                                }
+                                if t.is_empty() { t!("What's in it: see the gateway's change log.").into() } else { t.into() }
+                            }))
+                            .into_any_element()
+                    }
+                    (None, Some(Err(e))) => div().text_sm().text_color(theme.muted_foreground).child(t!("Gateway updates: {error}", error = e)).into_any_element(),
+                    // Up to date only against a known version.
+                    (None, Some(Ok(_))) if status.version.is_none() => div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(t!("Its version is not known, so updates cannot be checked."))
+                        .into_any_element(),
+                    (None, Some(Ok(_))) => div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(t!("Up to date on the {channel} channel.", channel = crate::i18n::tr_dyn(channel.label())))
+                        .into_any_element(),
+                    (None, None) => div().text_sm().text_color(theme.muted_foreground).child(t!("Looking for gateway updates…")).into_any_element(),
+                })
                 .children({
                     let this = cx.entity().downgrade();
                     let log_id = self.id();
@@ -1092,6 +1124,15 @@ impl Render for GatewayPage {
                         })
                     };
                     let running = Some(crate::manager::status::Running { serving: status.running, any_up: status.running });
+                    let update = newer.clone().map(|o| {
+                        let why = gateway::offer_blocker(&status, &o, cfg!(windows));
+                        let button = crate::ui::button("gw-update").primary().label(t!("Update to {version}", version = o.version)).disabled(busy || why.is_some()).on_click(cx.listener(move |p, _, _, cx| p.update_to(p.id(), o.clone(), cx)));
+                        // A disabled button carries its reason as a tooltip.
+                        match why {
+                            Some(why) => div().id("gw-update-why").child(button).tooltip(crate::ui::tooltip(why)).into_any_element(),
+                            None => button.into_any_element(),
+                        }
+                    });
                     let services = if controllable { crate::manager::status::service_buttons(&theme, "gw-", busy, running, t!("Stop"), act("start"), act("restart"), act("stop")) } else { Vec::new() };
                     ui::card_actions(
                         &theme,
@@ -1131,58 +1172,11 @@ impl Render for GatewayPage {
                                 crate::logsource::request_gateway(log_id.clone());
                                 cx.refresh_windows();
                             })))
-                            .children(services.into_iter().map(crate::ui::probed)),
+                            .children(services.into_iter().map(crate::ui::probed))
+                            .children(update.map(crate::ui::probed)),
                     )
                 })
                 .children(outcome.clone().map(|(tone, m)| ui::outcome(&theme, tone, m)))
-                .child(match (&newer, &newest) {
-                    (Some(o), _) => {
-                        let o2 = o.clone();
-                        v_flex()
-                            .gap_2()
-                            .child(
-                                h_flex()
-                                    .gap_3()
-                                    .items_center()
-                                    .child({
-                                        let why = gateway::offer_blocker(&status, o, cfg!(windows)).unwrap_or_default();
-                                        let blocked = !why.is_empty();
-                                        let button = crate::ui::button("gw-update").primary().label(t!("Update to {version}", version = o.version)).disabled(busy || blocked).on_click(cx.listener(move |p, _, _, cx| p.update_to(p.id(), o2.clone(), cx)));
-                                        // A disabled button carries its reason as a tooltip.
-                                        if blocked {
-                                            div().id("gw-update-why").child(button).tooltip(crate::ui::tooltip(why.clone())).into_any_element()
-                                        } else {
-                                            button.into_any_element()
-                                        }
-                                    })
-                                    .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Released {date}", date = o.date)))
-                                    .child(ui::info("gw-update-help".into(), {
-                                        let mut t = if status.managed { t!("The configuration and the web page's password are kept.").to_string() } else { String::new() };
-                                        if !o.notes.is_empty() {
-                                            if !t.is_empty() {
-                                                t.push_str("\n\n");
-                                            }
-                                            t.push_str(&o.notes);
-                                        }
-                                        if t.is_empty() { t!("What's in it: see the gateway's change log.").into() } else { t.into() }
-                                    })),
-                            )
-                            .into_any_element()
-                    }
-                    (None, Some(Err(e))) => div().text_sm().text_color(theme.muted_foreground).child(t!("Gateway updates: {error}", error = e)).into_any_element(),
-                    // Up to date only against a known version.
-                    (None, Some(Ok(_))) if status.version.is_none() => div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(t!("Its version is not known, so updates cannot be checked."))
-                        .into_any_element(),
-                    (None, Some(Ok(_))) => div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(t!("Up to date on the {channel} channel.", channel = crate::i18n::tr_dyn(channel.label())))
-                        .into_any_element(),
-                    (None, None) => div().text_sm().text_color(theme.muted_foreground).child(t!("Looking for gateway updates…")).into_any_element(),
-                })
                 .children(stale.clone().map(|n| div().text_size(px(13.)).text_color(theme.muted_foreground).child(n)))
         } else {
             let o = offer.clone();

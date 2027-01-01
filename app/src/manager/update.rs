@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui_kit::component::{
+use gpui_kit::component::{Icon, IconName, 
     ActiveTheme, Disableable as _, h_flex, v_flex,
     button::ButtonVariants as _,
     menu::PopupMenuItem,
@@ -42,8 +42,6 @@ pub struct UpdatePage {
     /// The published versions to choose from (None while looking). When the
     /// list cannot be read the page offers the channel's newest alone.
     versions: Option<Result<Vec<Version>, String>>,
-    /// The version picked in the list; None is the newest.
-    chosen: Option<String>,
     /// Docker: the version the container runs (crate::installation::
     /// running_version), read in the background; None until read or when
     /// it does not say.
@@ -65,8 +63,6 @@ pub struct UpdatePage {
     /// (crate::manager::jobview) until "Back to Update": its title.
     run_title: Option<String>,
     /// The release notes shown in place of the update rows ("What's new").
-    /// The version list and package choice ("Other version").
-    show_other: bool,
     /// The licence's allowed versions, read without a sign-in from
     /// SENTIENT's database (crate::licence::read_versions); None while read,
     /// or when it cannot be read that way (then Update signs in first).
@@ -149,7 +145,6 @@ impl UpdatePage {
             rollback: None,
             updates,
             versions: None,
-            chosen: None,
             running: None,
             job,
             manager_job,
@@ -159,8 +154,6 @@ impl UpdatePage {
             changes_job,
             changes_later: false,
             run_title: None,
-            // Renders: the "Other version or package" panel open.
-            show_other: cfg!(debug_assertions) && std::env::var_os("SPM_DEBUG_UPDATE_OTHER").is_some(),
             licence: None,
             licence_signed: if cfg!(debug_assertions) && std::env::var("SPM_DEBUG_LICENCE_SIGNED").is_ok_and(|v| v == "cancelled") {
                 Some(LicenceRead::Failed("cancelled".into()))
@@ -211,34 +204,33 @@ impl UpdatePage {
     }
 
     /// Update to `version` (build version `build`) once the licence check
-    /// allows it: `go` runs the update. Going back (`older`) keeps its own
-    /// confirmation.
-    fn gated(&mut self, version: String, build: String, older: bool, go: Rc<dyn Fn(&mut App)>, window: &mut Window, cx: &mut Context<Self>) {
-        let this = cx.entity().downgrade();
-        let older_confirm: Rc<dyn Fn(&mut Window, &mut App)> = {
-            let (this, v) = (this.clone(), version.clone());
-            Rc::new(move |window: &mut Window, cx: &mut App| {
-                this.update(cx, |p, cx| p.confirm_older(v.clone(), window, cx)).ok();
-            })
-        };
-        let read = self.licence_read();
-        let normal: Rc<dyn Fn(&mut Window, &mut App)> = if older {
-            older_confirm.clone()
-        } else {
-            let (installed, v, b, go) = (self.installed(), version.clone(), build.clone(), go.clone());
-            let read = read.clone();
+    /// allows it and it is confirmed: `go` runs the update.
+    fn gated(&mut self, version: String, build: String, go: Rc<dyn Fn(&mut App)>, window: &mut Window, cx: &mut Context<Self>) {
+        let (installed, read) = (self.installed(), self.licence_read());
+        let normal: Rc<dyn Fn(&mut Window, &mut App)> = {
+            let (v, b, go) = (version.clone(), build.clone(), go.clone());
             Rc::new(move |window: &mut Window, cx: &mut App| {
                 licence_gate::confirm_update(t!("this computer"), &v, &installed, &read, &b, go.clone(), window, cx);
             })
         };
-        let anyway: Rc<dyn Fn(&mut Window, &mut App)> = if older { older_confirm } else { Rc::new(move |_: &mut Window, cx: &mut App| go(cx)) };
+        self.guarded(version, build, normal, go, window, cx);
+    }
+
+    /// The same, already confirmed (the version dialog).
+    fn gated_asked(&mut self, version: String, build: String, go: Rc<dyn Fn(&mut App)>, window: &mut Window, cx: &mut Context<Self>) {
+        let now = go.clone();
+        self.guarded(version, build, Rc::new(move |_: &mut Window, cx: &mut App| now(cx)), go, window, cx);
+    }
+
+    fn guarded(&mut self, version: String, build: String, normal: Rc<dyn Fn(&mut Window, &mut App)>, go: Rc<dyn Fn(&mut App)>, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.entity().downgrade();
         let ask = licence_gate::Ask {
             target: crate::licence::Target::Local(self.record.clone()),
             place: t!("this computer").into(),
             version,
             build,
             normal,
-            anyway,
+            anyway: Rc::new(move |_: &mut Window, cx: &mut App| go(cx)),
             learned: Rc::new(move |r, cx| {
                 this.update(cx, |p, cx| {
                     p.licence_signed = Some(r);
@@ -247,7 +239,7 @@ impl UpdatePage {
                 .ok();
             }),
         };
-        licence_gate::guard(Rc::new(ask), read, window, cx);
+        licence_gate::guard(Rc::new(ask), self.licence_read(), window, cx);
     }
 
     /// A page action as `go` for [`Self::gated`].
@@ -319,6 +311,11 @@ impl UpdatePage {
                 .await;
             this.update(cx, |page, cx| {
                 page.versions = Some(found);
+                // Renders: a version picked (SPM_DEBUG_UPDATE_OTHER=<version>).
+                #[cfg(debug_assertions)]
+                if let Ok(v) = std::env::var("SPM_DEBUG_UPDATE_OTHER") {
+                    page.ask_version(v, cx);
+                }
                 cx.notify();
             })
             .ok();
@@ -336,15 +333,6 @@ impl UpdatePage {
             return None;
         }
         glibc::decide(version, glibc::min_glibc(min_glibc, version), &self.libc, &self.os_name, glibc::Here::Computer).blocked().map(str::to_string)
-    }
-
-    /// The picked version, or the newest listed.
-    fn chosen_version(&self) -> Option<Version> {
-        let list = self.versions.as_ref()?.as_ref().ok()?;
-        match &self.chosen {
-            Some(v) => list.iter().find(|x| &x.version == v).cloned(),
-            None => list.first().cloned(),
-        }
     }
 
     /// The next update or roll back: its title and steps, shown from the
@@ -385,34 +373,6 @@ impl UpdatePage {
     fn install_version(&mut self, version: String, cx: &mut Context<Self>) {
         let docker = self.record.as_ref().is_some_and(|r| r.engine == Engine::Docker);
         if docker { self.run_docker_to(version, cx) } else { self.run_download(version, cx) }
-    }
-
-    fn confirm_older(&mut self, version: String, window: &mut Window, cx: &mut Context<Self>) {
-        let installed = self.installed();
-        let this = cx.entity().downgrade();
-        let text = t!(
-            "SENTIENT {version} is older than {installed}, the version installed here. It is installed like an update: \
-             the database is copied first, then {version} checks the database before anything changes. \
-             If a newer version already changed the database ({installed} has database changes {version} does not know), \
-             that check refuses and nothing is changed: {installed} keeps running. Going back is possible only between \
-             versions with the same database.",
-            version = version,
-            installed = installed
-        );
-        crate::modal::alert(window, cx, move |dialog, _, _| {
-            let this = this.clone();
-            let version = version.clone();
-            dialog
-                .title(t!("Install the older SENTIENT {version}?", version = version))
-                .description(text.clone())
-                .confirm()
-                .ok_text(t!("Install older version"))
-                .on_ok(move |_, _, cx| {
-                    let version = version.clone();
-                    this.update(cx, |page, cx| page.install_version(version, cx)).ok();
-                    true
-                })
-        });
     }
 
     /// Docker: update to `version` (its image pulled), and the compose file
@@ -518,46 +478,26 @@ impl UpdatePage {
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else { return };
             this.update(cx, |page, cx| {
-                page.package = paths.into_iter().next();
-                cx.notify();
+                if let Some(dir) = paths.into_iter().next() {
+                    page.ask_package(dir, cx);
+                }
             })
             .ok();
         })
         .detach();
     }
 
-    /// Docker: what "Update SENTIENT" does (crate::updating::plain_update):
-    /// a pinned install goes to the newest release listed, or the offer.
-    fn plain_update(&self, cx: &App) -> Option<crate::updating::PlainUpdate> {
-        let r = self.record.as_ref().filter(|r| r.engine == Engine::Docker)?;
-        let newest = match &self.versions {
-            Some(Ok(list)) if !list.is_empty() => Some(list[0].version.clone()),
-            // An image not published yet is not pulled.
-            _ => self.updates.read(cx).sentient().filter(|o| !o.image_missing).map(|o| o.version.clone()),
-        };
-        let tag = sentient_installer_core::distro::docker_ops::image_tag(&r.stack.image);
-        Some(crate::updating::plain_update(tag, r.stack.external.is_some(), self.running.as_deref(), newest.as_deref()))
-    }
-
-    /// "Update SENTIENT": the licence check for the version it goes to
-    /// (when known: a package folder names its version), then [`Self::run`].
+    /// Update from the package folder: the licence check for the version it
+    /// names, then [`Self::run`] (the dialog asked already).
     fn gate_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let to = match self.plain_update(cx) {
-            Some(crate::updating::PlainUpdate::To(v)) => Some(v),
-            _ => self.package.as_deref().and_then(crate::updating::package_version),
-        };
         let go = self.runs(|p, cx| p.run(cx), cx);
-        match to {
-            Some(v) => self.gated(v.clone(), licence_version::build_version(None, &v), false, go, window, cx),
+        match self.package.as_deref().and_then(crate::updating::package_version) {
+            Some(v) => self.gated_asked(v.clone(), licence_version::build_version(None, &v), go, window, cx),
             None => go(cx),
         }
     }
 
     fn run(&mut self, cx: &mut Context<Self>) {
-        if let Some(crate::updating::PlainUpdate::To(v)) = self.plain_update(cx) {
-            self.run_docker_to(v, cx);
-            return;
-        }
         let Some(record) = self.record.clone() else { return };
         let package = self.package.clone();
         let accept = self.accept_breaking;
@@ -589,127 +529,146 @@ impl UpdatePage {
 pub(crate) use crate::maintenance_ops::retag;
 
 impl UpdatePage {
-    /// Whether the version list was read and has entries; otherwise the
-    /// page offers the channel's newest alone, as before.
-    fn has_list(&self) -> bool {
-        matches!(&self.versions, Some(Ok(list)) if !list.is_empty())
-    }
-
-    /// The version list: a dropdown of the published versions (newest
-    /// picked), and the button that installs the picked one: an update,
-    /// nothing for the installed one, or going back behind a confirm.
-    fn picker(&self, theme: &gpui_kit::component::Theme, installed: &str, docker: bool, busy: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.has_list() {
-            return None;
-        }
-        let Some(Ok(list)) = &self.versions else { return None };
-        let chosen = self.chosen_version()?;
-        let movement = releases::movement(&chosen.version, installed);
-        let how = self.docker_step(&chosen.version);
-        let read = self.licence_read();
-        let items: Vec<(Version, bool, &'static str)> = list
-            .iter()
-            .map(|v| (v.clone(), v.version == chosen.version, licence_gate::menu_note(&read, &licence_version::build_version(None, &v.version))))
-            .collect();
-        let installed_owned = installed.to_string();
-        let menu = crate::ui::fitted_dropdown(
-            "version-pick",
-            crate::ui::button("version-pick").outline().label(chosen.version.clone()).dropdown_caret(true).disabled(busy),
-            {
-                let this = cx.entity().downgrade();
-                move |menu, _, _| {
-                    let mut menu = menu;
-                    for (v, checked, note) in &items {
-                        // Docker: the entry the container runs (the tag may say "latest").
-                        let label = match releases::movement(&v.version, &installed_owned) {
-                            Move::Same if docker => t!("{version} (running)", version = v.label()),
-                            Move::Same => t!("{version} (installed)", version = v.label()),
-                            _ => format!("{}{note}", v.label()),
-                        };
-                        let this = this.clone();
-                        let pick = v.version.clone();
-                        menu = menu.item(PopupMenuItem::new(label).checked(*checked).on_click(move |_, _, cx| {
-                            let pick = pick.clone();
-                            this.update(cx, |page, cx| {
-                                page.chosen = Some(pick);
-                                cx.notify();
-                            })
-                            .ok();
-                        }));
-                    }
-                    menu
-                }
-            },
-        );
-        let version = chosen.version.clone();
+    /// A version picked in "Other version": what moving to it does, then
+    /// the licence check and the update (or going back, or only the tag).
+    fn ask_version(&mut self, version: String, cx: &mut Context<Self>) {
+        use crate::updating::DockerStep;
+        let installed = self.installed();
+        let docker = self.record.as_ref().is_some_and(|r| r.engine == Engine::Docker);
+        let date = match &self.versions {
+            Some(Ok(l)) => l.iter().find(|v| v.version == version).map(|v| v.date.clone()).unwrap_or_default(),
+            _ => String::new(),
+        };
+        let movement = releases::movement(&version, &installed);
+        let pin = movement == Move::Same && self.docker_step(&version) == Some(DockerStep::QuickPin);
         let tag = self.record.as_ref().map(|r| sentient_installer_core::distro::docker_ops::image_tag(&r.stack.image).to_string()).unwrap_or_default();
         let floating = docker && !releases::is_numbered(&tag);
         let external = self.record.as_ref().is_some_and(|r| r.stack.external.is_some());
-        // Native Linux: a version this glibc cannot run is not offered.
-        let glibc_why = if movement == Move::Same { None } else { self.glibc_block(&chosen.version, None) };
-        let off = glibc_why.is_some();
-        let action = match movement {
-            Move::Newer => crate::ui::button("install-version")
-                .primary()
-                .label(t!("Update to {version}", version = version))
-                .disabled(busy || off)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let v = version.clone();
-                    let go = this.runs(move |p, cx| p.install_version(v.clone(), cx), cx);
-                    this.gated(version.clone(), licence_version::build_version(None, &version), false, go, window, cx);
-                })),
-            // Running it under another tag (latest): only the tag changes.
-            Move::Same if how == Some(crate::updating::DockerStep::QuickPin) => crate::ui::button("install-version")
-                .primary()
-                .label(t!("Pin to {version}", version = version))
-                .disabled(busy)
-                .on_click(cx.listener(move |this, _, _, cx| this.install_version(version.clone(), cx))),
-            Move::Same if docker => crate::ui::button("install-version").outline().label(t!("{version} is running", version = version)).disabled(true),
-            Move::Same => crate::ui::button("install-version").outline().label(t!("{version} is installed", version = version)).disabled(true),
-            Move::Older => crate::ui::button("install-version")
-                .outline()
-                .label(t!("Go back to {version}", version = version))
-                .disabled(busy || off)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let v = version.clone();
-                    let go = this.runs(move |p, cx| p.install_version(v.clone(), cx), cx);
-                    this.gated(version.clone(), licence_version::build_version(None, &version), true, go, window, cx);
-                })),
-        };
-        // Whether the licence covers the picked version (not for the one running).
-        let read = self.licence_read();
-        let chosen_pill = (movement != Move::Same).then(|| licence_gate::pill(theme, &read, &licence_version::build_version(None, &chosen.version)));
-        let (v, date, dated) = (&chosen.version, &chosen.date, !chosen.date.is_empty());
+        let build = licence_version::build_version(None, &version);
+        let v = &version;
         let about = match movement {
-            _ if off => glibc_why.clone().unwrap_or_default(),
-            Move::Same if how == Some(crate::updating::DockerStep::QuickPin) => {
-                t!("runs now under the image tag {tag}: only the tag changes, SENTIENT restarts once, no update and no database copy", tag = tag)
-            }
-            Move::Same if floating && external => t!("runs now under the image tag {tag} of your compose file: take the compose file over first (Repair and uninstall) to pin it", tag = tag),
-            Move::Same => String::new(),
-            Move::Older => t!("older than the installed version: possible only while both use the same database, checked before anything changes").to_string(),
-            _ if docker && floating && external && dated => t!("pulls quakestring/sentient:{version}, released {date}; it runs as :{tag}, the tag your compose file names", version = v, date = date, tag = tag),
-            _ if docker && floating && external => t!("pulls quakestring/sentient:{version}; it runs as :{tag}, the tag your compose file names", version = v, tag = tag),
-            _ if docker && floating && dated => t!("pulls quakestring/sentient:{version}, released {date}, and the compose file names it instead of :{tag}", version = v, date = date, tag = tag),
-            _ if docker && floating => t!("pulls quakestring/sentient:{version}, and the compose file names it instead of :{tag}", version = v, tag = tag),
-            _ if docker => pulls(v, date),
-            _ => downloaded(date),
+            _ if pin => t!("runs now under the image tag {tag}: only the tag changes, SENTIENT restarts once, no update and no database copy", tag = tag),
+            Move::Older => older_text(&installed, v),
+            _ if floating && external && !date.is_empty() => t!("pulls quakestring/sentient:{version}, released {date}; it runs as :{tag}, the tag your compose file names", version = v, date = date, tag = tag),
+            _ if floating && external => t!("pulls quakestring/sentient:{version}; it runs as :{tag}, the tag your compose file names", version = v, tag = tag),
+            _ if floating && !date.is_empty() => t!("pulls quakestring/sentient:{version}, released {date}, and the compose file names it instead of :{tag}", version = v, date = date, tag = tag),
+            _ if floating => t!("pulls quakestring/sentient:{version}, and the compose file names it instead of :{tag}", version = v, tag = tag),
+            _ if docker => pulls(v, &date),
+            _ => downloaded(&date),
         };
-        Some(
-            v_flex()
-                .gap_2()
-                .child(
-                    h_flex()
-                        .gap_3()
-                        .items_center()
-                        .child(div().text_sm().child(t!("Version")))
-                        .child(menu)
-                        .child(action)
-                        .children(chosen_pill)
-                        .child(div().min_w_0().text_sm().text_color(theme.muted_foreground).child(about)),
-                )
-                .when(!chosen.summary.is_empty(), |c| c.child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(chosen.summary.clone())))
-                .into_any_element(),
+        let about = first_upper(&about);
+        let ok = match movement {
+            _ if pin => t!("Pin to {version}", version = v),
+            Move::Older => t!("Go back to {version}", version = v),
+            _ => t!("Update to {version}", version = v),
+        };
+        let this = cx.entity().downgrade();
+        let go = {
+            let (version, build) = (version.clone(), build.clone());
+            Rc::new(move |accept: bool, window: &mut Window, cx: &mut App| {
+                let (v, b) = (version.clone(), build.clone());
+                this.update(cx, |p, cx| {
+                    p.accept_breaking = accept;
+                    if pin {
+                        return p.install_version(v, cx);
+                    }
+                    let v2 = v.clone();
+                    let run = p.runs(move |p, cx| p.install_version(v2.clone(), cx), cx);
+                    p.gated_asked(v, b, run, window, cx);
+                })
+                .ok();
+            })
+        };
+        let ask = VersionAsk {
+            product: ui::Product::Sentient,
+            name: "SENTIENT".into(),
+            from: self.shown().unwrap_or_default(),
+            why: self.glibc_block(&version, None).filter(|_| !pin),
+            breaking: !pin,
+            pill: (!pin).then(|| licence_gate::pill_of(&self.licence_read(), &build)),
+            to: version,
+            about,
+            ok: ok.into(),
+            go,
+        };
+        cx.defer(move |cx| open_version_dialog(ask, cx));
+    }
+
+    /// The same for a package folder chosen with "Update from a file".
+    fn ask_package(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        let to = crate::updating::package_version(&dir);
+        self.package = Some(dir.clone());
+        let build = to.as_ref().map(|v| licence_version::build_version(None, v));
+        let this = cx.entity().downgrade();
+        let ask = VersionAsk {
+            product: ui::Product::Sentient,
+            name: "SENTIENT".into(),
+            from: self.shown().unwrap_or_default(),
+            to: to.as_ref().map(|v| format!("{v} · {}", dir.display())).unwrap_or_else(|| dir.display().to_string()),
+            about: if cfg!(windows) {
+                t!("SENTIENT stops while it updates. The database is copied first, the new version's database changes are tried out before they are made, and if anything fails the previous version is put back and started.").into()
+            } else {
+                String::new()
+            },
+            pill: build.as_ref().map(|b| licence_gate::pill_of(&self.licence_read(), b)),
+            why: to.as_deref().and_then(|v| self.glibc_block(v, None)),
+            breaking: true,
+            ok: t!("Update").into(),
+            go: Rc::new(move |accept, window, cx| {
+                this.update(cx, |p, cx| {
+                    p.accept_breaking = accept;
+                    p.gate_run(window, cx);
+                })
+                .ok();
+            }),
+        };
+        cx.defer(move |cx| open_version_dialog(ask, cx));
+    }
+
+    /// "Other version" of the SENTIENT here.
+    fn other_version(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+        let installed = self.installed();
+        let docker = self.record.as_ref().is_some_and(|r| r.engine == Engine::Docker);
+        let read = self.licence_read();
+        let list = match &self.versions {
+            None => VersionList::Loading,
+            Some(Err(e)) => VersionList::Failed(e.clone()),
+            Some(Ok(l)) => VersionList::Got(
+                l.iter()
+                    .filter_map(|v| {
+                        // The running one only where its tag can be pinned.
+                        let same = releases::movement(&v.version, &installed) == Move::Same;
+                        if same && self.docker_step(&v.version) != Some(crate::updating::DockerStep::QuickPin) {
+                            return None;
+                        }
+                        let label = if same { t!("{version} (running)", version = v.label()) } else { format!("{}{}", v.label(), licence_gate::menu_note(&read, &licence_version::build_version(None, &v.version))) };
+                        Some((v.version.clone(), label, false))
+                    })
+                    .collect(),
+            ),
+        };
+        let (a, b, c) = (cx.entity().downgrade(), cx.entity().downgrade(), cx.entity().downgrade());
+        version_menu(
+            "sentient-other",
+            "sentient-other".into(),
+            list,
+            busy,
+            Rc::new(move |v, _, cx| {
+                a.update(cx, |p, cx| p.ask_version(v, cx)).ok();
+            }),
+            (!docker).then(|| -> Rc<dyn Fn(&mut Window, &mut App)> {
+                Rc::new(move |_, cx| {
+                    b.update(cx, |p, cx| p.choose_package(cx)).ok();
+                })
+            }),
+            Rc::new(move |cx| {
+                c.update(cx, |p, cx| {
+                    p.versions = None;
+                    p.refresh_versions(cx);
+                    cx.notify();
+                })
+                .ok();
+            }),
         )
     }
 
@@ -747,7 +706,7 @@ impl UpdatePage {
     fn gate_offer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(o) = self.updates.read(cx).sentient().cloned() else { return };
         let go = self.runs(|p, cx| p.start_sentient_update(cx), cx);
-        self.gated(o.version.clone(), o.licence_build(), false, go, window, cx);
+        self.gated(o.version.clone(), o.licence_build(), go, window, cx);
     }
 
     /// Update SENTIENT to the offered version.
@@ -793,9 +752,7 @@ impl UpdatePage {
                     return;
                 }
                 let dir = if path.is_file() { path.parent().map(|p| p.to_path_buf()).unwrap_or(path) } else { path };
-                page.package = Some(dir);
-                page.show_other = true;
-                cx.notify();
+                page.ask_package(dir, cx);
             })
             .ok();
         })
@@ -841,26 +798,20 @@ impl UpdatePage {
             }
             _ => panel
                 .child(div().font_weight(FontWeight::MEDIUM).child(if n == 1 { t!("1 change for this installation").to_string() } else { t!("{n} changes for this installation", n = n) }))
-                .child(v_flex().gap_1().children(pending.iter().map(|c| h_flex().gap_2().text_sm().child("•").child(c.text))))
+                .child(v_flex().gap_1().children(pending.iter().map(|c| h_flex().gap_2().items_start().text_sm().child("•").child(div().flex_1().min_w_0().child(c.text)))))
                 .child(div().text_sm().text_color(theme.muted_foreground).child(crate::changes::effect(&pending)))
-                .child(
-                    h_flex()
+                .children(
+                    ui::card_actions(theme, h_flex()
                         .gap(crate::ui::button_gap())
                         .child(crate::ui::probed(crate::ui::button("changes-later").outline().label(t!("Later")).on_click(cx.listener(|this, _, _, cx| {
                             this.changes_later = true;
                             cx.notify();
                         }))))
                         .child(crate::ui::probed(crate::ui::button("changes-apply").primary().label(t!("Apply now")).on_click(cx.listener(|this, _, _, cx| this.apply_changes(cx))))),
-                ),
+                )),
         };
         let _ = planned;
         Some(el.into_any_element())
-    }
-
-    /// A product line: name, what is known, and its buttons on the right.
-    fn row(theme: &gpui_kit::component::Theme, highlight: bool, title: &'static str, sub: String) -> Div {
-        let logo = if title == "SENTIENT" { ui::Product::Sentient } else { ui::Product::Manager };
-        product_row(theme, highlight, logo, title, sub)
     }
 
     /// A1–A7 and B1–B2: the channel, both products and what each offers.
@@ -911,26 +862,27 @@ impl UpdatePage {
                     None,
                 ),
             };
-            let mut row = Self::row(theme, manager_offer.is_some(), "Platform Manager", sub);
+            let mut row = ProductRow::new(manager_offer.is_some(), ui::Product::Manager, "Platform Manager", sub);
             if let Some((tone, text)) = pill {
-                row = row.child(ui::pill(theme, tone, text));
+                row = row.pill(ui::pill(theme, tone, text));
             }
             if let Some(o) = &manager_offer {
-                let has_installer = o.installer.is_some();
-                row = row
-                    .children(signature_note(theme, o, "manager"))
-                    .when(has_installer, |r| {
-                        r.child(crate::ui::probed(
-                            crate::ui::button("manager-install")
-                                .primary()
-                                .label(if installing { t!("Updating") } else { t!("Update and restart") })
-                                .disabled(installing || (o.unsigned && o.signing_started))
-                                .on_click(cx.listener(|this, _, _, cx| this.start_manager_update(cx))),
-                        ))
-                    })
-                    .child(crate::ui::probed(crate::ui::button("manager-notes").outline().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.show_notes(Product::Manager, cx)))));
+                row = row.pill(ui::pill(theme, Tone::Warn, t!("Update available")));
+                if let Some(n) = signature_note(theme, o, "manager") {
+                    row = row.pill(n);
+                }
+                row = row.button(crate::ui::button("manager-notes").outline().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.show_notes(Product::Manager, cx))));
+                if o.installer.is_some() {
+                    row = row.primary(
+                        crate::ui::button("manager-install")
+                            .primary()
+                            .label(if installing { t!("Updating") } else { t!("Update and restart") })
+                            .disabled(installing || (o.unsigned && o.signing_started))
+                            .on_click(cx.listener(|this, _, _, cx| this.start_manager_update(cx))),
+                    );
+                }
             }
-            row
+            row.build(theme)
         };
         let manager_progress = (installing || mfailed.is_some()).then(|| {
             let o = manager_offer.clone();
@@ -960,44 +912,44 @@ impl UpdatePage {
             let (sub, pill) = sentient_summary(inst, state, manager_offer.is_some());
             // Nothing offered: what the licence covers, as a quiet line.
             let licence_note = sentient_offer.is_none().then(|| licence_gate::row_note(&self.licence_read()));
-            let mut row = product_row_noted(theme, sentient_offer.is_some() && manager_offer.is_none(), ui::Product::Sentient, "SENTIENT", sub, licence_note);
+            let mut row = ProductRow::new(sentient_offer.is_some() && manager_offer.is_none(), ui::Product::Sentient, "SENTIENT", sub);
+            if let Some(n) = licence_note {
+                row = row.line(n);
+            }
             if let Some((tone, text)) = pill {
-                row = row.child(ui::pill(theme, tone, text));
+                row = row.pill(ui::pill(theme, tone, text));
             }
             if let Some(o) = &sentient_offer {
+                row = row.pill(ui::pill(theme, Tone::Warn, t!("Update available")));
                 let first = manager_offer.is_some();
                 // A Docker install pulls the image; the signed manifest is
                 // what a native one downloads.
                 if !docker {
-                    row = row.children(signature_note(theme, o, "sentient"));
+                    if let Some(n) = signature_note(theme, o, "sentient") {
+                        row = row.pill(n);
+                    }
                 }
+                row = row.button(crate::ui::button("sentient-notes").outline().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.show_notes(Product::Sentient, cx))));
                 // Docker, image not on Docker Hub yet: said instead of the button.
                 // Native Linux, a glibc too old for it: said instead of the button.
                 match o.blocker().filter(|_| docker).or_else(|| self.glibc_block(&o.version, o.min_glibc.as_deref())) {
-                    Some(why) => row = row.child(div().text_sm().text_color(theme.muted_foreground).child(why)),
+                    Some(why) => row = row.line(why),
                     None => {
-                        row = row.child(licence_gate::pill(theme, &self.licence_read(), &o.licence_build())).child(crate::ui::probed(
+                        row = row.pill(licence_gate::pill(theme, &self.licence_read(), &o.licence_build())).primary(
                             crate::ui::button("sentient-update")
                                 .primary()
                                 .label(t!("Update to {version}", version = o.version))
                                 .disabled(first || busy || (!docker && o.unsigned && o.signing_started))
                                 .on_click(cx.listener(|this, _, window, cx| this.gate_offer(window, cx))),
-                        ));
+                        );
                     }
                 }
-                row = row.child(crate::ui::probed(crate::ui::button("sentient-notes").outline().label(t!("What's new")).on_click(cx.listener(|this, _, _, cx| this.show_notes(Product::Sentient, cx)))));
             } else {
                 // The bare version: a Docker install's shown text adds "(image tag latest)".
                 let inst = self.installed();
-                row = row.child(crate::ui::probed(
-                    crate::ui::button("sentient-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| open_published_notes("SENTIENT", inst.clone(), None, NotesOf::Sentient, cx)),
-                ));
+                row = row.button(crate::ui::button("sentient-notes").outline().label(t!("What's new")).on_click(move |_, _, cx| open_published_notes("SENTIENT", inst.clone(), None, NotesOf::Sentient, cx)));
             }
-            let _ = docker;
-            row.child(crate::ui::probed(crate::ui::button("sentient-other").outline().label(t!("Other version")).on_click(cx.listener(|this, _, _, cx| {
-                this.show_other = !this.show_other;
-                cx.notify();
-            }))))
+            row.button(self.other_version(busy, cx)).build(theme)
         });
 
         // The gateway here: its update (the older Python one's too).
@@ -1016,24 +968,23 @@ impl UpdatePage {
                 Some(u) => (u.about.clone(), None),
                 None => crate::manager::gateway::gateway_summary(s, if checking && found.is_none() { None } else { gateway_checked.or(Some(false)) })?,
             };
-            let mut row = product_row(theme, update.as_ref().is_some_and(|u| u.why.is_none()), ui::Product::Gateway, name.clone(), sub);
+            let mut row = ProductRow::new(update.as_ref().is_some_and(|u| u.why.is_none()), ui::Product::Gateway, name.clone(), sub);
             if let Some((tone, text)) = pill {
-                row = row.child(ui::pill(theme, tone, text));
+                row = row.pill(ui::pill(theme, tone, text));
+            }
+            if let Some(v) = s.version.clone() {
+                let target = gateway_offer.as_ref().map(|o| o.version.clone()).filter(|t| sentient_installer_core::releases::is_newer(t, &v, false));
+                row = row.button(crate::ui::button(("gateway-notes", n)).outline().label(t!("What's new")).on_click(move |_, _, cx| open_published_notes("Sentient Gateway", v.clone(), target.clone(), NotesOf::Gateway, cx)));
             }
             if let Some(u) = update {
-                row = row.child(crate::manager::gateway::update_button(theme, if n == 0 { "gateway-update".to_string() } else { format!("gateway-update-{n}") }, &u, gw_busy, std::rc::Rc::new({
+                row = row.pill(ui::pill(theme, Tone::Warn, t!("Update available"))).primary(crate::manager::gateway::update_button(theme, if n == 0 { "gateway-update".to_string() } else { format!("gateway-update-{n}") }, &u, gw_busy, std::rc::Rc::new({
                     let (this, id) = (cx.entity().downgrade(), id.clone());
                     move |_, cx: &mut App| {
                         this.update(cx, |p, cx| p.start_gateway_update(id.clone(), cx)).ok();
                     }
                 })));
             }
-            if let Some(v) = s.version.clone() {
-                let target = gateway_offer.as_ref().map(|o| o.version.clone()).filter(|t| sentient_installer_core::releases::is_newer(t, &v, false));
-                row = row.child(crate::ui::probed(
-                    crate::ui::button(("gateway-notes", n)).outline().label(t!("What's new")).on_click(move |_, _, cx| open_published_notes("Sentient Gateway", v.clone(), target.clone(), NotesOf::Gateway, cx)),
-                ));
-            }
+            let row = row.build(theme);
             Some(row)
         }).collect();
         let gateway_progress = {
@@ -1139,7 +1090,7 @@ impl Render for UpdatePage {
             window.defer(cx, move |window, cx| {
                 me.update(cx, |p, cx| {
                     let go = p.runs(|_, _| {}, cx);
-                    p.gated(v.clone(), licence_version::build_version(None, &v), false, go, window, cx);
+                    p.gated(v.clone(), licence_version::build_version(None, &v), go, window, cx);
                 })
                 .ok();
             });
@@ -1151,9 +1102,9 @@ impl Render for UpdatePage {
             t!("Install a newer SENTIENT, with its database changes, and go back automatically if it fails."),
         );
         let page = page.children(self.changes_panel(&theme, cx)).child(self.updates_panel(&theme, cx));
-        let Some(record) = &self.record else {
+        if self.record.is_none() {
             return page.child(ui::not_installed(&theme));
-        };
+        }
         // An update or roll back, in place of the rest (crate::manager::jobview).
         if let Some(title) = self.run_title.clone() {
             if !matches!(self.job.read(cx).state(), JobState::Idle) {
@@ -1174,134 +1125,8 @@ impl Render for UpdatePage {
                 return ui::page(&theme, t!("Update"), t!("Install a newer SENTIENT, with its database changes, and go back automatically if it fails.")).child(view);
             }
         }
-        let native = record.platform().needs_package();
-        let job = self.job.read(cx);
-        let busy = job.is_running();
-        let plain = self.plain_update(cx);
-        let up_to_date = plain == Some(crate::updating::PlainUpdate::UpToDate);
-        // A package folder names its version: one this glibc cannot run is refused.
-        let package_why = self.package.as_deref().and_then(crate::updating::package_version).and_then(|v| self.glibc_block(&v, None));
-        let can_run = !busy && !up_to_date && (!native || self.package.is_some()) && package_why.is_none();
-        let update_label = match (&plain, busy) {
-            (_, true) => t!("Updating").to_string(),
-            (Some(crate::updating::PlainUpdate::To(v)), _) => t!("Update to {version}", version = v),
-            (Some(crate::updating::PlainUpdate::UpToDate), _) => t!("Up to date").to_string(),
-            _ => t!("Update SENTIENT").to_string(),
-        };
-        let outcome = match job.state() {
-            JobState::Done(m) => Some((Tone::Good, m.clone())),
-            JobState::Failed(m) => Some((Tone::Bad, m.clone())),
-            _ => None,
-        };
-
-        let show_other = self.show_other || busy || outcome.is_some() || self.package.is_some();
-        page.when(show_other, |page| page.child(
-            ui::panel(&theme)
-                .child(div().font_weight(FontWeight::MEDIUM).child(t!("Other version or package")))
-                .child(ui::fact(&theme, if record.engine == Engine::Docker { t!("Running version") } else { t!("Installed version") }, self.shown().unwrap_or_default()))
-                .when_some(self.picker(&theme, &self.installed(), record.engine == Engine::Docker, busy, cx), |panel, picker| panel.child(picker))
-                .when(!self.has_list(), |panel| panel.child({
-                    let u = self.updates.read(cx);
-                    let offer = u.sentient().cloned();
-                    let looking = u.checking && u.found.is_none();
-                    let error = u.found.as_ref().and_then(|f| f.sentient.as_ref().err().cloned());
-                    let docker = record.engine == Engine::Docker;
-                    match (offer, looking, error) {
-                        (_, true, _) => div().text_sm().text_color(theme.muted_foreground).child(t!("Looking for a newer SENTIENT online…")).into_any_element(),
-                        (None, _, Some(e)) => div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(if native { t!("{error} Choose a package folder instead.", error = e) } else { e })
-                            .into_any_element(),
-                        (None, _, None) => div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(t!("No newer SENTIENT on the {channel} channel.", channel = crate::i18n::tr_dyn(u.prefs.channel.label())))
-                            .into_any_element(),
-                        (Some(o), _, _) => {
-                            let (tag, version) = (o.tag.clone(), o.version.clone());
-                            let build = o.licence_build();
-                            let offer_pill = licence_gate::pill(&theme, &self.licence_read(), &build);
-                            let unpublished = o.blocker().filter(|_| docker).or_else(|| self.glibc_block(&o.version, o.min_glibc.as_deref()));
-                            v_flex()
-                                .gap_2()
-                                .child(
-                                    h_flex()
-                                        .gap(crate::ui::button_gap())
-                                        .items_center()
-                                        .child(
-                                            crate::ui::button("download-latest")
-                                                .primary()
-                                                .label(t!("Update to {version}", version = version))
-                                                .disabled(busy || unpublished.is_some())
-                                                .on_click(cx.listener(move |this, _, window, cx| {
-                                                    let (v, t) = (version.clone(), tag.clone());
-                                                    let go = this.runs(move |p, cx| if docker { p.run_docker_to(v.clone(), cx) } else { p.run_download(t.clone(), cx) }, cx);
-                                                    this.gated(version.clone(), build.clone(), false, go, window, cx);
-                                                })),
-                                        )
-                                        .child(offer_pill)
-                                        .child(div().text_sm().text_color(theme.muted_foreground).child(if let Some(why) = unpublished.clone() {
-                                            why
-                                        } else if docker {
-                                            pulls(&o.version, &o.date)
-                                        } else {
-                                            downloaded(&o.date)
-                                        })),
-                                )
-                                .when(!o.notes.is_empty(), |c| {
-                                    c.child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(o.notes.clone()))
-                                })
-                                .into_any_element()
-                        }
-                    }
-                }))
-                .when(native, |panel| {
-                    panel.child(
-                        h_flex()
-                            .gap(crate::ui::button_gap())
-                            .items_center()
-                            .child(
-                                crate::ui::button("choose")
-                                    .outline()
-                                    .label(t!("Update from a file"))
-                                    .disabled(busy)
-                                    .on_click(cx.listener(|this, _, _, cx| this.choose_package(cx))),
-                            )
-                            .child(div().text_sm().text_color(theme.muted_foreground).child(
-                                self.package
-                                    .as_ref()
-                                    .map(|p| p.display().to_string())
-                                    .unwrap_or_else(|| t!("The folder of the new SENTIENT package").into()),
-                            )),
-                    )
-                })
-                .when(native && cfg!(windows), |panel| {
-                    panel.child(div().text_sm().text_color(theme.muted_foreground).child(
-                        t!("SENTIENT stops while it updates. The database is copied first, the new version's database changes are tried out before they are made, and if anything fails the previous version is put back and started."),
-                    ))
-                })
-                .child(
-                    ui::switch_row("accept-breaking", t!("Accept breaking changes (only after reading what the update reports)"), self.accept_breaking, busy, None, cx.listener(|this, value: &bool, _, cx| {
-                            this.accept_breaking = *value;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    h_flex()
-                        .gap(crate::ui::button_gap())
-                        .items_center()
-                        .child(
-                            crate::ui::button("update")
-                                .primary()
-                                .label(update_label)
-                                .disabled(!can_run)
-                                .on_click(cx.listener(|this, _, window, cx| this.gate_run(window, cx))),
-                        )
-                        .when_some(package_why, |r, why| r.child(div().min_w_0().text_sm().text_color(theme.muted_foreground).child(why))),
-                ),
-        ))
-        .child({
+        let busy = self.job.read(cx).is_running();
+        page.child({
             let point = match &self.rollback {
                 Some(Ok(Some(p))) => Some(p.clone()),
                 _ => None,
@@ -1322,11 +1147,11 @@ impl Render for UpdatePage {
                         t!("Everything written since that update is no longer in use after the roll back: SENTIENT goes back to the database copied just before it. The current database is kept aside until you remove it."),
                     ))
                 })
-                .child(
-                    h_flex().child(
+                .children(
+                    ui::card_actions(
+                        &theme,
                         crate::ui::button("rollback")
                             .danger()
-                            .outline()
                             .label(t!("Roll back last update"))
                             .disabled(busy || point.is_none())
                             .on_click(cx.listener(|this, _, window, cx| this.confirm_rollback(window, cx))),
@@ -1335,6 +1160,24 @@ impl Render for UpdatePage {
         })
         
     }
+}
+
+/// Going back to an older SENTIENT: what happens.
+pub(crate) fn older_text(installed: &str, version: &str) -> String {
+    t!(
+        "SENTIENT {version} is older than {installed}, the version installed here. It is installed like an update: \
+         the database is copied first, then {version} checks the database before anything changes. \
+         If a newer version already changed the database ({installed} has database changes {version} does not know), \
+         that check refuses and nothing is changed: {installed} keeps running. Going back is possible only between \
+         versions with the same database.",
+        version = version,
+        installed = installed
+    )
+}
+
+fn first_upper(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 /// What the update channel says about SENTIENT, for its product line.
@@ -1360,34 +1203,176 @@ pub(crate) fn sentient_summary(installed: &str, state: Offered, manager_first: b
     }
 }
 
-/// A product line: logo, name, what is known; the caller adds its label and
-/// buttons on the right. Shared by this computer's and a server's Update.
-pub(crate) fn product_row(theme: &gpui_kit::component::Theme, highlight: bool, logo: ui::Product, title: impl Into<SharedString>, sub: String) -> Div {
-    product_row_noted(theme, highlight, logo, title, sub, None)
+/// A product on the Update pages (this computer's and a server's): its
+/// icon, name and state, what is known over the card's width, and its
+/// buttons at the foot's right end, Update last.
+pub(crate) struct ProductRow {
+    logo: ui::Product,
+    title: SharedString,
+    highlight: bool,
+    /// What is known, then quiet lines under it.
+    lines: Vec<String>,
+    pills: Vec<AnyElement>,
+    buttons: Vec<AnyElement>,
+    /// Update: after every other button.
+    primary: Option<AnyElement>,
 }
 
-/// [`product_row`] with a quiet line under what is known (the SENTIENT
-/// row's licence when no update is offered).
-pub(crate) fn product_row_noted(theme: &gpui_kit::component::Theme, highlight: bool, logo: ui::Product, title: impl Into<SharedString>, sub: String, note: Option<String>) -> Div {
-    h_flex()
-        .flex_wrap()
-        .gap(crate::ui::button_gap())
-        .p_3()
-        .items_center()
-        .rounded(theme.radius)
-        .bg(theme.background)
-        .border_1()
-        .border_color(if highlight { theme.primary } else { theme.border })
-        .child(ui::product_logo(logo, 30.))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w(px(220.))
-                .gap_0p5()
-                .child(div().font_weight(FontWeight::MEDIUM).child(title.into()))
-                .child(div().text_sm().text_color(theme.muted_foreground).child(sub))
-                .when_some(note, |c, n| c.child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(n))),
-        )
+impl ProductRow {
+    pub fn new(highlight: bool, logo: ui::Product, title: impl Into<SharedString>, about: String) -> Self {
+        Self { logo, title: title.into(), highlight, lines: vec![about], pills: Vec::new(), buttons: Vec::new(), primary: None }
+    }
+    pub fn line(mut self, text: impl Into<String>) -> Self {
+        self.lines.push(text.into());
+        self
+    }
+    pub fn pill(mut self, pill: impl IntoElement) -> Self {
+        self.pills.push(pill.into_any_element());
+        self
+    }
+    pub fn button(mut self, b: impl IntoElement) -> Self {
+        self.buttons.push(b.into_any_element());
+        self
+    }
+    pub fn primary(mut self, b: impl IntoElement) -> Self {
+        self.primary = Some(b.into_any_element());
+        self
+    }
+    pub fn build(self, theme: &gpui_kit::component::Theme) -> Div {
+        let Self { logo, title, highlight, lines, pills, mut buttons, primary } = self;
+        buttons.extend(primary);
+        ui::panel(theme)
+            .gap_2()
+            .when(highlight, |p| p.border_color(theme.primary))
+            .child(h_flex().gap_2().flex_wrap().items_center().child(ui::product_logo(logo, 24.)).child(div().font_weight(FontWeight::MEDIUM).child(title)).children(pills))
+            .children(lines.into_iter().filter(|l| !l.is_empty()).map(|l| ui::muted_line(theme, l, None)))
+            .when(!buttons.is_empty(), |p| p.children(ui::card_buttons(theme, buttons)))
+    }
+}
+
+/// "Other version": the published versions as a menu, the same for every
+/// product, here and on a server. While the list is read the button turns;
+/// a list that could not be read says why in its tooltip and is asked for
+/// again with a click. `file`: the last entry, "Update from a file".
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn version_menu(
+    key: &'static str,
+    id: SharedString,
+    list: VersionList,
+    busy: bool,
+    pick: Rc<dyn Fn(String, &mut Window, &mut App)>,
+    file: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    again: Rc<dyn Fn(&mut App)>,
+) -> AnyElement {
+    let button = crate::ui::button(id).outline().label(t!("Other version"));
+    let items = match list {
+        VersionList::Loading if file.is_none() => return button.loading(true).disabled(true).into_any_element(),
+        VersionList::Failed(why) if file.is_none() => return button.icon(IconName::TriangleAlert).tooltip(why).on_click(move |_, _, cx| again(cx)).into_any_element(),
+        VersionList::Got(v) => v,
+        _ => Vec::new(),
+    };
+    if items.is_empty() && file.is_none() {
+        return button.disabled(true).tooltip(t!("No other version is published.")).into_any_element();
+    }
+    crate::ui::fitted_dropdown(key, button.dropdown_caret(true).disabled(busy), move |menu, _, _| {
+        let mut menu = menu;
+        for (version, label, off) in &items {
+            let (pick, v) = (pick.clone(), version.clone());
+            menu = menu.item(PopupMenuItem::new(label.clone()).disabled(*off).on_click(move |_, window, cx| pick(v.clone(), window, cx)));
+        }
+        if let Some(file) = &file {
+            let file = file.clone();
+            if !items.is_empty() {
+                menu = menu.separator();
+            }
+            menu = menu.item(PopupMenuItem::new(t!("Update from a file")).on_click(move |_, window, cx| file(window, cx)));
+        }
+        menu
+    })
+}
+
+/// What [`version_menu`] lists.
+pub(crate) enum VersionList {
+    Loading,
+    Failed(String),
+    /// (version, label, off)
+    Got(Vec<(String, String, bool)>),
+}
+
+/// The picked version before anything happens: from what to what, what it
+/// does, whether the licence covers it, and the button that starts it.
+pub(crate) struct VersionAsk {
+    pub product: ui::Product,
+    pub name: SharedString,
+    pub from: String,
+    pub to: String,
+    pub about: String,
+    /// The licence's word on it.
+    pub pill: Option<(Tone, SharedString)>,
+    /// Why it cannot run here: the button is off.
+    pub why: Option<String>,
+    /// "Accept breaking changes" is offered.
+    pub breaking: bool,
+    pub ok: SharedString,
+    /// Gets "Accept breaking changes".
+    pub go: Rc<dyn Fn(bool, &mut Window, &mut App)>,
+}
+
+pub(crate) fn open_version_dialog(ask: VersionAsk, cx: &mut App) {
+    let title = format!("{}: {}", ask.name, t!("Other version"));
+    let view = cx.new(|_| VersionDialog { ask, accept: false });
+    let footer = cx.new(|_| VersionFooter { dialog: view.clone() });
+    crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 560., icon: Some(Icon::new(IconName::RefreshCw)), on_close: None }, cx);
+    crate::modal::set_footer(footer.into(), cx);
+}
+
+struct VersionDialog {
+    ask: VersionAsk,
+    accept: bool,
+}
+
+impl Render for VersionDialog {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let a = &self.ask;
+        v_flex()
+            .gap_3()
+            .child(ui::fact(&theme, t!("From"), a.from.clone()))
+            .child(h_flex().gap_2().items_center().flex_wrap().child(ui::fact(&theme, t!("To"), a.to.clone())).children(a.pill.clone().map(|(tone, text)| ui::pill(&theme, tone, text))))
+            .when(!a.about.is_empty(), |c| c.child(ui::muted_line(&theme, a.about.clone(), None)))
+            .children(a.why.clone().map(|w| ui::outcome(&theme, Tone::Warn, w)))
+            .when(a.breaking && a.why.is_none(), |c| {
+                c.child(ui::switch_row("version-accept-breaking", t!("Accept breaking changes (only after reading what the update reports)"), self.accept, false, None, cx.listener(|d, v: &bool, _, cx| {
+                    d.accept = *v;
+                    cx.notify();
+                })))
+            })
+    }
+}
+
+struct VersionFooter {
+    dialog: Entity<VersionDialog>,
+}
+
+impl Render for VersionFooter {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let d = self.dialog.read(cx);
+        let (off, ok, go, dialog) = (d.ask.why.is_some(), d.ask.ok.clone(), d.ask.go.clone(), self.dialog.clone());
+        ui::button_row(vec![
+            crate::ui::button("version-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx)).into_any_element(),
+            crate::ui::button("version-go")
+                .primary()
+                .label(ok)
+                .disabled(off)
+                .on_click(move |_, window, cx| {
+                    let accept = dialog.read(cx).accept;
+                    crate::modal::close(cx);
+                    go(accept, window, cx);
+                })
+                .into_any_element(),
+        ])
+        .justify_end()
+    }
 }
 
 /// "What's new" in a dialog: every version between the installed one and the

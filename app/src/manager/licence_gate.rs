@@ -69,13 +69,19 @@ pub fn known(key: &str, read_without_sign_in: Option<&Licence>) -> LicenceRead {
 
 /// The label beside an offered version.
 pub fn pill(theme: &gpui_kit::component::Theme, read: &LicenceRead, build: &str) -> Div {
+    let (tone, text) = pill_of(read, build);
+    ui::pill(theme, tone, text)
+}
+
+/// The label's colour and words.
+pub fn pill_of(read: &LicenceRead, build: &str) -> (Tone, SharedString) {
     let c = licence_version::coverage(read, build);
     let tone = match c {
         Coverage::Covered => Tone::Good,
         Coverage::NeedsNew => Tone::Warn,
         Coverage::NoLicence | Coverage::NotChecked => Tone::Neutral,
     };
-    ui::pill(theme, tone, crate::i18n::tr_dyn(c.label()))
+    (tone, crate::i18n::tr_dyn(c.label()).into())
 }
 
 /// The label's words after a version in a menu ("4.5.0.1 · Needs a new
