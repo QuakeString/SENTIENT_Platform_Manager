@@ -371,7 +371,7 @@ pub fn debug_facts() -> Option<ServerFacts> {
             disk_free: Some(182_000_000_000),
             mem_total: Some(16_000_000_000),
             native_checks: vec![
-                row("windows", "Windows version", "pass", "Build 19045 supports WSL2."),
+                row("windows", "Windows version", "pass", "Build 19045"),
                 row("admin", "Administrator", "pass", "Running elevated."),
                 row("disk", "Disk space", "pass", "182 GB free on C:."),
                 row("ports", "Ports", "pass", "8080, 1883, 5683, 5432 are free."),

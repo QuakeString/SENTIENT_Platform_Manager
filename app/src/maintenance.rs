@@ -222,7 +222,7 @@ impl Maintenance {
                     }
                     #[cfg(debug_assertions)]
                     if let Ok(v) = std::env::var("SPM_DEBUG_GATEWAY_OFFER") {
-                        let o = sentient_installer_core::gateway::Offer { version: v, date: "2026-11-17".into(), notes: String::new(), page: String::new(), installer: None, checksum: None, packages: Vec::new(), deltas: Vec::new(), sums: None, image_missing: false };
+                        let o = sentient_installer_core::gateway::Offer { version: v, date: "2026-11-17".into(), notes: String::new(), page: String::new(), installer: None, checksum: None, packages: Vec::new(), deltas: Vec::new(), sums: None, image_missing: false, local: None };
                         return gateways_update(&l, o);
                     }
                     let o = sentient_installer_core::gateway::newest(crate::updates::Prefs::load().channel).ok().flatten()?;
@@ -306,17 +306,17 @@ impl Maintenance {
             let this = this.clone();
             let (title, text, ok) = match action {
                 Action::Repair => (
-                    t!("Repair SENTIENT?"),
+                    t!("Repair SENTIENT"),
                     t!("The services are re-registered and SENTIENT is restarted. Data and settings are kept."),
                     t!("Repair"),
                 ),
                 _ if keep => (
-                    t!("Uninstall SENTIENT?"),
+                    t!("Uninstall SENTIENT"),
                     t!("SENTIENT is removed. The database is kept. The Platform Manager stays."),
                     t!("Uninstall"),
                 ),
                 _ => (
-                    t!("Uninstall SENTIENT and delete its data?"),
+                    t!("Uninstall SENTIENT and delete its data"),
                     t!("SENTIENT, PostgreSQL and every database are removed. This can't be undone. The Platform Manager stays."),
                     t!("Delete everything"),
                 ),
@@ -712,13 +712,13 @@ impl Maintenance {
             h_flex()
                 .gap(crate::ui::button_gap())
                 .justify_end()
+                .child(crate::ui::probed(crate::ui::button("close").outline().label(t!("Close")).on_click(|_, window, _| window.remove_window())))
                 .child(crate::ui::probed(crate::ui::button("update").primary().label(self.update_label()).disabled(nothing).on_click(cx.listener(|this, _, _, cx| {
                     if !this.manager_tickable() {
                         this.tick_manager = false;
                     }
                     this.run_update(cx);
                 }))))
-                .child(crate::ui::probed(crate::ui::button("close").outline().label(t!("Close")).on_click(|_, window, _| window.remove_window())))
                 .into_any_element(),
         );
         out.push(self.other_choices(theme, cx).into_any_element());
@@ -893,7 +893,7 @@ impl Maintenance {
     /// Repair and Uninstall, as before.
     fn action_screen(&self, theme: &gpui_kit::component::Theme, action: Action, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let _ = theme;
-        let close = crate::ui::button("close").primary().label(t!("Close")).on_click(|_, window, _| window.remove_window()).into_any_element();
+        let close = crate::ui::button("close").outline().label(t!("Close")).on_click(|_, window, _| window.remove_window()).into_any_element();
         vec![crate::manager::jobview::JobView::new("maint-action", action.title(), &self.job).actions([close]).render(cx).into_any_element()]
     }
 }

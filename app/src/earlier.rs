@@ -376,17 +376,13 @@ impl EarlierPage {
     fn confirm(&self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let can_backup = self.found.no_backup.is_none();
         vec![
-            div().text_size(px(19.)).font_weight(FontWeight::MEDIUM).child(t!("Remove the earlier install?")).into_any_element(),
+            div().text_size(px(19.)).font_weight(FontWeight::MEDIUM).child(t!("Remove the earlier install")).into_any_element(),
             div().text_color(theme.muted_foreground).child(t!("This will be deleted from this computer and cannot be undone:")).into_any_element(),
             self.found_list(theme).into_any_element(),
             v_flex()
                 .gap_1()
                 .child(
-                    Checkbox::new("backup-first")
-                        .label(t!("Save a backup first"))
-                        .checked(self.backup_first && can_backup)
-                        .disabled(!can_backup)
-                        .on_change(cx.listener(|this, v: &bool, _, cx| {
+                    ui::switch_row("backup-first", t!("Save a backup first"), self.backup_first && can_backup, !can_backup, None, cx.listener(|this, v: &bool, _, cx| {
                             this.backup_first = *v;
                             cx.notify();
                         })),
@@ -426,13 +422,7 @@ impl EarlierPage {
                 cx.notify();
             }))))
             .child(crate::ui::probed(
-                crate::ui::button("remove-fresh")
-                    .danger()
-                    
-                    
-                    .label(t!("Remove and install fresh"))
-                    .disabled(!self.understood)
-                    .on_click(cx.listener(|this, _, _, cx| this.start(Run::Remove, cx))),
+                crate::modal::danger_confirm(theme, "remove-fresh", t!("Remove and install fresh"), self.understood, cx.listener(|this, _, _, cx| this.start(Run::Remove, cx))),
             ))
     }
 

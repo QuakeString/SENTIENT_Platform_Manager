@@ -965,7 +965,7 @@ impl Render for Details {
 pub fn confirm_restart(name: &str, window: &mut Window, cx: &mut App, go: Rc<dyn Fn(&mut App)>) {
     let name = name.to_string();
     crate::modal::alert(window, cx, move |d, _, _| {
-        d.title(t!("Restart {name}?", name = name))
+        d.title(t!("Restart {name}", name = name))
             .description(t!("The whole server restarts. SENTIENT and its database stop and come back by themselves, usually within 2 minutes. Devices keep their data and send it again once SENTIENT is back.\n\nThe connection to this server returns automatically."))
             .ok_text(t!("Restart server"))
             .on_ok(move |_, _, cx| {
@@ -980,7 +980,7 @@ pub fn confirm_shutdown(name: &str, window: &mut Window, cx: &mut App, go: Rc<dy
     let name = name.to_string();
     let view = cx.new(|cx| ShutdownBody::new(name.clone(), window, cx));
     let footer = cx.new(|cx| ShutdownFooter { _o: cx.observe(&view, |_, _, cx| cx.notify()), body: view.clone(), go });
-    crate::modal::open(crate::modal::Modal { title: t!("Shut down {name}?", name = name).into(), body: view.into(), width: 520., icon: Some(Icon::new(IconName::TriangleAlert)), on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: t!("Shut down {name}", name = name).into(), body: view.into(), width: 520., icon: Some(Icon::new(IconName::TriangleAlert)), on_close: None }, cx);
     crate::modal::set_footer(footer.into(), cx);
 }
 
@@ -1049,17 +1049,10 @@ impl Render for ShutdownFooter {
             .gap(ui::button_gap())
             .justify_end()
             .child(ui::probed(ui::button("srv-shutdown-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
-            // The solid red action once the name is typed (the toolkit's
-            // danger variant is a pale tint that reads as disabled).
-            .child(ui::probed(if ok {
-                crate::modal::danger_button(cx.theme(), "srv-shutdown-go", t!("Shut down server").into(), move |_, _, cx| {
-                    crate::modal::close(cx);
-                    go(cx);
-                })
-                .into_any_element()
-            } else {
-                ui::button("srv-shutdown-go").danger().label(t!("Shut down server")).disabled(true).into_any_element()
-            }))
+            .child(ui::probed(crate::modal::danger_confirm(cx.theme(), "srv-shutdown-go", t!("Shut down server"), ok, move |_, _, cx| {
+                crate::modal::close(cx);
+                go(cx);
+            })))
     }
 }
 

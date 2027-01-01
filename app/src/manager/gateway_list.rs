@@ -131,6 +131,8 @@ pub(crate) fn card(theme: &gpui_kit::component::Theme, l: &List, offer: Option<&
             .child(h_flex().gap_1p5().flex_wrap().children(pills(theme, i)))
             .child(
                 h_flex()
+                    // A second line in a narrow window: at the right too.
+                    .ml_auto()
                     .gap(ui::button_gap())
                     .items_center()
                     .flex_shrink_0()
@@ -151,7 +153,7 @@ pub(crate) fn card(theme: &gpui_kit::component::Theme, l: &List, offer: Option<&
     ui::panel(theme).p_0().gap_0().children(rows).child(
         h_flex()
             .gap_3()
-            .flex_wrap()
+            .flex_wrap().justify_end()
             .items_center()
             .px(px(16.))
             .py(px(10.))
@@ -178,7 +180,7 @@ pub(crate) fn open_rename(l: &List, item: &Item, on_ok: std::rc::Rc<dyn Fn(Strin
         input.update(cx, |i, cx| i.focus(window, cx));
         Rename { list, id, input, on_ok, _sub: sub }
     });
-    crate::modal::open(crate::modal::Modal { title: format!("{}: {}", t!("Rename"), item.name).into(), body: view.into(), width: 460., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: format!("{}: {}", t!("Rename"), item.name).into(), body: view.into(), width: 460., icon: Some(gpui_kit::component::Icon::empty().path("icons/pencil.svg")), on_close: None }, cx);
 }
 
 struct Rename {
@@ -200,16 +202,14 @@ impl Render for Rename {
             .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Only the name shown here changes.")))
             .child(ui::probed_input(Input::new(&self.input)))
             .when(taken, |b| b.child(ui::outcome(&theme, Tone::Bad, t!("A gateway here already has this name."))))
-            .child(
-                h_flex()
+            .child(crate::modal::buttons(&theme, h_flex()
                     .gap(ui::button_gap())
                     .justify_end()
                     .child(ui::probed(ui::button("gw-rename-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
                     .child(ui::probed(ui::button("gw-rename-ok").primary().label(t!("Rename")).disabled(name.is_empty() || taken).on_click(move |_, _, cx| {
                         crate::modal::close(cx);
                         on_ok(name.clone(), cx);
-                    }))),
-            )
+                    })))))
     }
 }
 

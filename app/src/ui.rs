@@ -88,31 +88,29 @@ pub fn show_error_with(title: impl Into<SharedString>, text: impl Into<SharedStr
             let theme = cx.theme().clone();
             let (head, detail) = crate::remote::split_failure(&self.0);
             let copy = self.0.to_string();
-            let again = retry_label(&self.0, t!("Retry"));
+            let again = retry_label(&self.0, t!("Try again"));
             gpui_kit::component::v_flex()
                 .gap_3()
                 .child(div().text_sm().child(head))
                 .when_some(detail.filter(|d| !d.trim().is_empty()), |c, d| {
                     c.child(scroll_y(div().id("error-detail").max_h(px(300.)).p_2().rounded(theme.radius).bg(theme.muted).font_family(theme.mono_font_family.clone()).text_size(px(12.5)).child(d.trim().to_string())))
                 })
-                .child(
-                    gpui_kit::component::h_flex()
+                .child(crate::modal::buttons(&theme, gpui_kit::component::h_flex()
                         .gap(crate::ui::button_gap())
                         .justify_end()
                         .child(crate::ui::probed(button("error-copy").outline().label(t!("Copy")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone())))))
+                        .child(crate::ui::probed(button("error-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
                         .when_some(self.1.clone(), |r, retry| {
-                            r.child(crate::ui::probed(button("error-retry").outline().label(again).on_click(move |_, _, cx| {
+                            r.child(crate::ui::probed(button("error-retry").primary().label(again).on_click(move |_, _, cx| {
                                 crate::modal::close(cx);
                                 retry(cx);
                             })))
-                        })
-                        .child(crate::ui::probed(button("error-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx)))),
-                )
+                        })))
         }
     }
     let text = text.into();
     let view = cx.new(|_| ErrorBody(text, retry));
-    crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 560., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 560., icon: Some(gpui_kit::component::Icon::new(gpui_kit::component::IconName::TriangleAlert)), on_close: None }, cx);
 }
 
 /// What finished, in the shared dialog: the message as plain lines (a
@@ -127,7 +125,7 @@ pub fn show_info(title: impl Into<SharedString>, text: impl Into<SharedString>, 
                 .gap_3()
                 .child(outcome(&theme, Tone::Good, info_lines(&self.0).0))
                 .children(info_lines(&self.0).1.map(|rest| div().text_sm().child(rest)))
-                .child(gpui_kit::component::h_flex().justify_end().child(button("info-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
+                .child(crate::modal::buttons(&theme, gpui_kit::component::h_flex().justify_end().child(button("info-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx)))))
         }
     }
     let view = cx.new(|_| InfoBody(text.into()));
@@ -263,25 +261,28 @@ pub fn panel(theme: &Theme) -> Div {
 pub type ScrollPage = gpui_kit::component::scroll::Scrollable<Stateful<Div>>;
 
 pub fn page(theme: &Theme, title: &'static str, summary: &'static str) -> ScrollPage {
-    v_flex()
-        .id("page")
-        .flex_1()
-        .min_w_0()
-        .h_full()
-        .overflow_y_scrollbar()
-        // The page: PAGE_PAD all round, GAP between blocks, a 22 px title
-        // with its line of text as one block.
-        .p(px(PAGE_PAD))
-        .gap(px(GAP))
-        .bg(theme.muted)
+    page_with(theme, title, summary, div())
+}
+
+/// Every page's first line: the title, what the page is about behind its
+/// (i), and the page's actions at the right end, all on one centre line.
+pub fn page_title(title: &'static str, about: impl Into<SharedString>, actions: impl IntoElement) -> Div {
+    let about: SharedString = about.into();
+    h_flex()
+        .w_full()
+        .min_h(px(32.))
+        .gap_3()
+        .items_center()
         .child(
-            v_flex()
-                .gap_0p5()
-                .min_h(px(32.))
-                .justify_center()
-                .child(div().text_size(px(22.)).font_weight(FontWeight::MEDIUM).child(title))
-                .when(!summary.is_empty(), |c| c.child(div().text_sm().text_color(theme.muted_foreground).child(summary))),
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(6.))
+                .items_center()
+                .child(div().text_size(px(22.)).line_height(px(30.)).font_weight(FontWeight::MEDIUM).child(title))
+                .when(!about.is_empty(), |r| r.child(info("page-about".into(), about))),
         )
+        .child(actions)
 }
 
 /// A page with a title row of its own (a sub-page's [`back_title`]).
@@ -292,21 +293,7 @@ pub fn page_headed(theme: &Theme, head: impl IntoElement) -> ScrollPage {
 /// A page whose title row ends with an action (the remote pages' Read
 /// again), in the same place on every page.
 pub fn page_with(theme: &Theme, title: &'static str, summary: &'static str, action: impl IntoElement) -> ScrollPage {
-    page_headed(
-        theme,
-        h_flex()
-            .gap_3()
-            .items_start()
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(div().text_size(px(22.)).font_weight(FontWeight::MEDIUM).child(title))
-                    .when(!summary.is_empty(), |c| c.child(div().text_sm().text_color(theme.muted_foreground).child(summary))),
-            )
-            .child(action),
-    )
+    page_headed(theme, page_title(title, summary, action))
 }
 
 /// The title's line on a sub-page with a back button (back_title): the
@@ -315,10 +302,10 @@ pub const BACK_TITLE_LINE: f32 = 30.;
 
 /// A sub-page's header (Move data to another disk, Restore): an icon back
 /// button on the page's content edge, centred on the title's line, then
-/// the 22 px title, and `sub` (the instance, the backup) under the title
-/// text, never under the button.
+/// the 22 px title, and `sub` (the instance, the backup) behind the (i)
+/// beside it, as on every page ([`page_title`]).
 pub fn back_title(
-    theme: &Theme,
+    _theme: &Theme,
     id: &'static str,
     title: impl Into<SharedString>,
     sub: impl Into<SharedString>,
@@ -345,10 +332,11 @@ pub fn back_title(
                 .child(div().relative().child(back).child(layout_probe("back-button"))),
         )
         .child(
-            v_flex()
+            h_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap(px(6.))
+                .items_center()
                 .child(
                     div()
                         .relative()
@@ -358,9 +346,7 @@ pub fn back_title(
                         .child(title.into())
                         .child(layout_probe("page-title-line")),
                 )
-                .when(!sub.is_empty(), |c| {
-                    c.child(div().relative().text_sm().text_color(theme.muted_foreground).child(sub).child(layout_probe("page-subtitle")))
-                }),
+                .when(!sub.is_empty(), |c| c.child(info("page-about".into(), sub))),
         )
 }
 
@@ -556,6 +542,28 @@ pub fn product_head(product: Product, name: impl Into<SharedString>, pill: Optio
         .child(product_logo(product, 24.))
         .child(div().min_w_0().font_weight(FontWeight::MEDIUM).child(name.into()))
         .children(pill.map(|p| p.flex_shrink_0()))
+}
+
+/// A yes/no: what it does on the left, its switch at the row's right end.
+/// On always means that the thing named happens. (A tick box is only for
+/// picking several from a list, and for accepting a text.)
+pub fn switch_row(id: impl Into<SharedString>, label: impl Into<SharedString>, on: bool, disabled: bool, help: Option<SharedString>, on_click: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Div {
+    use gpui_kit::component::Disableable as _;
+    let id: SharedString = id.into();
+    h_flex()
+        .w_full()
+        .gap_3()
+        .items_center()
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .items_center()
+                .child(div().min_w_0().flex_shrink(1.).text_sm().when(disabled, |d| d.opacity(0.6)).child(label.into()))
+                .children(help.map(|h| info(SharedString::from(format!("{id}-help")), h))),
+        )
+        .child(div().relative().flex_shrink_0().child(gpui_kit::component::switch::Switch::new(id).checked(on).disabled(disabled).on_click(on_click)).child(layout_probe("row-switch")))
 }
 
 /// One muted line that wraps, its (i) after it.
@@ -767,7 +775,8 @@ pub fn not_installed_with(theme: &Theme, more: Option<Div>) -> Div {
 /// below its label or runs out of its card (each reports its bounds to the
 /// layout probe).
 pub fn button_row(buttons: Vec<AnyElement>) -> Div {
-    button_group(buttons).flex_wrap()
+    // A wrapped line ends at the right too.
+    button_group(buttons).flex_wrap().justify_end()
 }
 
 /// Buttons side by side on one line, theme::BUTTON_GAP apart, centred on
@@ -798,6 +807,14 @@ pub fn probed(b: impl IntoElement) -> Div {
 /// its centre beside the controls in its row (tests/layout/rows.py).
 pub fn probed_input(input: impl IntoElement) -> Div {
     div().relative().child(input).child(layout_probe("field"))
+}
+
+/// Something that could not be read: what, in one sentence, why under it,
+/// and Try again at the right. The same everywhere (amber: nothing is
+/// broken by it).
+pub fn load_error(theme: &Theme, what: impl Into<String>, why: &str, again: impl IntoElement) -> Div {
+    let (what, why) = (what.into(), why.trim().to_string());
+    notice_with(theme, Tone::Warn, if why.is_empty() { what } else { format!("{what}\n{why}") }, Some(again.into_any_element()))
 }
 
 /// A page's own notice, directly in the page (never inside a card): an
@@ -835,7 +852,7 @@ pub fn notice_with(theme: &Theme, tone: Tone, text: impl Into<SharedString>, mut
                 .child(div().font_weight(FontWeight::MEDIUM).child(head))
                 .children(rest.into_iter().map(|l| div().child(l)))
                 // Narrow: the action goes under the text, not beside it.
-                .when(narrow() && action.is_some(), |c| c.child(gpui_kit::component::h_flex().mt_2().children(action.take()))),
+                .when(narrow() && action.is_some(), |c| c.child(gpui_kit::component::h_flex().mt_2().justify_end().children(action.take()))),
         )
         .children(action)
 }
@@ -843,26 +860,29 @@ pub fn notice_with(theme: &Theme, tone: Tone, text: impl Into<SharedString>, mut
 /// The result of a job: like a pill in colour, but a block that wraps, one
 /// row per line, for messages longer than a word or two.
 pub fn outcome(theme: &Theme, tone: Tone, text: impl Into<SharedString>) -> Div {
-    let (bg, fg) = match tone {
-        Tone::Good => (theme.success, theme.success_foreground),
-        Tone::Warn => (theme.warning, theme.warning_foreground),
+    use gpui_kit::component::IconName;
+    let (bg, fg, icon) = match tone {
+        Tone::Good => (theme.success, theme.success_foreground, IconName::CircleCheck),
+        Tone::Warn => (theme.warning, theme.warning_foreground, IconName::TriangleAlert),
         // Soft like the others: a red tint with red text.
-        Tone::Bad => (theme.danger.opacity(0.14), theme.danger),
-        Tone::Neutral => (theme.secondary, theme.secondary_foreground),
+        Tone::Bad => (theme.danger.opacity(0.14), theme.danger, IconName::CircleX),
+        Tone::Neutral => (theme.secondary, theme.secondary_foreground, IconName::Info),
     };
     let text: SharedString = text.into();
     let lines: Vec<String> = text.lines().map(String::from).collect();
-    v_flex()
-        .gap_1()
+    h_flex()
+        .gap_2()
+        .items_start()
         .px_3()
         .py_2()
         .rounded(theme.radius)
         .text_sm()
         .bg(bg)
         .text_color(fg)
-        .children(lines.into_iter().enumerate().map(|(i, line)| {
+        .child(gpui_kit::component::Icon::new(icon).size_4().flex_shrink_0().mt(px(2.)).text_color(fg))
+        .child(v_flex().flex_1().min_w_0().gap_1().children(lines.into_iter().enumerate().map(|(i, line)| {
             div().when(i == 0, |d| d.font_weight(FontWeight::MEDIUM)).child(line)
-        }))
+        })))
 }
 
 pub use crate::maintenance_ops::strip_ansi;
@@ -1634,7 +1654,7 @@ const MENU_MIN_H: f32 = 120.;
 thread_local! {
     /// Where each fitted dropdown's trigger was last painted: top, bottom
     /// and the window's height (logical pixels).
-    static MENU_ROOM: std::cell::RefCell<std::collections::HashMap<&'static str, (f32, f32, f32)>> = Default::default();
+    static MENU_ROOM: std::cell::RefCell<std::collections::HashMap<SharedString, (f32, f32, f32)>> = Default::default();
 }
 
 /// Whether a menu under a trigger at `top`..`bottom` of a `window_h` high
@@ -1652,17 +1672,19 @@ pub fn menu_fit(top: f32, bottom: f32, window_h: f32) -> (bool, f32) {
 /// where there is room and scrolls past [`menu_fit`]'s height. `key` names
 /// the trigger (its place is remembered from the last frame).
 pub fn fitted_dropdown(
-    key: &'static str,
+    key: impl Into<SharedString>,
     trigger: gpui_kit::component::button::Button,
     items: impl Fn(gpui_kit::component::menu::PopupMenu, &mut Window, &mut Context<gpui_kit::component::menu::PopupMenu>) -> gpui_kit::component::menu::PopupMenu + 'static,
 ) -> AnyElement {
     use gpui_kit::base::ElementExt as _;
     use gpui_kit::component::menu::DropdownMenu as _;
-    let fit = |k: &str| MENU_ROOM.with(|m| m.borrow().get(k).copied()).map(|(t, b, h)| menu_fit(t, b, h));
-    let up = fit(key).is_some_and(|(up, _)| up);
+    let key: SharedString = key.into();
+    let fit = |k: &SharedString| MENU_ROOM.with(|m| m.borrow().get(k).copied()).map(|(t, b, h)| menu_fit(t, b, h));
+    let up = fit(&key).is_some_and(|(up, _)| up);
     let anchor = if up { Anchor::BottomLeft } else { Anchor::TopLeft };
+    let k2 = key.clone();
     let menu = trigger.dropdown_menu_with_anchor(anchor, move |menu, window, cx| {
-        let h = fit(key).map(|(_, h)| h).unwrap_or(MENU_MAX_H);
+        let h = fit(&k2).map(|(_, h)| h).unwrap_or(MENU_MAX_H);
         items(menu.max_h(px(h)).scrollable(true), window, cx)
     });
     div()
@@ -1671,7 +1693,7 @@ pub fn fitted_dropdown(
         .child(menu)
         .on_prepaint(move |b, window, _| {
             let room = (b.top().as_f32(), b.bottom().as_f32(), window.viewport_size().height.as_f32());
-            MENU_ROOM.with(|m| m.borrow_mut().insert(key, room));
+            MENU_ROOM.with(|m| m.borrow_mut().insert(key.clone(), room));
             // Drawn for the other side (first frame, the trigger moved): draw
             // again, so the menu opens where there is room.
             if up != menu_fit(room.0, room.1, room.2).0 {
@@ -2435,13 +2457,12 @@ pub fn chips(theme: &Theme, id: &str, items: &[&str], selected: Option<usize>, p
                 .items_center()
                 .justify_center()
                 .px_1()
-                .when(i > 0, |d| d.border_l_1().border_color(theme.input))
                 .text_sm()
                 .whitespace_nowrap()
                 .overflow_hidden()
                 .cursor_pointer()
-                .when(on, |d| d.bg(theme.list_active).text_color(theme.primary).font_weight(FontWeight::MEDIUM))
-                .when(!on, |d| d.text_color(theme.muted_foreground).hover(|d| d.bg(theme.list_hover)))
+                .when(on, |d| d.bg(theme.sidebar_accent).text_color(theme.sidebar_accent_foreground).font_weight(FontWeight::MEDIUM))
+                .when(!on, |d| d.text_color(theme.muted_foreground).hover(|d| d.bg(theme.list_hover).text_color(theme.foreground)))
                 .child(label.to_string())
                 .on_click(move |_, window, cx| pick(i, window, cx))
         }))
@@ -2541,8 +2562,7 @@ pub fn setting_row(theme: &Theme, r: SettingRow, cx: &App) -> Div {
                 .gap(px(6.))
                 .items_center()
                 .min_w_0()
-                .child(div().min_w_0().text_sm().font_weight(FontWeight::MEDIUM).when(r.changed, |d| d.text_color(theme.primary)).child(label.clone()))
-                .when_some(r.help, |d, h| d.child(info(SharedString::from(format!("help-{label}")), h.into())))
+                .child(row_name(theme, label.clone(), r.help, r.changed))
                 .when(r.restart, |d| d.child(restart_pill(cx)))
                 .child(layout_probe("setting-label")),
         )
@@ -2561,11 +2581,22 @@ pub fn setting_row(theme: &Theme, r: SettingRow, cx: &App) -> Div {
         .children(current)
 }
 
+/// A settings row's name with its (i): the same on Platform settings,
+/// Backup, Data locations and the gateway's settings.
+pub fn row_name(theme: &Theme, label: SharedString, help: Option<String>, changed: bool) -> Div {
+    h_flex()
+        .min_w_0()
+        .gap(px(6.))
+        .items_center()
+        .child(div().min_w_0().text_sm().font_weight(FontWeight::MEDIUM).when(changed, |d| d.text_color(theme.primary)).child(label.clone()))
+        .when_some(help, |d, h| d.child(info(SharedString::from(format!("help-{label}")), h.into())))
+}
+
 /// A plain value in a row's control column: body text on the name's line
 /// (a line the standard control height, the text centred in it), its own
 /// height when the row is stacked.
 pub fn row_text(text: impl Into<SharedString>) -> Div {
-    div().when(!stacked(), |d| d.min_h(control_h()).flex().items_center()).text_sm().child(text.into())
+    div().when(!stacked(), |d| d.min_h(control_h()).flex().items_center()).text_sm().child(div().min_w_0().child(text.into()))
 }
 
 /// Something smaller than a control beside one in a row (a Reset link):
@@ -2680,7 +2711,8 @@ pub fn settings_card(theme: &Theme, scroll_id: &'static str, tabs: Div, body: im
         .child(layout_probe("panel"))
         .child(layout_probe("settings-card"))
         .child(tabs)
-        .child(div().id(scroll_id).relative().flex_1().min_h_0().overflow_y_scrollbar().child(layout_probe("page-area")).child(body))
+        // The probe is on the area in view, not in what scrolls inside it.
+        .child(v_flex().relative().flex_1().min_h_0().min_w_0().child(div().id(scroll_id).relative().flex_1().min_h_0().overflow_y_scrollbar().child(body)).child(layout_probe("page-area")))
         .children(bar)
 }
 
@@ -2841,7 +2873,7 @@ pub fn ask_before_leaving(scope: Option<String>, window: &mut Window, cx: &mut A
     crate::modal::alert(window, cx, move |dialog, _, _| {
         let (go, go2, apply, discard) = (go.clone(), go2.clone(), u.apply.clone(), discard.clone());
         let d = dialog
-            .title(t!("Apply your changes first?"))
+            .title(t!("Apply your changes first"))
             .description(text.clone())
             .list(list.clone())
             .cancel_text(t!("Stay"))

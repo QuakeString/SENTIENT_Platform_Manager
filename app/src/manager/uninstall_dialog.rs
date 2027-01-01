@@ -62,7 +62,7 @@ pub fn open(opts: Opts, cx: &mut App) {
         let _ = handle.update(cx, |_, window, cx| {
             let view = cx.new(|cx| UninstallDialog::new(opts, window, cx));
             let footer = cx.new(|cx| Footer { _follow: cx.observe(&view, |_, _, cx| cx.notify()), dialog: view.clone() });
-            crate::modal::open(crate::modal::Modal { title: t!("Uninstall").into(), body: view.into(), width: 640., icon: None, on_close: None }, cx);
+            crate::modal::open(crate::modal::Modal { title: t!("Uninstall").into(), body: view.into(), width: 640., icon: Some(gpui_kit::component::Icon::empty().path("icons/trash.svg")), on_close: None }, cx);
             crate::modal::set_footer(footer.into(), cx);
         });
     });
@@ -253,8 +253,10 @@ impl UninstallDialog {
             .px_3()
             .when(sub, |d| d.pl(px(12. + SUB_INDENT)).bg(theme.secondary))
             .when(i > 0, |d| d.border_t_1().border_color(theme.border))
+            .child(text)
+            .child(dim(div().w(px(ROW_SIZE_W)).flex_shrink_0().pt(px(2.)).text_sm().text_color(theme.muted_foreground).flex().justify_end().child(size)))
             .child(
-                div().w(px(ROW_SWITCH_W)).flex_shrink_0().pt(px(2.)).child(
+                div().w(px(ROW_SWITCH_W)).flex_shrink_0().flex().justify_end().pt(px(2.)).child(
                     Switch::new(SharedString::from(format!("un-sw-{}", key.id())))
                         .checked(on)
                         .disabled(follows || !enabled || !matches!(self.phase, Phase::Choose))
@@ -264,8 +266,6 @@ impl UninstallDialog {
                         })),
                 ),
             )
-            .child(text)
-            .child(dim(div().w(px(ROW_SIZE_W)).flex_shrink_0().pt(px(2.)).text_sm().text_color(theme.muted_foreground).flex().justify_end().child(size)))
     }
 
     fn choose(&mut self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> Div {
@@ -284,10 +284,6 @@ impl UninstallDialog {
                     .px_3()
                     .border_t_1()
                     .border_color(theme.border)
-                    .child(div().w(px(ROW_SWITCH_W)).flex_shrink_0().pt(px(2.)).child(Switch::new("un-sw-forget").checked(on).on_click(cx.listener(|d, v: &bool, _, cx| {
-                        d.forget = *v;
-                        cx.notify();
-                    }))))
                     .child(
                         v_flex()
                             .flex_1()
@@ -296,7 +292,10 @@ impl UninstallDialog {
                             .child(div().font_weight(FontWeight::MEDIUM).child(t!("Remove from Instances")))
                             .child(div().text_xs().text_color(theme.muted_foreground).child(t!("Forget this server and its SSH key here"))),
                     )
-                    .child(div().w(px(ROW_SIZE_W)).flex_shrink_0()),
+                    .child(div().w(px(ROW_SWITCH_W)).flex_shrink_0().flex().justify_end().pt(px(2.)).child(Switch::new("un-sw-forget").checked(on).on_click(cx.listener(|d, v: &bool, _, cx| {
+                        d.forget = *v;
+                        cx.notify();
+                    })))),
             );
         }
         v_flex().gap_1p5().child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t!("Remove"))).child(list)
@@ -348,11 +347,7 @@ impl UninstallDialog {
                     .gap(crate::ui::button_gap())
                     .justify_end()
                     .child(crate::ui::probed(crate::ui::button("un-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
-                    .child(crate::ui::probed(if ok_enabled {
-                        crate::modal::danger_button(theme, "un-remove", label, cx.listener(|d, _, _, cx| d.start(cx))).into_any_element()
-                    } else {
-                        crate::ui::button("un-remove").danger().label(label).disabled(true).into_any_element()
-                    })),
+                    .child(crate::ui::probed(crate::modal::danger_confirm(theme, "un-remove", label, ok_enabled, cx.listener(|d, _, _, cx| d.start(cx))))),
             )
     }
 

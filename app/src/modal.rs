@@ -17,7 +17,7 @@ pub struct Modal {
     pub title: SharedString,
     pub body: AnyView,
     pub width: f32,
-    /// An icon before the title (the mockup's dialogs).
+    /// The icon before the title; None: the plain (i).
     pub icon: Option<gpui_kit::component::Icon>,
     /// Called once when it closes by Escape, the close button or the dim layer.
     pub on_close: Option<std::rc::Rc<dyn Fn(&mut Window, &mut App)>>,
@@ -234,7 +234,7 @@ pub fn layer(window: &mut Window, cx: &mut App, page_left: f32, page_top: f32) -
                 .border_b_1()
                 .border_color(theme.border)
                 .gap_2()
-                .when_some(modal.icon.clone(), |r, i| r.child(i.size_4().text_color(theme.muted_foreground)))
+                .child(modal.icon.clone().unwrap_or_else(|| gpui_kit::component::Icon::new(IconName::Info)).size_4().text_color(theme.muted_foreground))
                 .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child(modal.title.clone()))
                 .when(full.offered, |r| {
                     r.child(
@@ -368,7 +368,13 @@ pub fn alert(window: &mut Window, cx: &mut App, build: impl FnOnce(Alert, &mut W
     let a = build(Alert { title: "".into(), text: "".into(), ok: t!("OK").into(), on_ok: None, cancel: t!("Cancel").into(), secondary: None, no_ok: false, list: Vec::new(), destructive: None }, window, cx);
     let title = a.title.clone();
     let view = cx.new(|_| AlertBody { a });
-    open(Modal { title, body: view.into(), width: 480., icon: None, on_close: None }, cx);
+    open(Modal { title, body: view.into(), width: 480., icon: Some(gpui_kit::component::Icon::new(IconName::TriangleAlert)), on_close: None }, cx);
+}
+
+/// A dialog's buttons at the foot of its body: under a line from edge to
+/// edge, as [`set_footer`]'s bar.
+pub fn buttons(theme: &gpui_kit::component::Theme, row: impl IntoElement) -> Div {
+    div().mx(px(-20.)).px(px(20.)).pt(px(14.)).border_t_1().border_color(theme.border).child(row)
 }
 
 /// A dialog's destructive action: a solid red fill with white text, as tall
@@ -376,6 +382,17 @@ pub fn alert(window: &mut Window, cx: &mut App, build: impl FnOnce(Alert, &mut W
 /// disabled).
 pub fn danger_button(theme: &gpui_kit::component::Theme, id: &'static str, label: SharedString, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
     crate::ui::solid_button(id, label, theme.danger, gpui_kit::white(), on_click)
+}
+
+/// [`danger_button`], or the same button off while something is missing
+/// (the name to type, a choice).
+pub fn danger_confirm(theme: &gpui_kit::component::Theme, id: &'static str, label: impl Into<SharedString>, on: bool, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {
+    use gpui_kit::component::Disableable as _;
+    if on {
+        danger_button(theme, id, label.into(), on_click).into_any_element()
+    } else {
+        crate::ui::button(id).danger().label(label.into()).disabled(true).into_any_element()
+    }
 }
 
 struct AlertBody {
@@ -415,7 +432,8 @@ impl Render for AlertBody {
             .when(!self.a.list.is_empty(), |c| {
                 c.child(v_flex().gap_1().pl_2().children(self.a.list.iter().map(|l| h_flex().gap_2().items_start().text_sm().child("•").child(div().flex_1().min_w_0().child(l.clone())))))
             })
-            .child(
+            .child(buttons(
+                &theme,
                 h_flex()
                     .gap(crate::ui::button_gap())
                     .justify_end()
@@ -427,6 +445,6 @@ impl Render for AlertBody {
                         })))
                     })
                     .when(!self.a.no_ok, |r| r.child(crate::ui::probed(ok))),
-            )
+            ))
     }
 }

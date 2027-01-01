@@ -21,7 +21,7 @@ use crate::licence::{Reading, Target};
 use crate::manager::licence_card;
 use crate::ui::{self, Tone};
 
-/// The page asks the Manager to open Platform settings ("Forgot it?").
+/// The page asks the Manager to open Platform settings ("Reset it in Platform settings.").
 pub struct GoSettings;
 
 fn icon(name: &str) -> Icon {
@@ -448,7 +448,7 @@ impl LicencePage {
             });
             ActionDialog { page, target, name, email: s.email.clone(), act, password, busy: false, error: None, _task: None, _enter }
         });
-        crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 520., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 520., icon: Some(gpui_kit::component::Icon::empty().path("icons/key-round.svg")), on_close: None }, cx);
     }
 
     /// An action finished in its dialog.
@@ -629,21 +629,16 @@ impl Render for ActionDialog {
             .when_some(self.error.clone(), |c, e| c.child(ui::outcome(&theme, Tone::Bad, e)));
         let click = cx.listener(|d, _, _, cx| d.go(cx));
         let ok_button: AnyElement = if danger {
-            let busy = self.busy;
-            ui::solid_button("licence-act-ok", ok.into(), theme.danger, gpui_kit::white(), move |e, w, cx| if !busy { click(e, w, cx) })
-                .when(busy, |b| b.opacity(0.6))
-                .into_any_element()
+            crate::modal::danger_confirm(&theme, "licence-act-ok", ok, !self.busy, click)
         } else {
             ui::button("licence-act-ok").primary().label(ok).disabled(self.busy).on_click(click).into_any_element()
         };
-        body.child(
-            h_flex()
+        body.child(crate::modal::buttons(&theme, h_flex()
                 .gap(crate::ui::button_gap())
                 .justify_end()
                 .pt_1()
                 .child(crate::ui::probed(ui::button("licence-act-cancel").outline().label(t!("Cancel")).disabled(self.busy).on_click(|_, _, cx| crate::modal::close(cx))))
-                .child(crate::ui::probed(ok_button)),
-        )
+                .child(crate::ui::probed(ok_button))))
     }
 }
 
@@ -699,7 +694,7 @@ impl Render for LimitsDialog {
         if first {
             list = list.child(div().text_sm().text_color(theme.muted_foreground).child(t!("SENTIENT reported no limits.")));
         }
-        v_flex().gap_3().child(list).child(h_flex().justify_end().child(ui::button("all-limits-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
+        v_flex().gap_3().child(list).child(crate::modal::buttons(&theme, h_flex().justify_end().child(ui::button("all-limits-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx)))))
     }
 }
 
@@ -801,11 +796,7 @@ impl LicencePage {
             .child(field(t!("Email"), Input::new(&self.email).disabled(self.signing_in).into_any_element()))
             .child(field(t!("Password"), Input::new(&self.password).mask_toggle().disabled(self.signing_in).into_any_element()))
             .child(
-                gpui_kit::component::checkbox::Checkbox::new("licence-remember")
-                    .label(t!("Remember me"))
-                    .checked(self.remember)
-                    .disabled(self.signing_in)
-                    .on_change(cx.listener(|p, v: &bool, _, cx| {
+                ui::switch_row("licence-remember", t!("Remember me"), self.remember, self.signing_in, None, cx.listener(|p, v: &bool, _, cx| {
                         p.remember = *v;
                         cx.notify();
                     })),
@@ -813,24 +804,24 @@ impl LicencePage {
             .when_some(self.sign_in_error.clone(), |c, e| c.child(ui::outcome(theme, Tone::Bad, e)))
             .child(
                 h_flex()
-                    .flex_wrap()
+                    .flex_wrap().justify_end()
                     .gap(crate::ui::button_gap())
                     .items_center()
-                    .child(
-                        div().relative().flex_shrink_0().child(
-                            ui::button("licence-sign-in").primary().label(if self.signing_in { t!("Signing in") } else { t!("Sign in") }).disabled(self.signing_in).on_click(cx.listener(|p, _, window, cx| p.sign_in(window, cx))),
-                        ),
-                    )
-                    .child(div().flex_1())
                     .child(
                         h_flex()
                             .id("licence-forgot")
                             .gap_1()
                             .text_size(px(13.))
                             .text_color(theme.muted_foreground)
-                            .child(t!("Forgot it?"))
-                            .child(div().cursor_pointer().hover(|d| d.text_color(theme.primary)).child(t!("Reset it in Platform settings.")))
+                            .child(t!("Password forgotten:"))
+                            .child(div().cursor_pointer().hover(|d| d.text_color(theme.primary)).child(t!("Reset in Platform settings")))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(GoSettings))),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        div().relative().flex_shrink_0().child(
+                            ui::button("licence-sign-in").primary().label(if self.signing_in { t!("Signing in") } else { t!("Sign in") }).disabled(self.signing_in).on_click(cx.listener(|p, _, window, cx| p.sign_in(window, cx))),
+                        ),
                     ),
             )
     }
@@ -1067,21 +1058,21 @@ impl LicencePage {
                 )
                 .child(
                     h_flex()
-                        .flex_wrap()
+                        .flex_wrap().justify_end()
                         .gap(crate::ui::button_gap())
                         .items_center()
-                        .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Or import a licence key from a file:")))
+                        .child(div().flex_1().text_sm().text_color(theme.muted_foreground).child(t!("Or import a licence key from a file:")))
                         .child(ui::probed(ui::button("licence-import").outline().icon(icon("file")).label(t!("Import key file")).on_click(cx.listener(|p, _, window, cx| p.choose_key_file(window, cx))))),
                 )
                 .child(
                     h_flex()
-                        .flex_wrap()
+                        .flex_wrap().justify_end()
                         .gap(crate::ui::button_gap())
                         .items_center()
                         .pt(px(12.))
                         .border_t_1()
                         .border_color(theme.border)
-                        .child(div().text_sm().text_color(theme.muted_foreground).child(t!("No key yet?")))
+                        .child(div().flex_1().text_sm().text_color(theme.muted_foreground).child(t!("No key yet?")))
                         .child(ui::probed(ui::button("licence-demo").outline().icon(icon("mail")).label(t!("Request a demo licence")).on_click(|_, _, cx| ui::open_url(crate::licence::DEMO_URL, cx))))
                         .child(ui::probed(ui::button("licence-buy").outline().icon(icon("cart")).label(t!("Buy a licence")).on_click(|_, _, cx| ui::open_url(crate::licence::BUY_URL, cx)))),
                 ),
@@ -1171,7 +1162,7 @@ impl Render for LicencePage {
                 Tone::Warn,
                 Some(t!("SENTIENT is stopped.")),
                 t!("The licence is kept by SENTIENT itself, so it has to run to show or change it.").into(),
-                Some(ui::button("licence-start").outline().icon(Icon::empty().path("icons/power.svg")).label(if busy { t!("Starting") } else { t!("Start SENTIENT") }).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.start_sentient(cx))).into_any_element()),
+                Some(ui::button("licence-start").outline().icon(Icon::new(gpui_kit::assets::IconName::Play)).label(if busy { t!("Starting") } else { t!("Start SENTIENT") }).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.start_sentient(cx))).into_any_element()),
             )),
             View::AgentOld => page.child(ui::notice_with(
                 &theme,
@@ -1179,12 +1170,7 @@ impl Render for LicencePage {
                 t!("The agent on this server is out of date.\nUpdate it to manage the licence from here. Nothing else on the server changes."),
                 Some(ui::button("licence-agent-update").primary().label(t!("Update agent")).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.update_agent(cx))).into_any_element()),
             )),
-            View::Failed(e) => page.child(ui::notice_with(
-                &theme,
-                Tone::Bad,
-                t!("The licence could not be read.\n{error}", error = e),
-                Some(ui::button("licence-retry").outline().label(t!("Retry")).on_click(cx.listener(|p, _, _, cx| p.reload(cx))).into_any_element()),
-            )),
+            View::Failed(e) => page.child(ui::load_error(&theme, t!("The licence could not be read."), &e, ui::button("licence-retry").outline().label(t!("Try again")).on_click(cx.listener(|p, _, _, cx| p.reload(cx))))),
             View::SignIn => page.child(centred(self.sign_in_card(&theme, cx))),
             View::Ready(r) => {
                 let page = match &r.status.binding_block_reason {

@@ -1187,7 +1187,8 @@ impl Render for StatsPage {
             .flex_wrap()
             .gap_3()
             .items_center()
-            .child(div().text_size(px(22.)).font_weight(FontWeight::MEDIUM).child(t!("Statistics")))
+            .min_h(px(32.))
+            .child(div().text_size(px(22.)).line_height(px(30.)).font_weight(FontWeight::MEDIUM).child(t!("Statistics")))
             .child(div().flex_1())
             // The stale note wraps on its own: the range and Refresh never move.
             .children(stale.map(|n| div().max_w_full().child(n)))
@@ -1256,15 +1257,15 @@ impl Render for StatsPage {
                         Some(crate::ui::button("stats-agent-update").primary().label(t!("Update agent")).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.update_agent(cx))).into_any_element()),
                     )
                 } else {
-                    ui::notice_with(
+                    ui::load_error(
                         &theme,
-                        ui::Tone::Bad,
-                        t!("The statistics could not be read.\n{error}", error = e),
-                        Some(crate::ui::button("stats-retry").outline().label(t!("Retry")).on_click(cx.listener(|p, _, _, cx| {
+                        t!("The statistics could not be read."),
+                        e,
+                        crate::ui::button("stats-retry").outline().label(t!("Try again")).on_click(cx.listener(|p, _, _, cx| {
                             p.live_err = None;
                             p.start(cx);
                             cx.notify();
-                        })).into_any_element()),
+                        })),
                     )
                 });
                 return page(col);

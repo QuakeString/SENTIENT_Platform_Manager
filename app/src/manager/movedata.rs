@@ -275,7 +275,7 @@ impl LocationsCard {
         let text = t!("{path} and everything in it are deleted. This cannot be undone. The data in use now is not touched.", path = path);
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let (this, path) = (this.clone(), path.clone());
-            dialog.title(t!("Remove the old copy?")).description(text.clone()).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
+            dialog.title(t!("Remove the old copy")).description(text.clone()).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
                 let path = path.clone();
                 this.update(cx, |me, cx| me.run_remove(path, cx)).ok();
                 true
@@ -327,7 +327,11 @@ impl Render for LocationsCard {
             }
             // SENTIENT stopped: a plain line, nothing failed.
             Read::Failed(e) if e == crate::movedata::STOPPED => return card.child(div().pt_2().text_sm().text_color(theme.muted_foreground).child(crate::i18n::tr_dyn(e).to_string())),
-            Read::Failed(e) => return card.child(div().pt_2().text_sm().text_color(theme.danger).child(e.clone())),
+            Read::Failed(e) => return card.child(div().pt_2().child(ui::load_error(&theme, t!("The data locations could not be read."), e, ui::button("dl-retry").outline().label(t!("Try again")).on_click(cx.listener(|me, _, _, cx| {
+                me.ov = Read::Loading;
+                me.reload(cx);
+                cx.notify();
+            }))))),
             Read::Got(o) => o.clone(),
         };
         if ov.external {
@@ -758,7 +762,7 @@ impl MoveFlow {
         };
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let (this, paths) = (this.clone(), paths.clone());
-            dialog.title(t!("Remove the copy?")).description(text.clone()).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
+            dialog.title(t!("Remove the copy")).description(text.clone()).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
                 let paths = paths.clone();
                 this.update(cx, |me, cx| {
                     me.removing = true;
@@ -933,7 +937,7 @@ impl MoveFlow {
             // Every action on the right: the secondary ones first, the
             // primary rightmost.
             .child(div().flex_1())
-            .child(crate::ui::probed(ui::button("md-cancel").ghost().label(t!("Cancel")).on_click(|_, _, cx| close(cx))))
+            .child(crate::ui::probed(ui::button("md-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| close(cx))))
             .child(crate::ui::probed(ui::button("md-back").outline().label(t!("Back")).on_click(cx.listener(|me, _, _, cx| me.back(cx)))))
             .children(primary.map(ui::probed))
     }
@@ -1022,7 +1026,7 @@ impl MoveFlow {
             head(t!("Type")).into_any_element(),
             head(t!("Size")).into_any_element(),
             head(t!("Free")).into_any_element(),
-            h_flex().gap(px(4.)).items_center().child(head(t!("Fits?"))).child(ui::info("md-fits-help".into(), fits_help.into())).into_any_element(),
+            h_flex().gap(px(4.)).items_center().child(head(t!("Suitable"))).child(ui::info("md-fits-help".into(), fits_help.into())).into_any_element(),
         ));
         for (n, d) in ov.disks.iter().enumerate() {
             let (selectable, answer, reason, tone) = self.verdict(d, s);
@@ -1333,14 +1337,13 @@ impl MoveFlow {
                     h_flex()
                         .gap(px(10.))
                         .items_center()
-                        .child(Checkbox::new("md-also").label(t!("Also move {store} in the same stop", store = o.label())).checked(false).on_change(cx.listener(move |me, v: &bool, _, cx| {
+                        .child(ui::switch_row("md-also", t!("Also move {store} in the same stop", store = o.label()), false, false, Some(t!("Both moves share one stop of SENTIENT; the downtime adds up.").into()), cx.listener(move |me, v: &bool, _, cx| {
                             if *v && !me.chosen.contains(&o) {
                                 me.chosen.push(o);
                                 me.stage = Stage::Disk(me.chosen.len() - 1);
                                 cx.notify();
                             }
                         })))
-                        .child(ui::info("md-also-help".into(), t!("Both moves share one stop of SENTIENT; the downtime adds up.").into())),
                 );
             }
             return card;

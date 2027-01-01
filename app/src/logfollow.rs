@@ -128,6 +128,27 @@ fn gateway_unit() -> Option<String> {
 /// ended by itself (the container went away, the journal stopped).
 pub fn follow(record: Option<&InstallationRecord>, source: Source, emit: &mut dyn FnMut(&str) -> bool, going: &dyn Fn() -> bool) -> Result<(), String> {
     match how(record, source) {
+        How::Cmd(prog, args) if prog == "docker" => {
+            // Each of the container's lines starts with its time
+            // (--timestamps); any other is Docker's own word why it cannot
+            // be followed ("Cannot connect to the Docker daemon"), not log.
+            let mut said: Option<String> = None;
+            let r = follow_cmd(
+                &prog,
+                &args,
+                &mut |l| {
+                    if stamped(l) {
+                        return emit(l);
+                    }
+                    if !l.trim().is_empty() {
+                        said.get_or_insert_with(|| l.trim().to_string());
+                    }
+                    true
+                },
+                going,
+            );
+            r.map_err(|e| said.unwrap_or(e))
+        }
         How::Cmd(prog, args) => follow_cmd(&prog, &args, emit, going),
         How::File { path, dir_ext } => follow_file(&path, dir_ext.as_deref(), emit, going),
         How::Reread => {
@@ -135,6 +156,12 @@ pub fn follow(record: Option<&InstallationRecord>, source: Source, emit: &mut dy
             follow_reread(&read, emit, going, REREAD_EVERY)
         }
     }
+}
+
+/// A line `docker logs --timestamps` gives: "2027-01-01T10:00:00.5Z …".
+fn stamped(line: &str) -> bool {
+    let b = line.as_bytes();
+    b.len() > 19 && b[..4].iter().all(u8::is_ascii_digit) && b[4] == b'-' && b[7] == b'-' && b[10] == b'T' && b[13] == b':'
 }
 
 /// A program's own follow, ended (killed) when `going` says no.
@@ -273,6 +300,13 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn dockers_own_words_are_not_log_lines() {
+        assert!(super::stamped("2027-01-01T10:00:00.123456789Z INFO started"));
+        assert!(!super::stamped("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"));
+        assert!(!super::stamped("Error response from daemon: No such container: sentient"));
     }
 
     #[test]

@@ -247,12 +247,20 @@ pub struct Offer {
     /// Its image ({IMAGE}:<version>) is not on Docker Hub yet: a gateway in
     /// Docker cannot take it ([`offer_blocker`]). False when not known.
     pub image_missing: bool,
+    /// A file at hand instead of a download (crate::gateway_file): nothing
+    /// is looked up or fetched.
+    pub local: Option<crate::gateway_file::LocalFile>,
 }
 
 impl Offer {
+    /// The version in a file at hand.
+    pub fn of_file(f: crate::gateway_file::LocalFile) -> Offer {
+        Offer { version: f.version.clone(), local: Some(f), ..Offer::of_tag(String::new()) }
+    }
+
     /// A version known by its image tag alone.
     pub fn of_tag(version: String) -> Offer {
-        Offer { version, date: String::new(), notes: String::new(), page: String::new(), installer: None, checksum: None, packages: Vec::new(), deltas: Vec::new(), sums: None, image_missing: false }
+        Offer { version, date: String::new(), notes: String::new(), page: String::new(), installer: None, checksum: None, packages: Vec::new(), deltas: Vec::new(), sums: None, image_missing: false, local: None }
     }
 }
 
@@ -318,6 +326,17 @@ pub fn versions(channel: releases::Channel, force: bool) -> Result<Vec<Offer>, S
     }
 }
 
+/// Connector types by the gateway release that brought them (the gateway's
+/// own list, `register_factory`). A gateway older than that switches such a
+/// connector off in its own file; newer again, it stays off until SENTIENT
+/// sends the configuration.
+const CONNECTOR_SINCE: [(&str, &str); 5] = [("4.3.0", "DNP3"), ("4.8.0", "PROFINET"), ("4.18.0", "FOCAS"), ("4.19.0", "IO-Link"), ("4.22.0", "MTConnect")];
+
+/// The connector types `from` runs and `to`, an older one, does not.
+pub fn connectors_lost(from: &str, to: &str) -> Vec<&'static str> {
+    CONNECTOR_SINCE.iter().filter(|(since, _)| !releases::compare(from, since).is_lt() && releases::compare(to, since).is_lt()).map(|(_, name)| *name).collect()
+}
+
 /// [`versions`] from the releases and the image's tags (None: not known,
 /// and not held against a version).
 fn versions_in(all: &[Release], channel: releases::Channel, tags: Option<&[String]>) -> Vec<Offer> {
@@ -345,6 +364,15 @@ pub fn newest_in(all: &[Release], channel: releases::Channel) -> Option<Offer> {
 /// image is not published yet for a gateway in Docker, else
 /// [`update_blocker`]'s reasons.
 pub fn offer_blocker(s: &Status, offer: &Offer, windows: bool) -> Option<String> {
+    if let Some(f) = &offer.local {
+        use crate::gateway_file::Kind;
+        return match &f.kind {
+            Kind::Windows => (s.kind() != "windows-service").then(|| "This is the gateway's Windows installer, and this gateway is not the Windows service.".into()),
+            Kind::Package(_) => (!packaged_service(s)).then(|| "This is the gateway's Linux package, and this gateway was not installed from one. For a gateway in Docker, choose its image saved with docker save.".into()),
+            Kind::Image { .. } if s.kind() != "docker" => Some("This is the gateway's Docker image, and this gateway does not run in Docker. Choose its package.".into()),
+            Kind::Image { .. } => update_blocker(s, &offer.version, false, windows),
+        };
+    }
     let docker = s.kind() == "docker" || (!s.installed && s.legacy.is_some());
     if offer.image_missing && docker && !windows {
         return Some(crate::dockerhub::not_published(&offer.version));
@@ -414,7 +442,7 @@ pub fn install(sink: &ProgressFn, offer: &Offer, settings: &Settings, runs_as: c
         }
         match runs_as {
             crate::gateway_package::RunsAs::Native => crate::distro::gateway_native::install(sink, offer, settings),
-            crate::gateway_package::RunsAs::Docker => crate::distro::gateway_docker::install(sink, &offer.version, settings),
+            crate::gateway_package::RunsAs::Docker => crate::distro::gateway_docker::install(sink, offer, settings),
         }
     }
 }
@@ -426,23 +454,26 @@ pub fn update(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
         if status().kind() == "windows-service" {
             windows::install(sink, offer, None)
         } else {
-            crate::distro::gateway_docker::update(sink, &offer.version)
+            crate::distro::gateway_docker::update(sink, offer)
         }
     }
     #[cfg(not(windows))]
     {
         let s = status();
+        if let Some(why) = offer.local.as_ref().and_then(|_| offer_blocker(&s, offer, false)) {
+            return Err(why);
+        }
         if !s.installed && s.legacy.is_some() {
             return crate::distro::gateway_legacy::update(sink, &offer.version).map(|_| ());
         }
         if s.container.is_none() {
-            if packaged_service(&s) && !offer.packages.is_empty() {
+            if packaged_service(&s) && (!offer.packages.is_empty() || offer.local.is_some()) {
                 return crate::distro::gateway_native::update(sink, offer);
             }
             // A service by hand or a program: said, never attempted.
             return Err(offer_blocker(&s, offer, false).unwrap_or_else(|| "There is no gateway container to update.".into()));
         }
-        crate::distro::gateway_docker::update(sink, &offer.version)
+        crate::distro::gateway_docker::update(sink, offer)
     }
 }
 
@@ -466,7 +497,7 @@ fn offer_of(r: &Release) -> Offer {
     let packages = r.assets.iter().filter(|a| crate::gateway_package::is_package_file(&a.name)).cloned().collect();
     let deltas = r.assets.iter().filter(|a| a.name.ends_with(".delta")).cloned().collect();
     let sums = r.assets.iter().find(|a| a.name == "SHA256SUMS").cloned();
-    Offer { version: v, date: r.date(), notes: r.summary(), page: r.html_url.clone(), installer, checksum, packages, deltas, sums, image_missing: false }
+    Offer { version: v, date: r.date(), notes: r.summary(), page: r.html_url.clone(), installer, checksum, packages, deltas, sums, image_missing: false, local: None }
 }
 
 /// Where the Windows service writes its log files, as the gateway resolves
@@ -728,10 +759,6 @@ mod windows {
     /// Download the installer, check it, run it silently. `settings` for a
     /// first install; None updates in place.
     pub fn install(sink: &ProgressFn, offer: &Offer, settings: Option<&Settings>) -> Result<(), String> {
-        let asset = offer
-            .installer
-            .clone()
-            .ok_or_else(|| format!("Gateway {} has no Windows installer.", offer.version))?;
         let dir = std::env::temp_dir().join(format!("sentient-gateway-{}", offer.version));
         std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         // The token and the page's password are written here for the
@@ -743,23 +770,34 @@ mod windows {
                 return Err(format!("The gateway's access token has no private folder to wait in: {e}"));
             }
         }
-        let file = dir.join(&asset.name);
-        step(sink, &format!("Downloading Sentient Gateway {} ({} MB)", offer.version, asset.size >> 20));
-        download(&asset.browser_download_url, &file)?;
-        let sum_file = match &offer.checksum {
-            Some(sum) => Some(fetch_text(&sum.browser_download_url)?),
-            None => None,
-        };
-        match installer_sha256(sum_file.as_deref(), asset.digest.as_deref()) {
-            Some(expected) => {
-                let actual = crate::manifest::sha256_file(&file)?;
-                if expected != actual {
-                    let _ = std::fs::remove_file(&file);
-                    return Err(format!("The gateway installer did not match its checksum ({actual} instead of {expected})."));
+        let file = if let Some(local) = &offer.local {
+            // A file at hand: a copy in the private folder, read again (what
+            // runs is what was read).
+            step(sink, &format!("Reading Sentient Gateway {}", offer.version));
+            let file = dir.join(format!("SentientGatewaySetup-{}.exe", offer.version));
+            local.copy_to(&file)?;
+            file
+        } else {
+            let asset = offer.installer.clone().ok_or_else(|| format!("Gateway {} has no Windows installer.", offer.version))?;
+            let file = dir.join(&asset.name);
+            step(sink, &format!("Downloading Sentient Gateway {} ({} MB)", offer.version, asset.size >> 20));
+            download(&asset.browser_download_url, &file)?;
+            let sum_file = match &offer.checksum {
+                Some(sum) => Some(fetch_text(&sum.browser_download_url)?),
+                None => None,
+            };
+            match installer_sha256(sum_file.as_deref(), asset.digest.as_deref()) {
+                Some(expected) => {
+                    let actual = crate::manifest::sha256_file(&file)?;
+                    if expected != actual {
+                        let _ = std::fs::remove_file(&file);
+                        return Err(format!("The gateway installer did not match its checksum ({actual} instead of {expected})."));
+                    }
                 }
+                None => sink(Progress::Log { line: format!("Gateway {} publishes no checksum for its installer; it is used as downloaded.", offer.version) }),
             }
-            None => sink(Progress::Log { line: format!("Gateway {} publishes no checksum for its installer; it is used as downloaded.", offer.version) }),
-        }
+            file
+        };
         crate::cancel::close()?;
         let mut args: Vec<String> = vec!["/VERYSILENT".into(), "/SUPPRESSMSGBOXES".into(), "/NORESTART".into()];
         let log = dir.join("setup.log");
@@ -1106,6 +1144,15 @@ mod tests {
     use super::*;
 
     /// The installer is checked against its .sha256 file, else GitHub's digest.
+    /// Going back names the connector types the older gateway does not run.
+    #[test]
+    fn an_older_gateway_names_the_connectors_it_does_not_run() {
+        assert_eq!(super::connectors_lost("4.23.2", "4.22.0"), Vec::<&str>::new());
+        assert_eq!(super::connectors_lost("4.23.2", "4.19.1"), ["MTConnect"]);
+        assert_eq!(super::connectors_lost("4.19.1", "4.18.0"), ["IO-Link"]);
+        assert_eq!(super::connectors_lost("4.19.1", "4.23.2"), Vec::<&str>::new());
+    }
+
     #[test]
     fn the_installers_checksum_comes_from_its_file_else_the_digest() {
         let h = "a".repeat(64);

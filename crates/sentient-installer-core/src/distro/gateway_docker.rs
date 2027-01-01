@@ -419,13 +419,14 @@ pub fn image_version(c: &Container) -> Option<String> {
         .or_else(|| c.version_label.clone())
 }
 
-pub fn install(sink: &ProgressFn, version: &str, settings: &Settings) -> Result<(), String> {
-    start(sink, version, settings)
+pub fn install(sink: &ProgressFn, offer: &crate::gateway::Offer, settings: &Settings) -> Result<(), String> {
+    start(sink, offer, settings)
 }
 
 /// The new tag with the same settings and volumes (the container the
 /// Platform Manager started; another one is updated through its compose file).
-pub fn update(sink: &ProgressFn, version: &str) -> Result<(), String> {
+pub fn update(sink: &ProgressFn, offer: &crate::gateway::Offer) -> Result<(), String> {
+    let version = offer.version.as_str();
     let name = match find_container() {
         Some((c, true)) => c.name,
         Some((c, false)) => {
@@ -443,8 +444,7 @@ pub fn update(sink: &ProgressFn, version: &str) -> Result<(), String> {
     {
         let current = inspect_spec(&name).ok_or("The gateway container could not be read.")?;
         let image = format!("{IMAGE}:{version}");
-        sink(Progress::Step { name: format!("Pulling {image}") });
-        super::run_stream(sink, &format!("docker pull {}", super::shell_quote(&image)))?;
+        get_image(sink, offer, &image)?;
         crate::cancel::close()?;
         let found: Vec<SerialDevice> = serial_devices();
         let spec = update_spec(&current, &image, &image_env(&current.image), &found);
@@ -497,6 +497,23 @@ pub fn update_spec(current: &Spec, image: &str, old_image_env: &[String], found:
     spec
 }
 
+/// The image on this computer: pulled, or loaded from a file at hand
+/// (`docker save`) and named as a pulled one is.
+#[cfg(not(windows))]
+fn get_image(sink: &ProgressFn, offer: &crate::gateway::Offer, image: &str) -> Result<(), String> {
+    let Some(f) = &offer.local else {
+        sink(Progress::Step { name: format!("Pulling {image}") });
+        return super::run_stream(sink, &format!("docker pull {}", super::shell_quote(image)));
+    };
+    let crate::gateway_file::Kind::Image { reference, .. } = &f.kind else { return Err("This file is not a Docker image.".into()) };
+    sink(Progress::Step { name: format!("Loading {image} from {}", f.file_name()) });
+    super::run_stream(sink, &format!("docker load -i {}", super::shell_quote(&f.path.to_string_lossy())))?;
+    if reference != image {
+        super::run(sink, &format!("docker tag {} {}", super::shell_quote(reference), super::shell_quote(image)))?;
+    }
+    Ok(())
+}
+
 #[cfg(not(windows))]
 fn wait_running(sink: &ProgressFn, name: &str, version: &str, target: &str) -> Result<(), String> {
     // Up, and still up a few seconds later (a restart loop is not up, A13).
@@ -521,7 +538,8 @@ fn wait_running(sink: &ProgressFn, name: &str, version: &str, target: &str) -> R
     Ok(())
 }
 
-fn start(sink: &ProgressFn, version: &str, settings: &Settings) -> Result<(), String> {
+fn start(sink: &ProgressFn, offer: &crate::gateway::Offer, settings: &Settings) -> Result<(), String> {
+    let version = offer.version.as_str();
     #[cfg(windows)]
     {
         let _ = (sink, version, settings);
@@ -536,8 +554,7 @@ fn start(sink: &ProgressFn, version: &str, settings: &Settings) -> Result<(), St
             return Err(format!("A container named {name} is there already: remove it first, or give this gateway another name."));
         }
         let image = format!("{IMAGE}:{version}");
-        sink(Progress::Step { name: format!("Pulling {image}") });
-        super::run_stream(sink, &format!("docker pull {}", super::shell_quote(&image)))?;
+        get_image(sink, offer, &image)?;
         sink(Progress::Step { name: format!("Starting Sentient Gateway {version}") });
         let devices = serial_devices();
         if !devices.is_empty() {

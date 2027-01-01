@@ -75,7 +75,7 @@ impl RepairPage {
         let has_record = recorded;
         let button = crate::ui::button(("repair-gw-remove", n))
             .danger()
-            .label(t!("Remove the Gateway"))
+            .label(t!("Remove the gateway"))
             .disabled(busy)
             .on_click(cx.listener(move |this, _, _, cx| {
                 let page = cx.entity().downgrade();
@@ -213,19 +213,19 @@ impl RepairPage {
         let keep = self.keep_data;
         let (title, text, ok) = match action {
             Action::Repair => (
-                t!("Repair SENTIENT?"),
+                t!("Repair SENTIENT"),
                 t!("The services and their configuration are written again and SENTIENT is restarted. Data and settings are kept."),
                 t!("Repair"),
             ),
             Action::Uninstall if keep => (
-                t!("Uninstall SENTIENT?"),
+                t!("Uninstall SENTIENT"),
                 t!("SENTIENT and its services are removed. The database is kept and can be used by a new install. The Platform Manager stays."),
                 t!("Uninstall"),
             ),
             // Confirmed in their own dialogs.
             Action::TakeOver | Action::RemoveGateway => return,
             Action::Uninstall => (
-                t!("Uninstall SENTIENT and delete its data?"),
+                t!("Uninstall SENTIENT and delete its data"),
                 t!("SENTIENT, its databases and everything kept are removed. This can't be undone. The Platform Manager stays."),
                 t!("Delete everything"),
             ),
@@ -301,7 +301,7 @@ impl Render for RepairPage {
                             .child(div().min_w_0().flex_shrink(1.).text_sm().text_color(theme.muted_foreground).child(text))
                             .child(ui::info("remove-manager-help".into(), help.into())),
                     )
-                    .children(ui::card_buttons(&theme, vec![crate::ui::button("remove-manager").outline().label(if store { t!("Remove the helper") } else { t!("Remove the Platform Manager") }).on_click(|_, window, cx| crate::standalone::remove_manager(window, cx)).into_any_element()])),
+                    .children(ui::card_buttons(&theme, vec![crate::ui::button("remove-manager").danger().label(if store { t!("Remove the helper") } else { t!("Remove the Platform Manager") }).on_click(|_, window, cx| crate::standalone::remove_manager(window, cx)).into_any_element()])),
             );
         }
         let job = self.job.read(cx);
@@ -350,9 +350,13 @@ impl Render for RepairPage {
         .child(
             ui::panel(&theme)
                 .child(div().font_weight(FontWeight::MEDIUM).child(t!("Repair")))
-                .child(div().text_sm().text_color(theme.muted_foreground).child(
-                    t!("For a SENTIENT that does not start or a service that went missing: the services and their configuration are written again from this installation's record, and SENTIENT is started. Data and settings are kept."),
-                ))
+                .child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(div().min_w_0().flex_shrink(1.).text_sm().text_color(theme.muted_foreground).child(t!("Writes SENTIENT's services and their configuration again and starts it.")))
+                    .child(ui::info("repair-help".into(), t!("For a SENTIENT that does not start or a service that went missing: the services and their configuration are written again from this installation's record, and SENTIENT is started. Data and settings are kept.").into())),
+            )
                 .children(
                     ui::card_actions(
                         &theme,
@@ -382,7 +386,7 @@ impl Render for RepairPage {
             page.child(
                 ui::panel(&theme)
                     .children(outcome.map(|(tone, text)| crate::diagnosis::outcome(&theme, tone, text, self.job.read(cx))))
-                    .child(h_flex().justify_end().child(crate::ui::button("close").primary().label(t!("Close")).on_click(|_, window, _| window.remove_window()))),
+                    .child(h_flex().justify_end().child(crate::ui::button("close").outline().label(t!("Close")).on_click(|_, window, _| window.remove_window()))),
             )
         })
     }
@@ -418,7 +422,7 @@ impl RepairPage {
         });
         let mut acts = vec![back];
         if ended_uninstall {
-            acts.push(crate::ui::button("close").primary().label(t!("Close")).on_click(|_, window, _| window.remove_window()).into_any_element());
+            acts.push(crate::ui::button("close").outline().label(t!("Close")).on_click(|_, window, _| window.remove_window()).into_any_element());
         }
         Some(crate::manager::jobview::JobView::new("repair-run", title, &self.job).actions(acts).render(cx))
     }

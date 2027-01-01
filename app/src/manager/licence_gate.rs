@@ -69,13 +69,19 @@ pub fn known(key: &str, read_without_sign_in: Option<&Licence>) -> LicenceRead {
 
 /// The label beside an offered version.
 pub fn pill(theme: &gpui_kit::component::Theme, read: &LicenceRead, build: &str) -> Div {
+    let (tone, text) = pill_of(read, build);
+    ui::pill(theme, tone, text)
+}
+
+/// The label's colour and words.
+pub fn pill_of(read: &LicenceRead, build: &str) -> (Tone, SharedString) {
     let c = licence_version::coverage(read, build);
     let tone = match c {
         Coverage::Covered => Tone::Good,
         Coverage::NeedsNew => Tone::Warn,
         Coverage::NoLicence | Coverage::NotChecked => Tone::Neutral,
     };
-    ui::pill(theme, tone, crate::i18n::tr_dyn(c.label()))
+    (tone, crate::i18n::tr_dyn(c.label()).into())
 }
 
 /// The label's words after a version in a menu ("4.5.0.1 · Needs a new
@@ -91,13 +97,14 @@ pub fn menu_note(read: &LicenceRead, build: &str) -> &'static str {
 
 /// The quiet line on the SENTIENT row when no update is offered: what the
 /// installed licence covers ("Licence: covers SENTIENT 4.4").
-pub fn row_note(read: &LicenceRead) -> String {
-    match read {
-        LicenceRead::NotRead | LicenceRead::Failed(_) => t!("Licence: not checked").into(),
+pub fn row_note(read: &LicenceRead) -> Option<String> {
+    Some(match read {
+        // Not known: the pill "Licence not checked", no line.
+        LicenceRead::NotRead | LicenceRead::Failed(_) => return None,
         LicenceRead::Read(Licence::NotInstalled) => t!("Licence: none installed").into(),
         LicenceRead::Read(Licence::Allowed(v)) if v.is_empty() => t!("Licence: covers no SENTIENT version").into(),
         LicenceRead::Read(Licence::Allowed(v)) => t!("Licence: covers SENTIENT {versions}", versions = v.join(", ")),
-    }
+    })
 }
 
 /// One update the operator asked for.
@@ -129,7 +136,7 @@ pub fn guard(ask: Rc<Ask>, read: LicenceRead, window: &mut Window, cx: &mut App)
             } else {
                 t!("Request the licence first under Licence, or update to a version your licence covers.").to_string()
             };
-            typed(ask.clone(), t!("Update to {version} without a licence for it?", version = ask.version), None, red, hint, false, window, cx);
+            typed(ask.clone(), t!("Update to {version} without a licence for it", version = ask.version), None, red, hint, false, window, cx);
         }
         Gate::Unchecked => {
             let why = match &read {
@@ -165,7 +172,7 @@ pub fn confirm_update(place: &str, version: &str, installed: &str, read: &Licenc
             installed = installed
         ),
     };
-    let title = t!("Update SENTIENT to {version}?", version = version);
+    let title = t!("Update SENTIENT to {version}", version = version);
     crate::modal::alert(window, cx, move |dialog, _, _| {
         let go = go.clone();
         dialog.title(title.clone()).description(text.clone()).confirm().ok_text(t!("Update")).on_ok(move |_, _, cx| {
@@ -224,7 +231,7 @@ fn open_sign_in(ask: Rc<Ask>, window: &mut Window, cx: &mut App) {
             title: title.into(),
             body: view.into(),
             width: 480.,
-            icon: None,
+            icon: Some(gpui_kit::component::Icon::empty().path("icons/key-round.svg")),
             // Escape, the close button, the dim layer: cancelled.
             on_close: Some(Rc::new(move |window, cx| after_read(cancel_ask.clone(), Err(CANCELLED.into()), window, cx))),
         },
@@ -343,16 +350,14 @@ impl Render for SignInBody {
             .child(field(t!("System administrator email"), ui::probed_input(Input::new(&self.email).disabled(busy)).into_any_element()))
             .child(field(t!("Password"), ui::probed_input(Input::new(&self.password).mask_toggle().disabled(busy)).into_any_element()))
             .when_some(self.error.clone(), |c, e| c.child(ui::outcome(&theme, Tone::Bad, e)))
-            .child(
-                h_flex()
+            .child(crate::modal::buttons(&theme, h_flex()
                     .gap(ui::button_gap())
                     .justify_end()
                     .child(ui::probed(ui::button("lic-gate-cancel").outline().label(t!("Cancel")).disabled(busy).on_click(cx.listener(|p, _, window, cx| {
                         crate::modal::close(cx);
                         after_read(p.ask.clone(), Err(CANCELLED.into()), window, cx);
                     }))))
-                    .child(ui::probed(ui::button("lic-gate-sign-in").primary().label(if busy { t!("Signing in") } else { t!("Sign in") }).disabled(busy).on_click(cx.listener(|p, _, window, cx| p.go(window, cx))))),
-            )
+                    .child(ui::probed(ui::button("lic-gate-sign-in").primary().label(if busy { t!("Signing in") } else { t!("Sign in") }).disabled(busy).on_click(cx.listener(|p, _, window, cx| p.go(window, cx)))))))
     }
 }
 
@@ -405,15 +410,10 @@ impl Render for TypedBody {
         let ok = self.ok(cx);
         let version = self.ask.version.clone();
         let cancel_focused = self.cancel_focus.is_focused(window);
-        let anyway: AnyElement = if ok {
-            ui::solid_button("lic-gate-anyway", t!("Update anyway").into(), theme.danger, gpui_kit::white(), cx.listener(|p, _, window, cx| {
-                crate::modal::close(cx);
-                (p.ask.anyway)(window, cx);
-            }))
-            .into_any_element()
-        } else {
-            ui::button("lic-gate-anyway").danger().label(t!("Update anyway")).disabled(true).into_any_element()
-        };
+        let anyway = crate::modal::danger_confirm(&theme, "lic-gate-anyway", t!("Update anyway"), ok, cx.listener(|p, _, window, cx| {
+            crate::modal::close(cx);
+            (p.ask.anyway)(window, cx);
+        }));
         let cancel = div()
             .id("lic-gate-typed-cancel-focus")
             .relative()
@@ -454,8 +454,7 @@ impl Render for TypedBody {
                     })
                     .child(ui::probed_input(Input::new(&self.input))),
             )
-            .child(
-                h_flex()
+            .child(crate::modal::buttons(&theme, h_flex()
                     .gap(ui::button_gap())
                     .justify_end()
                     .child(cancel)
@@ -465,8 +464,7 @@ impl Render for TypedBody {
                             sign_in(p.ask.clone(), window, cx);
                         }))))
                     })
-                    .child(ui::probed(anyway)),
-            )
+                    .child(ui::probed(anyway))))
     }
 }
 
@@ -490,11 +488,11 @@ mod tests {
 
     #[test]
     fn the_row_says_what_the_licence_covers() {
-        assert_eq!(row_note(&LicenceRead::Read(Licence::NotInstalled)), "Licence: none installed");
-        assert_eq!(row_note(&LicenceRead::NotRead), "Licence: not checked");
-        assert_eq!(row_note(&LicenceRead::Failed("x".into())), "Licence: not checked");
-        assert_eq!(row_note(&LicenceRead::Read(Licence::Allowed(vec!["4.4".into()]))), "Licence: covers SENTIENT 4.4");
-        assert_eq!(row_note(&LicenceRead::Read(Licence::Allowed(vec!["4.4".into(), "4.3".into()]))), "Licence: covers SENTIENT 4.4, 4.3");
-        assert_eq!(row_note(&LicenceRead::Read(Licence::Allowed(Vec::new()))), "Licence: covers no SENTIENT version");
+        assert_eq!(row_note(&LicenceRead::Read(Licence::NotInstalled)).as_deref(), Some("Licence: none installed"));
+        assert_eq!(row_note(&LicenceRead::NotRead), None);
+        assert_eq!(row_note(&LicenceRead::Failed("x".into())), None);
+        assert_eq!(row_note(&LicenceRead::Read(Licence::Allowed(vec!["4.4".into()]))).as_deref(), Some("Licence: covers SENTIENT 4.4"));
+        assert_eq!(row_note(&LicenceRead::Read(Licence::Allowed(vec!["4.4".into(), "4.3".into()]))).as_deref(), Some("Licence: covers SENTIENT 4.4, 4.3"));
+        assert_eq!(row_note(&LicenceRead::Read(Licence::Allowed(Vec::new()))).as_deref(), Some("Licence: covers no SENTIENT version"));
     }
 }

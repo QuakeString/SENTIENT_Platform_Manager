@@ -575,9 +575,9 @@ enum Ask {
 pub fn end_question(running: usize, one_tab: bool) -> Option<String> {
     match (running, one_tab) {
         (0, _) => None,
-        (_, true) => Some(t!("End this terminal session?").into()),
-        (1, false) => Some(t!("End 1 running terminal session?").into()),
-        (n, false) => Some(t!("End {n} running terminal sessions?", n = n)),
+        (_, true) => Some(t!("End this terminal session").into()),
+        (1, false) => Some(t!("End 1 running terminal session").into()),
+        (n, false) => Some(t!("End {n} running terminal sessions", n = n)),
     }
 }
 
@@ -860,9 +860,9 @@ mod tests {
     fn closing_running_sessions_asks_with_their_count() {
         assert_eq!(end_question(0, false), None);
         assert_eq!(end_question(0, true), None);
-        assert_eq!(end_question(1, false).as_deref(), Some("End 1 running terminal session?"));
-        assert_eq!(end_question(2, false).as_deref(), Some("End 2 running terminal sessions?"));
-        assert_eq!(end_question(1, true).as_deref(), Some("End this terminal session?"));
+        assert_eq!(end_question(1, false).as_deref(), Some("End 1 running terminal session"));
+        assert_eq!(end_question(2, false).as_deref(), Some("End 2 running terminal sessions"));
+        assert_eq!(end_question(1, true).as_deref(), Some("End this terminal session"));
     }
 
     #[test]

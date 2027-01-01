@@ -22,11 +22,23 @@ Prints one line per finding; exits 1 if there is any.
 """
 import glob
 import os
+import re
 import sys
 
 BUTTON_H = 28.0
 BUTTON_MIN_W = 72.0
 TOL = 0.6
+
+
+def tol(log):
+    """How far a button may be off in this log. At 1.75 a bordered button's
+    probe, set out by its 1 px border (1.75 device pixels, drawn as 2), is
+    a device pixel short at each side: 26.86 for a button that is 49 device
+    pixels tall, 28 (its outer `LAYOUT button` line says so)."""
+    m = re.search(r"-x(\d+(?:\.\d+)?)-(?:light|dark)", os.path.basename(log))
+    return 1.2 if m and float(m.group(1)) == 1.75 else TOL
+
+
 # Toolkit-internal buttons, drawn inside a control of their own.
 INNER = ("clean", "clear", "toggle-mask", "caret", "spin-up", "spin-down")
 
@@ -62,16 +74,17 @@ def main(args):
     bad, heights, fonts, seen = [], set(), set(), 0
     for log in logs:
         name = os.path.basename(log)
+        t = tol(log)
         for (kind, x, y, bid), (w, h, fs) in buttons(log).items():
             seen += 1
             heights.add(round(h, 1))
             if kind == "label":
                 fonts.add(round(fs, 2))
-                if abs(h - BUTTON_H) > TOL:
+                if abs(h - BUTTON_H) > t:
                     bad.append(f"{name}: button {bid} at ({x:.0f}, {y:.0f}) is {h:.2f} px tall, not {BUTTON_H:.0f}")
-                if w < BUTTON_MIN_W - TOL:
+                if w < BUTTON_MIN_W - t:
                     bad.append(f"{name}: button {bid} at ({x:.0f}, {y:.0f}) is {w:.2f} px wide, under {BUTTON_MIN_W:.0f}")
-            elif abs(h - BUTTON_H) > TOL or abs(w - BUTTON_H) > TOL:
+            elif abs(h - BUTTON_H) > t or abs(w - BUTTON_H) > t:
                 bad.append(f"{name}: icon button {bid} at ({x:.0f}, {y:.0f}) is {w:.2f} x {h:.2f} px, not {BUTTON_H:.0f} x {BUTTON_H:.0f}")
     if len(fonts) > 1:
         bad.append(f"button labels in {len(fonts)} font sizes: {sorted(fonts)}")

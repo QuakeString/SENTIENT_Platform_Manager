@@ -599,7 +599,7 @@ impl InstancesPage {
         let Some(inst) = self.instance(id) else { return };
         let title = t!("Logs on {server}", server = inst.name);
         let view = cx.new(|cx| crate::manager::logs::LogView::remote(inst, window, cx));
-        crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 1000., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 1000., icon: Some(gpui_kit::component::Icon::empty().path("icons/log-file.svg")), on_close: None }, cx);
     }
 
     // -- rendering ----------------------------------------------------------
@@ -648,11 +648,7 @@ impl InstancesPage {
         let status = if self.local.is_none() { Some(Ok(RemoteStatus::default())) } else { self.statuses.get(LOCAL).cloned() };
         let (tone, state) = state_of(status.as_ref(), self.refreshing.contains(LOCAL));
         let current = self.open.is_none();
-        let open_btn: AnyElement = if current {
-            open_now_tag(remote::LOCAL_COLOR).into_any_element()
-        } else {
-            colour_button("open-local".into(), t!("Open"), remote::LOCAL_COLOR, cx.listener(|_, _, _, cx| cx.emit(OpenInstance(None)))).into_any_element()
-        };
+        let open_btn = crate::ui::button("open-local").primary().label(t!("Open")).on_click(cx.listener(|_, _, _, cx| cx.emit(OpenInstance(None))));
         let more = crate::ui::button("more-local").outline().icon(gpui_kit::component::Icon::new(IconName::Ellipsis).size(px(18.)).text_color(cx.theme().foreground)).tooltip(t!("More")).dropdown_menu({
             let this = cx.entity().downgrade();
             move |menu, _, _| {
@@ -671,7 +667,7 @@ impl InstancesPage {
             current,
             (tone, state),
             quick_facts(&theme, status.as_ref(), None),
-            h_flex().gap(crate::ui::button_gap()).items_center().child(open_btn).child(div().flex_1().min_w_0()).child(div().flex_shrink_0().child(more)),
+            h_flex().gap(crate::ui::button_gap()).items_center().justify_end().child(div().flex_shrink_0().child(more)).child(crate::ui::probed(open_btn)),
         )
         .into_any_element()
     }
@@ -764,10 +760,8 @@ impl InstancesPage {
                     }), cx);
                 }
             })).into_any_element()
-        } else if current {
-            open_now_tag(&inst.color).into_any_element()
         } else {
-            colour_button(SharedString::from(format!("open-{id}")), t!("Open"), &inst.color, cx.listener({
+            crate::ui::button(SharedString::from(format!("open-{id}"))).primary().label(t!("Open")).on_click(cx.listener({
                 let id = id.clone();
                 move |_, _, _, cx| cx.emit(OpenInstance(Some(id.clone())))
             })).into_any_element()
@@ -775,7 +769,7 @@ impl InstancesPage {
         let footer = h_flex()
             .gap(crate::ui::button_gap())
             .items_center()
-            .child(crate::ui::probed(primary))
+            .justify_end()
             .child(crate::ui::probed(crate::ui::button(SharedString::from(format!("edit-{id}"))).outline().label(t!("Edit")).disabled(busy).on_click(cx.listener({
                 let inst = inst.clone();
                 move |this, _, window, cx| this.open_form(Some(inst.clone()), window, cx)
@@ -787,8 +781,8 @@ impl InstancesPage {
                     cx.notify();
                 }
             }))))
-            .child(div().flex_1().min_w_0())
-            .child(div().flex_shrink_0().child(more));
+            .child(div().flex_shrink_0().child(more))
+            .child(crate::ui::probed(primary));
         let mut sub = t!("{host} over SSH", host = inst.host);
         if !det.os_name.is_empty() {
             sub.push_str(&format!(" · {}", det.os_name));
@@ -831,13 +825,13 @@ impl InstancesPage {
                     .child(
                         h_flex()
                             .gap(crate::ui::button_gap())
-                            .child(crate::ui::probed(crate::ui::button("remove-yes").danger().label(t!("Remove")).on_click(cx.listener({
-                                let id = id.clone();
-                                move |this, _, _, cx| this.remove(&id, cx)
-                            }))))
                             .child(crate::ui::probed(crate::ui::button("remove-no").ghost().label(t!("Keep")).on_click(cx.listener(|this, _, _, cx| {
                                 this.confirm_remove = None;
                                 cx.notify();
+                            }))))
+                            .child(crate::ui::probed(crate::modal::danger_confirm(&theme, "remove-yes", t!("Remove"), true, cx.listener({
+                                let id = id.clone();
+                                move |this, _, _, cx| this.remove(&id, cx)
                             })))),
                     ),
             );
@@ -1063,12 +1057,7 @@ impl InstancesPage {
                     .into_any_element(),
             );
         }
-        panel = panel.child(
-            h_flex()
-                .mt_2()
-                .pt_3()
-                .border_t_1()
-                .border_color(theme.border)
+        panel = panel.child(crate::modal::buttons(&theme, h_flex()
                 .gap(crate::ui::button_gap())
                 .items_center()
                 .child(div().flex_1().text_sm().text_color(theme.muted_foreground).child(match f.stage {
@@ -1089,8 +1078,7 @@ impl InstancesPage {
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, _, cx| this.check(cx))),
                     ))
-                })
-        );
+                })));
         // With the guide open: the form as it is, the guide beside it at the
         // form's height, scrolling on its own.
         if !f.guide {
@@ -1126,6 +1114,16 @@ impl InstancesPage {
             }),
         };
         let guide = crate::manager::setup_guide::pane(&ctx, cx);
+        // No room beside the form: under it.
+        if ui::narrow() {
+            return Some(
+                v_flex()
+                    .gap_3()
+                    .child(panel)
+                    .child(div().relative().h(px(420.)).mx(px(-20.)).border_t_1().border_color(theme.border).child(div().absolute().inset_0().child(guide)))
+                    .into_any_element(),
+            );
+        }
         Some(
             h_flex()
                 .items_stretch()
@@ -1189,7 +1187,7 @@ impl InstancesPage {
                     title: title.into(),
                     body: slot.into(),
                     width: FORM_DIALOG_W,
-                    icon: None,
+                    icon: Some(gpui_kit::component::Icon::empty().path("icons/server.svg")),
                     on_close: Some(std::rc::Rc::new(move |_, cx| {
                         p2.update(cx, |p, cx| {
                             p.form = None;
@@ -1214,7 +1212,7 @@ impl InstancesPage {
                         title: label,
                         body: slot.into(),
                         width: 560.,
-                        icon: None,
+                        icon: Some(gpui_kit::component::Icon::empty().path("icons/activity.svg")),
                         on_close: Some(std::rc::Rc::new(move |_, cx| {
                             p2.update(cx, |p, cx| {
                                 p.job_dialog = false;
@@ -1407,7 +1405,7 @@ impl Render for InstancesPage {
                     .child(ui::layout_probe("header-actions"))
                     .gap_3()
                     .items_center()
-                    .child(v_flex().flex_1().min_w_0().gap_0p5().child(div().text_size(px(22.)).font_weight(FontWeight::MEDIUM).child(t!("Instances"))).child(div().text_sm().text_color(theme.muted_foreground).child(summary)))
+                    .child(ui::page_title(t!("Instances"), summary, div()).flex_1().min_w_0())
                     .when(self.form.is_none(), |r| {
                         r.child(crate::ui::button("add").primary().icon(IconName::Plus).label(t!("Add instance")).on_click(cx.listener(|this, _, window, cx| this.open_form(None, window, cx))))
                     }),
@@ -1457,9 +1455,6 @@ const FORM_W: f32 = 500.;
 const LOCAL: &str = "@local";
 /// The narrowest a card gets before the grid drops a column.
 const CARD_MIN_W: f32 = 340.;
-/// "Open" and "Open now" share one width, so Edit and Remove stay put.
-const OPEN_W: f32 = 78.;
-
 /// The server answers, but its agent runs as root and sudo's password is
 /// not known here (or was refused): asked for, not "Not reachable".
 fn sudo_missing(v: &status_cache::View) -> bool {
@@ -1607,12 +1602,6 @@ fn text_on(c: Rgba) -> Hsla {
     if l > 0.6 { rgb(0x1c2326).into() } else { rgb(0xffffff).into() }
 }
 
-/// The Open button in the instance's own colour (the mockup's option C).
-fn colour_button(id: SharedString, label: &'static str, color: &str, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
-    let c = rgb(remote::parse_hex(color).unwrap_or(0x187074));
-    crate::ui::solid_button(id, label.into(), c.into(), text_on(c), on_click).min_w(px(OPEN_W))
-}
-
 /// One instance as a tile (the mockup's option C): one rounded box with a
 /// thin muted border; a header band tinted with the instance colour (logo
 /// tile in the full colour, name, address and system, state), then a body in
@@ -1707,25 +1696,6 @@ fn grid_card(
                 .child(facts.flex_1())
                 .child(footer),
         )
-}
-
-/// On the open instance's card, in place of its Open button: the same
-/// coloured button, not clickable (it is open already).
-fn open_now_tag(color: &str) -> Div {
-    let c = rgb(remote::parse_hex(color).unwrap_or(0x187074));
-    h_flex()
-        .min_w(px(OPEN_W))
-        .justify_center()
-        .items_center()
-        .px(px(10.))
-        .h(px(28.))
-        .flex_shrink_0()
-        .rounded(px(8.))
-        .bg(c)
-        .text_color(text_on(c))
-        .text_size(px(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .child(t!("Open now"))
 }
 
 /// The system's logo, white, on a tile in the instance's colour.

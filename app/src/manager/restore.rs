@@ -19,7 +19,6 @@ use std::path::{Path, PathBuf};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex,
     button::ButtonVariants as _,
-    checkbox::Checkbox,
     input::{Input, InputEvent, InputState},
     menu::{DropdownMenu as _, PopupMenuItem},
     progress::Progress as ProgressBar,
@@ -1510,7 +1509,7 @@ impl RestoreFlow {
                 t!("The licence stays with {name}", name = here),
                 t!("The backup comes from {source}, whose licence is bound to that machine's hardware. It is not carried over. {name} keeps its own licence.", source = bound, name = capital(&here)),
                 &[t!("After the restore, check Licence on {name}.", name = here), t!("If {name} has none yet, activate one or request a demo licence.", name = here)],
-                vec![Checkbox::new("rs-open-licence").label(t!("Open Licence when the restore is done")).checked(self.open_licence_after).on_change(cx.listener(|f, v: &bool, _, cx| {
+                vec![ui::switch_row("rs-open-licence", t!("Open Licence when the restore is done"), self.open_licence_after, false, None, cx.listener(|f, v: &bool, _, cx| {
                     f.open_licence_after = *v;
                     cx.notify();
                 })).into_any_element()],
@@ -1530,7 +1529,7 @@ impl RestoreFlow {
         let live = p.as_ref().map(|p| p.live.clone()).unwrap_or_default();
         let into_live = self.into_live();
         let scope = self.scope(cx);
-        let title = if into_live { t!("Add the backup's telemetry to {name}?", name = here) } else { t!("Replace the data of {name}?", name = here) };
+        let title = if into_live { t!("Add the backup's telemetry to {name}", name = here) } else { t!("Replace the data of {name}", name = here) };
         let replaced = match &scope {
             Scope::Everything => t!("Devices, dashboards, users and settings ({devices} devices, {dashboards} dashboards, {users} users), and all telemetry, from {backup}", devices = live.devices, dashboards = live.dashboards, users = live.users, backup = backup),
             Scope::Configuration if self.keep => t!("Devices, dashboards, users and settings ({devices} devices, {dashboards} dashboards, {users} users), from {backup}; the telemetry stays", devices = live.devices, dashboards = live.dashboards, users = live.users, backup = backup),
@@ -1564,11 +1563,10 @@ impl RestoreFlow {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(Checkbox::new("rs-delete-old").label(t!("Delete the data from before once the restored data runs")).checked(self.delete_old).on_change(cx.listener(|f, v: &bool, _, cx| {
+                    .child(ui::switch_row("rs-delete-old", t!("Delete the data from before once the restored data runs"), self.delete_old, false, Some(t!("Without this, the data from before is kept under “Kept after earlier changes” until you remove it; it is the way back.").into()), cx.listener(|f, v: &bool, _, cx| {
                         f.delete_old = *v;
                         cx.notify();
-                    })))
-                    .child(ui::info("rs-delete-old-i".into(), t!("Without this, the data from before is kept under “Kept after earlier changes” until you remove it; it is the way back.").into())),
+                    }))),
             );
         }
         if scope == Scope::TelemetryOnly {
@@ -1581,12 +1579,11 @@ impl RestoreFlow {
                     .flex_wrap()
                     .gap_2()
                     .items_center()
-                    .child(Checkbox::new("rs-safety").label(t!("Back up the current data first")).checked(self.safety).on_change(cx.listener(|f, v: &bool, _, cx| {
+                    .child(ui::switch_row("rs-safety", t!("Back up the current data first"), self.safety, false, Some(t!("Offered because data is deleted: a full backup file of what runs now, in the backup folder.").into()), cx.listener(|f, v: &bool, _, cx| {
                         f.safety = *v;
                         cx.notify();
                     })))
-                    .child(muted(theme, s))
-                    .child(ui::info("rs-safety-i".into(), t!("Offered because data is deleted: a full backup file of what runs now, in the backup folder.").into())),
+                    .child(muted(theme, s)),
             );
         }
         c = c.child(
@@ -1670,7 +1667,7 @@ impl RestoreFlow {
         let word = self.target.confirm_word();
         let newest = self.precheck.as_ref().and_then(|p| p.newest_backup.clone());
         let view = cx.new(|cx| SkipSafety::new(flow, word, newest, _window, cx));
-        crate::modal::open(crate::modal::Modal { title: t!("Restore without a safety backup?").into(), body: view.clone().into(), width: 520., icon: Some(Icon::new(IconName::TriangleAlert)), on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: t!("Restore without a safety backup").into(), body: view.clone().into(), width: 520., icon: Some(Icon::new(IconName::TriangleAlert)), on_close: None }, cx);
         let footer = cx.new(|cx| SkipFooter { _o: cx.observe(&view, |_, _, cx| cx.notify()), dialog: view });
         crate::modal::set_footer(footer.into(), cx);
     }
@@ -1734,7 +1731,7 @@ impl Render for SkipFooter {
             .gap(crate::ui::button_gap())
             .justify_end()
             .child(crate::ui::probed(ui::button("rs-skip-back").outline().label(t!("Back")).on_click(|_, _, cx| crate::modal::close(cx))))
-            .child(crate::ui::probed(ui::button("rs-skip-go").danger().label(t!("Restore without it")).disabled(!ok).on_click(move |_, _, cx| {
+            .child(crate::ui::probed(crate::modal::danger_confirm(cx.theme(), "rs-skip-go", t!("Restore without it"), ok, move |_, _, cx| {
                 crate::modal::close(cx);
                 flow.update(cx, |f, cx| {
                     f.skip_safety = true;
@@ -1755,7 +1752,7 @@ impl RestoreFlow {
         let here = target.instance_name();
         crate::modal::alert(window, cx, move |d, _, _| {
             let (target, name) = (target.clone(), name.clone());
-            d.title(t!("Remove {name}?", name = name)).description(t!("The restored database that did not start is deleted from {name}. The data SENTIENT runs on is not touched.", name = here)).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
+            d.title(t!("Remove {name}", name = name)).description(t!("The restored database that did not start is deleted from {name}. The data SENTIENT runs on is not touched.", name = here)).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
                 let (target, name) = (target.clone(), name.clone());
                 cx.spawn(async move |cx| {
                     let r = cx
@@ -1905,13 +1902,13 @@ impl Render for RestoreFlow {
         let busy = self.check.read(cx).is_running() || self.pre.read(cx).is_running();
         let next: AnyElement = if self.step == Step::Confirm {
             let label = if self.into_live() { t!("Add the telemetry") } else { t!("Replace the data") };
-            let b = ui::button("rs-next").label(label).disabled(!can_next || busy).on_click(cx.listener(|f, _, _, cx| f.next(cx)));
-            if self.into_live() { b.primary() } else { b.danger() }.into_any_element()
+            let (on, go) = (can_next && !busy, cx.listener(|f: &mut Self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>| f.next(cx)));
+            if self.into_live() { ui::button("rs-next").primary().label(label).disabled(!on).on_click(go).into_any_element() } else { crate::modal::danger_confirm(&theme, "rs-next", label, on, go) }
         } else {
             ui::button("rs-next").primary().label(t!("Next")).disabled(!can_next || busy).on_click(cx.listener(|f, _, _, cx| f.next(cx))).into_any_element()
         };
         let back = ui::button("rs-back").outline().label(t!("Back")).on_click(cx.listener(|f, _, _, cx| f.back(cx))).into_any_element();
-        let cancel = ui::button("rs-cancel").ghost().label(t!("Cancel")).on_click(cx.listener(|f, _, _, cx| f.leave(None, cx))).into_any_element();
+        let cancel = ui::button("rs-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|f, _, _, cx| f.leave(None, cx))).into_any_element();
         v_flex()
             .id("page")
             .flex_1()
@@ -2399,7 +2396,7 @@ impl Render for RestoreFrom {
             0 => {
                 body = body.child(match self.list.clone() {
                     Read::Idle | Read::Loading => self.skeleton(&theme),
-                    Read::Failed(e) => ui::outcome(&theme, Tone::Bad, e),
+                    Read::Failed(e) => ui::notice(&theme, Tone::Warn, format!("{}\n{e}", t!("The backups could not be read."))),
                     Read::Got(l) if l.is_empty() => muted(&theme, t!("No backups in {folder}.", folder = self.folder.display())),
                     Read::Got(l) => self.list_table(&theme, &l, self.selected, false, cx),
                 });
@@ -2454,7 +2451,7 @@ impl Render for RestoreFrom {
                 let others: Vec<Instance> = self.instances.clone();
                 let label = self.src.as_ref().map(|s| format!("{} · {}", s.name, s.host)).unwrap_or_else(|| t!("No other instance").into());
                 let this = cx.entity().downgrade();
-                let picker = ui::button("rf-src").outline().label(label).icon(IconName::ChevronDown).disabled(others.is_empty() || matches!(self.copy, Transfer::Running { .. })).dropdown_menu(move |menu, _, _| {
+                let picker = ui::button("rf-src").outline().label(label).dropdown_caret(true).disabled(others.is_empty() || matches!(self.copy, Transfer::Running { .. })).dropdown_menu(move |menu, _, _| {
                     let mut m = menu;
                     for i in others.clone() {
                         let this = this.clone();
@@ -2595,8 +2592,8 @@ pub fn history_card(theme: &gpui_kit::component::Theme, target: &Target, entries
                 c = c.child(h_flex().min_h(px(43.)).items_center().child(ui::skeleton_line(theme, SharedString::from(format!("rh-sk{n}")), 320.)));
             }
         }
-        Some(Err(e)) => c = c.child(div().py_2().text_sm().text_color(theme.muted_foreground).child(e.clone())),
-        Some(Ok(l)) if l.is_empty() => c = c.child(div().py_2().text_sm().text_color(theme.muted_foreground).child(if target.is_server() { t!("No restores on this server yet.") } else { t!("No restores on this computer yet.") })),
+        Some(Err(e)) => c = c.child(div().py_2().child(ui::notice(theme, Tone::Warn, format!("{}\n{e}", t!("The restores could not be read."))))),
+        Some(Ok(l)) if l.is_empty() => c = c.child(div().py_2().text_sm().text_color(theme.muted_foreground).child(if target.is_server() { t!("No restores on this server.") } else { t!("No restores on this computer.") })),
         Some(Ok(l)) => {
             // The list's own small title: the card holds Restore from file too.
             c = c.child(div().pt_1().pb(px(2.)).text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(t!("History")));
@@ -2737,7 +2734,7 @@ impl Render for HistoryFooter {
                 .detach();
             })))
             .child(div().flex_1())
-            .child(crate::ui::probed(ui::button("rh-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
+            .child(crate::ui::probed(ui::button("rh-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
     }
 }
 

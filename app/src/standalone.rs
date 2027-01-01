@@ -71,9 +71,9 @@ pub fn install_sentient_from_package(window: &mut Window, cx: &mut App) {
 pub fn remove_manager(window: &mut Window, cx: &mut App) {
     crate::modal::alert(window, cx, |dialog, _, _| {
         let (title, text) = if crate::store::is_store() {
-            (t!("Remove the Platform Manager's helper?"), t!("Its administrator copy and its sign-in task are removed, and it closes. The app stays in Start until you uninstall it there."))
+            (t!("Remove the Platform Manager's helper"), t!("Its administrator copy and its sign-in task are removed, and it closes. The app stays in Start until you uninstall it there."))
         } else {
-            (t!("Remove the Platform Manager?"), t!("Its shortcuts and the program are removed from this computer. SENTIENT is not installed, so nothing else changes."))
+            (t!("Remove the Platform Manager"), t!("Its shortcuts and the program are removed from this computer. SENTIENT is not installed, so nothing else changes."))
         };
         dialog
             .title(title)

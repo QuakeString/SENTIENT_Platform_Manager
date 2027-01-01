@@ -13,7 +13,6 @@ use std::time::Duration;
 
 use gpui_kit::component::{
     ActiveTheme, h_flex, v_flex,
-    checkbox::Checkbox,
     input::{Input, InputEvent, InputState},
     menu::{DropdownMenu as _, PopupMenuItem},
 };
@@ -155,6 +154,11 @@ pub struct LogView {
     /// One file (the Platform Manager's own log): no source choice.
     single: bool,
     scroll: ScrollHandle,
+    /// Empty space under the last line while it follows, so that the first
+    /// line in the box is a whole one ([`whole_line_pad`]).
+    tail: f32,
+    /// Read, and no source is on this computer at all.
+    nothing_here: bool,
     /// Selected lines, as indices into the shown list.
     selected: BTreeSet<usize>,
     anchor: Option<usize>,
@@ -295,6 +299,8 @@ impl LogView {
             error: None,
             single: false,
             scroll: ScrollHandle::new(),
+            tail: 0.,
+            nothing_here: false,
             selected: BTreeSet::new(),
             anchor: None,
             focus: cx.focus_handle(),
@@ -438,6 +444,15 @@ impl LogView {
         self.gateways = l;
     }
 
+    /// Refresh and Try again: after a failure the sources too.
+    pub fn again(&mut self, cx: &mut Context<Self>) {
+        if self.error.take().is_some() {
+            self.read_sources(cx);
+        }
+        self.start(cx);
+        cx.notify();
+    }
+
     fn read_sources(&mut self, cx: &mut Context<Self>) {
         let f = self.sources_fn.clone();
         let g = self.gateways_fn.clone();
@@ -461,7 +476,7 @@ impl LogView {
                         v.sources = got;
                         v.start(cx);
                     }
-                    Ok(_) => {}
+                    Ok(_) => v.nothing_here = true,
                     Err(e) => v.error = Some(e),
                 }
                 cx.notify();
@@ -473,7 +488,10 @@ impl LogView {
 
     /// The chosen source(s) as columns.
     fn read(load: &LoadFn, pick: Option<Source>, sources: &[Source], n: u32, today: bool) -> Result<Vec<Line>, String> {
-        let parse = |s: Source| load(s, n, today).map(|t| t.lines().filter(|l| !l.trim().is_empty()).map(|l| logsource::parse(l, s)).collect::<Vec<_>>());
+        // "Could not read the SENTIENT log." in place of a log is a failure,
+        // never a line of it.
+        let text = |s: Source| load(s, n, today).and_then(|t| if logsource::is_failure_text(&t) { Err(t.trim().to_string()) } else { Ok(t) });
+        let parse = |s: Source| text(s).map(|t| t.lines().filter(|l| !l.trim().is_empty()).map(|l| logsource::parse(l, s)).collect::<Vec<_>>());
         match pick {
             // Every list in time order: one source sorts like several.
             Some(s) => Ok(logsource::merge(vec![parse(s)?])),
@@ -804,7 +822,7 @@ fn level_word(l: Level) -> &'static str {
 }
 
 impl Render for LogView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Opened from a service row's "Logs" on Status: that source.
         if let Some(s) = logsource::take_pick() {
             self.pick = Some(s);
@@ -885,7 +903,7 @@ impl Render for LogView {
             }))
         }));
         let this = cx.entity().downgrade();
-        let save = crate::ui::button("log-save").outline().label(t!("Save log")).dropdown_menu(move |menu, _, _| {
+        let save = crate::ui::button("log-save").outline().label(t!("Save log")).dropdown_caret(true).dropdown_menu(move |menu, _, _| {
             let opt = |label: &'static str, what: Option<(u32, bool)>| {
                 let t = this.clone();
                 PopupMenuItem::new(label).on_click(move |_, _, cx| {
@@ -898,6 +916,12 @@ impl Render for LogView {
                 .item(opt(t!("Today's lines"), Some((1_000_000, true))))
         });
         let selected_n = self.selected.len();
+        let refresh = {
+            let this = cx.entity().downgrade();
+            ui::refresh_button("log-refresh", false, window, move |_, cx| {
+                this.update(cx, |v, cx| v.again(cx)).ok();
+            })
+        };
         let toolbar = v_flex()
             .gap_2()
             .child(h_flex().gap_3().flex_wrap().items_center().when(!self.single, |r| r.child(sources)).children(which).child(levels))
@@ -917,15 +941,23 @@ impl Render for LogView {
                     )))
                     .child(div().flex_1())
                     .child(div().w(px(280.)).child(ui::probed_input(Input::new(&self.filter))))
-                    .child(Checkbox::new("log-follow").label(t!("Follow")).checked(self.follow).on_change(cx.listener(|v, on: &bool, _, cx| {
-                        v.follow = *on;
-                        if *on {
-                            v.selected.clear();
-                            v.start(cx);
-                        }
-                        cx.notify();
-                    })))
-                    .child(crate::ui::probed(crate::ui::button("log-refresh").outline().label(t!("Refresh")).on_click(cx.listener(|v, _, _, cx| v.start(cx)))))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .text_sm()
+                            .child(t!("Follow"))
+                            .child(gpui_kit::component::switch::Switch::new("log-follow").checked(self.follow).on_click(cx.listener(|v, on: &bool, _, cx| {
+                                v.follow = *on;
+                                if *on {
+                                    v.selected.clear();
+                                    v.start(cx);
+                                }
+                                cx.notify();
+                            }))),
+                    )
+                    // A page has its own Refresh in its head.
+                    .when(!self.fill, |r| r.child(crate::ui::probed(refresh)))
                     .child(crate::ui::probed(crate::ui::button("log-copy").outline().label(if selected_n > 0 { t!("Copy {count}", count = selected_n) } else { t!("Copy").into() }).on_click(cx.listener(|v, _, _, cx| v.copy(cx)))))
                     .child(crate::ui::probed(save)),
             );
@@ -1001,6 +1033,25 @@ impl Render for LogView {
         });
         let total = count;
         let fill = self.fill;
+        // Known once the lines are laid out: measured after every frame that
+        // follows, drawn again only when it changes.
+        if self.follow && total > 0 {
+            let this = cx.entity().downgrade();
+            window.on_next_frame(move |_, cx| {
+                this.update(cx, |v, cx| {
+                    let top = f32::from(v.scroll.bounds().top());
+                    let ends: Vec<(f32, f32)> = (0..).map_while(|i| v.scroll.bounds_for_item(i)).map(|b| (f32::from(b.top()) - top, f32::from(b.bottom()) - top)).collect();
+                    let need = whole_line_pad(&ends, f32::from(v.scroll.max_offset().y) - v.tail);
+                    if (need - v.tail).abs() > 0.5 {
+                        v.tail = need;
+                        v.scroll.scroll_to_bottom();
+                        cx.notify();
+                    }
+                })
+                .ok();
+            });
+        }
+        let tail = if self.follow { self.tail } else { 0. };
         v_flex()
             .gap_3()
             // On a page: the rest of the page's height. Its smallest height
@@ -1018,8 +1069,10 @@ impl Render for LogView {
                     .relative()
                     .when(fill, |p| p.h(px(FILL_MIN_H)).flex_grow(1.).flex_shrink_0())
                     .when(!fill, |p| p.h(px(DIALOG_H)))
-                    .child(ui::scroll_y_with(
-                ui::panel(&theme)
+                    // The padding is the box's, not the list's: a padded scroll
+                    // area scrolls by its padding even when everything fits.
+                    .child(ui::panel(&theme).size_full().gap_0().py_2().pl_2().pr_0().child(div().flex_1().min_h_0().w_full().child(ui::scroll_y_with(
+                div().flex().flex_col()
                     .id("log-lines")
                     .track_focus(&self.focus)
                     .on_key_down(cx.listener(move |v, e: &KeyDownEvent, _, cx| {
@@ -1036,22 +1089,11 @@ impl Render for LogView {
                         }
                     }))
                     .size_full()
-                    .gap_0()
-                    .p_2()
+                    .pr_2()
                     .font_family(theme.mono_font_family.clone())
                     .text_size(px(12.5))
                     .when_some(self.error.clone().filter(|_| total == 0), |p, e| {
-                        p.child(
-                            v_flex().flex_1().items_center().justify_center().gap_3().font_family(theme.font_family.clone()).text_sm().child(div().text_color(theme.muted_foreground).child(t!("The log could not be read."))).child(
-                                div().max_w(px(560.)).text_color(theme.danger).child(e),
-                            )
-                            .child(crate::ui::button("log-retry").outline().label(t!("Try again")).on_click(cx.listener(|v, _, _, cx| {
-                                v.error = None;
-                                v.read_sources(cx);
-                                v.start(cx);
-                                cx.notify();
-                            }))),
-                        )
+                        p.child(ui::load_error(&theme, t!("The log could not be read."), &e, crate::ui::button("log-retry").outline().label(t!("Try again")).on_click(cx.listener(|v, _, _, cx| v.again(cx)))).m(px(10.)).font_family(theme.font_family.clone()))
                     })
                     .when(total == 0 && self.error.is_none(), |p| {
                         p.child(
@@ -1060,40 +1102,60 @@ impl Render for LogView {
                             ),
                         )
                     })
-                    .children(rows),
+                    .children(rows)
+                    .when(tail > 0., |p| p.child(div().flex_shrink_0().h(px(tail)))),
                     &self.scroll,
-                    )),
+                    )))),
             )
     }
 }
 
+/// How much space under the last line makes the first one in view a whole
+/// line, scrolled to the end: the rest of the line the box's top edge cuts.
+/// `lines`: each line's top and bottom in the list; `end`: how far the list
+/// scrolls without that space.
+fn whole_line_pad(lines: &[(f32, f32)], end: f32) -> f32 {
+    if end <= 0. {
+        return 0.;
+    }
+    lines.iter().find(|(top, bottom)| *top < end - 0.5 && *bottom > end + 0.5).map_or(0., |(_, bottom)| bottom - end)
+}
+
 /// This computer's Logs page.
 pub struct LogsPage {
-    view: Option<Entity<LogView>>,
+    view: Entity<LogView>,
 }
 
 impl LogsPage {
     /// Reopen tests: the page shows what it read (no installation: its
     /// "not installed" notice, nothing to read).
     pub fn has_data(&self, cx: &App) -> bool {
-        self.view.as_ref().is_none_or(|v| v.read(cx).has_data())
+        let v = self.view.read(cx);
+        v.nothing_here || v.has_data()
     }
 
     pub fn new(record: Option<InstallationRecord>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // A gateway-only computer still has the gateway's log.
-        let view = (record.is_some() || logsource::gateway_here()).then(|| cx.new(|cx| LogView::local(record.clone(), window, cx).filling()));
+        // A gateway-only computer still has the gateway's log. Whether there
+        // is one is asked in the background, never here: systemd or Docker
+        // may take seconds to answer, and the window would stand still.
+        let view = cx.new(|cx| LogView::local(record.clone(), window, cx).filling());
+        cx.observe(&view, |_, _, cx| cx.notify()).detach();
         Self { view }
     }
 }
 
 impl Render for LogsPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let page = ui::page(&theme, t!("Logs"), t!("SENTIENT's log and its database's, newest at the bottom."));
-        match &self.view {
-            Some(v) => page.child(v.clone()),
-            None => page.child(ui::not_installed(&theme)),
-        }
+        let nothing = self.view.read(cx).nothing_here;
+        let refresh = (!nothing).then(|| {
+            let v = self.view.downgrade();
+            crate::ui::probed(ui::refresh_button("logs-refresh", false, window, move |_, cx| {
+                v.update(cx, |v, cx| v.again(cx)).ok();
+            }))
+        });
+        let page = ui::page_with(&theme, t!("Logs"), t!("SENTIENT's log and its database's, newest at the bottom."), h_flex().children(refresh));
+        if nothing { page.child(ui::not_installed(&theme)) } else { page.child(self.view.clone()) }
     }
 }
 
@@ -1113,6 +1175,16 @@ mod reopen_tests {
         assert_eq!(super::chosen_of(&l(&["a", "b"]), Some("b".into())).as_deref(), Some("b"));
         // Removed meanwhile.
         assert_eq!(super::chosen_of(&l(&["a", "b"]), Some("c".into())).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn the_first_line_in_view_is_a_whole_one() {
+        let lines: Vec<(f32, f32)> = (0..10).map(|i| (8. + i as f32 * 20., 28. + i as f32 * 20.)).collect();
+        // Cut in the middle of the third line: the rest of it goes under the last.
+        assert_eq!(super::whole_line_pad(&lines, 58.), 10.);
+        // Already whole, or all in view.
+        assert_eq!(super::whole_line_pad(&lines, 48.), 0.);
+        assert_eq!(super::whole_line_pad(&lines, 0.), 0.);
     }
 
     /// Cold start: nothing shown in this run, the first read fills the view.

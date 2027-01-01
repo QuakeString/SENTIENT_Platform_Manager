@@ -708,7 +708,7 @@ impl BackupPage {
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let this = this.clone();
             let path = path.clone();
-            dialog.title(t!("Delete {name}?", name = name)).description(t!("The backup file (all its parts) and its .sha256 are deleted. This cannot be undone.")).confirm().ok_text(t!("Delete")).on_ok(move |_, _, cx| {
+            dialog.title(t!("Delete {name}", name = name)).description(t!("The backup file (all its parts) and its .sha256 are deleted. This cannot be undone.")).confirm().ok_text(t!("Delete")).on_ok(move |_, _, cx| {
                 let path = path.clone();
                 this.update(cx, |page, cx| {
                     page.schedule_note = crate::backups::delete(&path).err().map(|e| (Tone::Bad, e));
@@ -963,7 +963,7 @@ struct BackupDialog {
 impl BackupDialog {
     fn open(page: Entity<BackupPage>, check: bool, title: String, cx: &mut App) {
         let view = cx.new(|cx| BackupDialog { _observe: cx.observe(&page, |_, _, cx| cx.notify()), page, check });
-        crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 640., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 640., icon: Some(gpui_kit::component::Icon::empty().path("icons/shield-check.svg")), on_close: None }, cx);
     }
 }
 
@@ -975,7 +975,7 @@ impl Render for BackupDialog {
         v_flex()
             .gap_3()
             .children(body)
-            .child(h_flex().justify_end().child(crate::ui::button("bk-dialog-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
+            .child(crate::modal::buttons(cx.theme(), h_flex().justify_end().child(crate::ui::button("bk-dialog-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx)))))
     }
 }
 
@@ -1047,6 +1047,7 @@ impl BackupPage {
                         
                         .disabled(!on || busy)
                         .label(if on { t!("Every day at {time}", time = time) } else { t!("Off").to_string() })
+                        .dropdown_caret(on)
                         .dropdown_menu(move |menu, _, _| {
                             let mut menu = menu;
                             for h in 0..24 {
@@ -1184,9 +1185,9 @@ impl BackupPage {
                 .items_center()
                 .child(ui::layout_probe("header-actions"))
                 .child(div().flex_1().min_w_0().font_weight(FontWeight::MEDIUM).child(t!("Backups")))
-                .child(crate::ui::probed(crate::ui::button("add-backup").ghost().label(t!("Add a file")).tooltip(t!("Add a backup file from elsewhere to the folder.")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.add_backup_file(cx)))))
+                .child(crate::ui::probed(crate::ui::button("add-backup").outline().label(t!("Add a file")).tooltip(t!("Add a backup file from elsewhere to the folder.")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.add_backup_file(cx)))))
                 .when(!self.choose, |r| {
-                    r.child(crate::ui::probed(crate::ui::button("backup-now").outline().label(if busy { t!("Backing up") } else { t!("Back up now") }).tooltip(now_tip).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.run_preset_backup(cx)))))
+                    r.child(crate::ui::probed(crate::ui::button("backup-now").primary().label(if busy { t!("Backing up") } else { t!("Back up now") }).tooltip(now_tip).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.run_preset_backup(cx)))))
                 }),
         );
         if let Some(t) = low {
@@ -1196,7 +1197,7 @@ impl BackupPage {
             list = list.child(div().pb_2().child(ui::outcome(theme, tone, text)));
         }
         if self.list.is_empty() {
-            list = list.child(div().py_2().text_sm().text_color(theme.muted_foreground).child(t!("No backups in this folder. Restore from file (under Restore history) can still take a file from elsewhere or another instance.")));
+            list = list.child(div().py_2().text_sm().text_color(theme.muted_foreground).child(t!("No backups in this folder. Restore from file (under Restores) can still take a file from elsewhere or another instance.")));
         } else {
             list = list.child(table_header(theme, narrow));
         }
@@ -1496,13 +1497,7 @@ fn key_plain_note(theme: &gpui_kit::component::Theme, pass_empty: bool) -> Optio
 
 pub(crate) fn card_row(theme: &gpui_kit::component::Theme, narrow: bool, label: &'static str, help: Option<&'static str>, value: impl IntoElement, action: Option<AnyElement>, last: bool) -> Div {
     let line = |d: Div| if last { d } else { d.border_b_1().border_color(theme.border) };
-    let label_el = h_flex()
-        .gap_1()
-        .items_center()
-        .text_sm()
-        .text_color(theme.muted_foreground)
-        .child(label)
-        .when_some(help, |c, h| c.child(crate::ui::info(SharedString::from(format!("bhelp-{label}")), h.into())));
+    let label_el = ui::row_name(theme, label.into(), help.map(String::from), false);
     // A narrow window: the label above, the value and its action under it.
     if narrow {
         return line(v_flex().py(px(8.)).gap_1())
@@ -1528,7 +1523,7 @@ pub(crate) fn folder_value(theme: &gpui_kit::component::Theme, folder: &std::pat
         .gap(px(8.))
         .items_center()
         .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(theme.mono_font_family.clone()).text_size(px(13.5)).child(folder.display().to_string()))
-        .when_some(free, |r, f| r.child(div().flex_shrink_0().text_size(px(12.5)).text_color(theme.muted_foreground).child(format!("{} free", free_label(f)))))
+        .when_some(free, |r, f| r.child(div().flex_shrink_0().text_size(px(12.5)).text_color(theme.muted_foreground).child(t!("{size} free", size = free_label(f)))))
         .children(note)
 }
 
@@ -1540,7 +1535,7 @@ pub(crate) fn free_label(b: u64) -> String {
 /// A choice as a menu button (the card's segments on a narrow window).
 pub(crate) fn choice_menu(id: &'static str, disabled: bool, items: Vec<(&'static str, bool, std::rc::Rc<dyn Fn(&mut Window, &mut App)>)>) -> impl IntoElement {
     let current = items.iter().find(|i| i.1).map(|i| i.0).unwrap_or(t!("Choose"));
-    crate::ui::button(id).outline().disabled(disabled).label(current).icon(IconName::ChevronDown).dropdown_menu(move |menu, _, _| {
+    crate::ui::button(id).outline().disabled(disabled).label(current).dropdown_caret(true).dropdown_menu(move |menu, _, _| {
         let mut menu = menu;
         for (label, on, f) in items.iter().cloned() {
             menu = menu.item(PopupMenuItem::new(label).checked(on).on_click(move |_, window, cx| f(window, cx)));
@@ -1764,13 +1759,13 @@ impl Render for DetailsFooter {
         h_flex()
             .gap(crate::ui::button_gap())
             .justify_end()
+            .child(crate::ui::probed(crate::ui::button("bk-details-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
             .when_some(restore, |r, f| {
-                r.child(crate::ui::probed(crate::ui::button("bk-details-restore").outline().label(t!("Restore")).on_click(move |_, window, cx| {
+                r.child(crate::ui::probed(crate::ui::button("bk-details-restore").primary().label(t!("Restore")).on_click(move |_, window, cx| {
                     crate::modal::close(cx);
                     f(window, cx);
                 })))
             })
-            .child(crate::ui::probed(crate::ui::button("bk-details-close").primary().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
     }
 }
 

@@ -460,7 +460,7 @@ impl StatusPage {
 
     /// The Database panel: who uses the disk and how fast it fills, then
     /// PostgreSQL and (on hybrid installs) ClickHouse side by side.
-    fn db_panel(&self, theme: &gpui_kit::component::Theme, record: &InstallationRecord, cx: &mut Context<Self>) -> Div {
+    fn db_panel(&self, theme: &gpui_kit::component::Theme, record: &InstallationRecord, window: &mut Window, cx: &mut Context<Self>) -> Div {
         use crate::dbstatus::bytes_label;
         let header = h_flex()
             .gap_3()
@@ -470,13 +470,20 @@ impl StatusPage {
             .children(self.db_read_at.clone().map(|t| {
                 div().text_size(px(13.)).text_color(theme.muted_foreground).child(t!("read at {time}", time = t))
             }))
-            .child(
+            .child(if self.db.is_some() {
+                let this = cx.entity().downgrade();
+                crate::ui::refresh_button("db-read", self.db_reading, window, move |_, cx| {
+                    this.update(cx, |this, cx| this.read_db(cx)).ok();
+                })
+                .into_any_element()
+            } else {
                 crate::ui::button("db-read")
                     .outline()
-                    .label(if self.db_reading { t!("Reading") } else if self.db.is_none() { t!("Read") } else { t!("Refresh") })
+                    .label(if self.db_reading { t!("Reading") } else { t!("Read") })
                     .disabled(self.db_reading)
-                    .on_click(cx.listener(|this, _, _, cx| this.read_db(cx))),
-            );
+                    .on_click(cx.listener(|this, _, _, cx| this.read_db(cx)))
+                    .into_any_element()
+            });
         let panel = ui::panel(theme).child(header);
         let Some(db) = &self.db else {
             return panel.child(div().text_sm().text_color(theme.muted_foreground).child(if self.db_reading {
@@ -571,7 +578,7 @@ impl StatusPage {
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let this = this.clone();
             let candidate = candidate.clone();
-            dialog.title(t!("Add this existing instance?")).description(text.clone()).confirm().ok_text(t!("Add instance")).on_ok(move |_, _, cx| {
+            dialog.title(t!("Add this existing instance")).description(text.clone()).confirm().ok_text(t!("Add instance")).on_ok(move |_, _, cx| {
                 let candidate = candidate.clone();
                 this.update(cx, |page, cx| {
                     page.adopt_job.update(cx, |job, cx| job.start(t!("Taking over SENTIENT"), move |sink| crate::adopt::adopt_as_needed(&candidate, None, sink), cx));
@@ -671,7 +678,7 @@ fn looked_help(looked: &[String]) -> String {
 }
 
 impl Render for StatusPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let page = ui::page(&theme, t!("Status"), t!("Services, version, database type and ports."));
         let Some(record) = &self.record else {
@@ -766,7 +773,8 @@ impl Render for StatusPage {
                     .flex_wrap()
                     .gap_3()
                     .items_center()
-                    .child(ui::product_logo(ui::Product::Sentient, 30.))
+                    .child(ui::product_logo(ui::Product::Sentient, 24.))
+                    .child(div().font_weight(FontWeight::MEDIUM).child("SENTIENT"))
                     .child(ui::pill(&theme, tone, overall))
                     .child(div().flex_1())
                     .child(h_flex().ml_auto().child(ui::open_sentient_button("open", !stopped, {
@@ -846,7 +854,7 @@ impl Render for StatusPage {
         }
 
         page.child(ui::card_pair(sentient, services_card))
-            .child(self.db_panel(&theme, record, cx))
+            .child(self.db_panel(&theme, record, window, cx))
             .child(self.gateway_card(&theme, cx))
     }
 }
@@ -907,7 +915,16 @@ impl StatusPage {
             t!("Sentient Gateway"),
             Some(ui::pill(theme, tone, pill)),
             (!line.is_empty()).then(|| ui::muted_line(theme, line, None)),
-            vec![button.on_click(open).into_any_element()],
+            missing
+                .then(|| {
+                    crate::manager::gateway::local_files_button("gateway-local", false, cx.listener(|_, _, _, cx| {
+                        crate::manager::gateway::ask_for_file();
+                        cx.emit(OpenGateway)
+                    }))
+                })
+                .into_iter()
+                .chain([button.on_click(open).into_any_element()])
+                .collect(),
         )
     }
 }
@@ -981,7 +998,7 @@ pub(crate) fn service_act(serving: bool, run: std::rc::Rc<dyn Fn(String, &'stati
         });
         let n = name.to_lowercase();
         if (n.contains("postgres") || n.contains("clickhouse")) && serving && action != "start" {
-            let title = if action == "stop" { t!("Stop {service}?", service = plain) } else { t!("Restart {service}?", service = plain) };
+            let title = if action == "stop" { t!("Stop {service}", service = plain) } else { t!("Restart {service}", service = plain) };
             crate::modal::alert(window, cx, move |d, _, _| {
                 let go = go.clone();
                 d.title(title.clone())
@@ -1032,15 +1049,15 @@ pub(crate) fn overall_state(serving: bool, services: &[(&str, bool, bool)], acti
         return (t!("Partly running"), Tone::Warn);
     }
     if serving {
-        return (t!("SENTIENT is running"), Tone::Good);
+        return (t!("Running"), Tone::Good);
     }
     if has_app && app_up {
-        return (t!("SENTIENT does not answer yet"), Tone::Warn);
+        return (t!("Not answering"), Tone::Warn);
     }
     if services.iter().any(|s| s.2) {
         return (t!("SENTIENT is starting with Windows"), Tone::Warn);
     }
-    (t!("SENTIENT is stopped"), Tone::Bad)
+    (t!("Stopped"), Tone::Bad)
 }
 
 /// Lists the databases that keep a shared PostgreSQL running (blocking).
@@ -1067,7 +1084,7 @@ pub(crate) fn confirm_stop(cx: &mut App, probe: Option<PgProbe>, stop: std::rc::
         }
         d
     });
-    crate::modal::open(crate::modal::Modal { title: t!("Stop SENTIENT?").into(), body: view.into(), width: 480., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: t!("Stop SENTIENT").into(), body: view.into(), width: 480., icon: Some(gpui_kit::component::Icon::empty().path("icons/power.svg")), on_close: None }, cx);
 }
 
 struct StopDialog {
@@ -1126,16 +1143,14 @@ impl Render for StopDialog {
                             }))),
                     )
             })
-            .child(
-                h_flex()
+            .child(crate::modal::buttons(&theme, h_flex()
                     .gap_2()
                     .justify_end()
                     .child(crate::ui::button("stop-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx)))
                     .child(crate::modal::danger_button(&theme, "stop-ok", t!("Stop").into(), move |_, _, cx| {
                         crate::modal::close(cx);
                         stop(force, cx);
-                    })),
-            )
+                    }))))
     }
 }
 
@@ -1251,7 +1266,7 @@ impl BrokenParts {
             v.reload(cx);
             v
         });
-        crate::modal::open(crate::modal::Modal { title: t!("ClickHouse parts set aside").into(), body: view.into(), width: 640., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: t!("ClickHouse parts set aside").into(), body: view.into(), width: 640., icon: Some(gpui_kit::component::Icon::empty().path("icons/database.svg")), on_close: None }, cx);
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
@@ -1357,8 +1372,7 @@ impl Render for BrokenParts {
         }
         let has = matches!(&self.list, Some(Ok(l)) if !l.is_empty());
         let busy = self.busy;
-        col.child(
-            h_flex()
+        col.child(crate::modal::buttons(&theme, h_flex()
                 .gap(crate::ui::button_gap())
                 .justify_end()
                 .when(self.confirm_delete, |r| {
@@ -1368,31 +1382,18 @@ impl Render for BrokenParts {
                             cx.notify();
                         }))))
                         .child(crate::ui::probed(
-                            div()
-                                .id("parts-delete-yes")
-                                .h(px(32.))
-                                .px_3()
-                                .flex()
-                                .items_center()
-                                .rounded(theme.radius)
-                                .bg(theme.danger)
-                                .text_color(gpui_kit::white())
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM)
-                                .cursor_pointer()
-                                .child(t!("Delete"))
-                                .on_click(cx.listener(|v, _, _, cx| v.run(false, cx))),
+                            crate::modal::danger_button(&theme, "parts-delete-yes", t!("Delete").into(), cx.listener(|v, _, _, cx| v.run(false, cx))),
                         ))
                 })
                 .when(!self.confirm_delete, |r| {
-                    r.child(crate::ui::probed(crate::ui::button("parts-delete").outline().text_color(theme.danger).label(t!("Delete")).disabled(!has || busy).on_click(cx.listener(|v, _, _, cx| {
+                    r
+                    .child(crate::ui::probed(crate::ui::button("parts-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
+                        .child(crate::ui::probed(crate::ui::button("parts-delete").danger().label(t!("Delete")).disabled(!has || busy).on_click(cx.listener(|v, _, _, cx| {
                         v.confirm_delete = true;
                         cx.notify();
                     }))))
                     .child(crate::ui::probed(crate::ui::button("parts-restore").primary().label(t!("Try to restore")).loading(busy).disabled(!has || busy).on_click(cx.listener(|v, _, _, cx| v.run(true, cx)))))
-                    .child(crate::ui::probed(crate::ui::button("parts-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
-                }),
-        )
+                })))
     }
 }
 
@@ -1446,7 +1447,7 @@ pub(crate) fn db_details(
             h_flex()
                 .gap(crate::ui::button_gap())
                 .items_center()
-                .flex_wrap()
+                .flex_wrap().justify_end()
                 .px_3()
                 .py_2()
                 .rounded(theme.radius)
@@ -1726,18 +1727,18 @@ mod tests {
     fn stopped_sentient_with_its_database_up_reads_stopped() {
         // The owner's screen: SENTIENT stopped, PostgreSQL running.
         let (text, tone) = overall_state(false, &[(APP, false, false), (PG, true, false)], None);
-        assert_eq!(text, "SENTIENT is stopped");
+        assert_eq!(text, "Stopped");
         assert!(matches!(tone, Tone::Bad));
-        assert_eq!(overall_state(false, &[(APP, false, false), (PG, false, false)], None).0, "SENTIENT is stopped");
+        assert_eq!(overall_state(false, &[(APP, false, false), (PG, false, false)], None).0, "Stopped");
     }
 
     #[test]
     fn partly_running_only_when_sentient_runs_and_a_database_is_down() {
         assert_eq!(overall_state(true, &[(APP, true, false), (PG, true, false), (CH, false, false)], None).0, "Partly running");
         assert_eq!(overall_state(false, &[(APP, true, false), (PG, false, false)], None).0, "Partly running");
-        assert_eq!(overall_state(true, &[(APP, true, false), (PG, true, false), (CH, true, false)], None).0, "SENTIENT is running");
+        assert_eq!(overall_state(true, &[(APP, true, false), (PG, true, false), (CH, true, false)], None).0, "Running");
         // A stopped gateway container is not SENTIENT's database.
-        assert_eq!(overall_state(true, &[("sentient", true, false), ("sentient-postgres", true, false), ("st-gateway", false, false)], None).0, "SENTIENT is running");
+        assert_eq!(overall_state(true, &[("sentient", true, false), ("sentient-postgres", true, false), ("st-gateway", false, false)], None).0, "Running");
     }
 
     #[test]
@@ -1745,7 +1746,7 @@ mod tests {
         assert_eq!(overall_state(false, &[(APP, false, false), (PG, true, false)], Some("start")).0, "Starting");
         assert_eq!(overall_state(true, &[(APP, true, false), (PG, true, false)], Some("stop")).0, "Stopping");
         // Its service runs but does not answer, without a start of ours.
-        assert_eq!(overall_state(false, &[(APP, true, false), (PG, true, false)], None).0, "SENTIENT does not answer yet");
+        assert_eq!(overall_state(false, &[(APP, true, false), (PG, true, false)], None).0, "Not answering");
         assert_eq!(overall_state(false, &[("SentientServer", false, true), ("sentient-postgresql", true, false)], None).0, "SENTIENT is starting with Windows");
     }
 }

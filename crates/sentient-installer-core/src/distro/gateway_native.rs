@@ -67,7 +67,7 @@ pub fn exec_program(exec_start: &str) -> Option<String> {
         .filter(|p| !p.is_empty())
 }
 
-/// Units worth a closer look in a `list-unit-files` listing: any service
+/// Units worth a closer look in a listing, one name a line: any service
 /// whose name hints at a gateway. A hint only; a unit is the gateway's when
 /// it runs the gateway's program (our_unit).
 fn candidates(list: &str) -> Vec<String> {
@@ -106,10 +106,23 @@ fn version_out(program: &str) -> Option<String> {
     Path::new(program).is_file().then(|| out(program, &["--version"])).flatten()
 }
 
+/// This computer's unit names, one a line. From the unit files themselves:
+/// for `systemctl list-unit-files` systemd reads every unit (0.4 s of its
+/// time with 350 units), and this is asked every few seconds. In the
+/// Flatpak those folders are the sandbox's, so systemd, which is reached on
+/// the computer itself, is asked there.
+fn unit_names(flatpak: bool, listed: impl FnOnce() -> String, files: impl FnOnce() -> String) -> String {
+    if flatpak { listed() } else { files() }
+}
+
 /// The gateway's systemd unit: the package's, or one written by hand that
 /// runs the gateway's program.
 pub fn found_unit() -> Option<Found> {
-    let mut units = out("systemctl", &["list-unit-files", "--type=service", "--no-legend", "--no-pager"]).map(|l| candidates(&l)).unwrap_or_default();
+    let mut units = candidates(&unit_names(
+        crate::sys::in_flatpak(),
+        || out("systemctl", &["list-unit-files", "--type=service", "--no-legend", "--no-pager"]).unwrap_or_default(),
+        || UNIT_DIRS.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned() + "\n").collect(),
+    ));
     // Unit files that name the program, whatever the unit is called.
     for dir in UNIT_DIRS {
         let Ok(rd) = std::fs::read_dir(dir) else { continue };
@@ -121,7 +134,8 @@ pub fn found_unit() -> Option<Found> {
         }
     }
     // The package's unit first.
-    units.sort_by_key(|u| u != UNIT);
+    units.sort_by(|a, b| (a != UNIT, a).cmp(&(b != UNIT, b)));
+    units.dedup();
     units.into_iter().find_map(|unit| {
         let exec = out("systemctl", &["show", "-p", "ExecStart", "--value", &unit])?;
         let program = exec_program(&exec)?;
@@ -382,14 +396,17 @@ pub fn package_here() -> Result<Package, NoPackage> {
 
 /// The command that installs (or upgrades to) the package in `file`, which
 /// was checked already: dnf and zypper would refuse it for having no GPG
-/// signature.
-pub fn install_command(format: Format, file: &str) -> String {
+/// signature. `older`: than the one installed (apt, dnf and zypper refuse
+/// to go back unless they are told to).
+pub fn install_command(format: Format, file: &str, older: bool) -> String {
     let f = crate::exec::shq(file);
     match format {
-        Format::Deb => format!("DEBIAN_FRONTEND=noninteractive apt-get install -y -o DPkg::Lock::Timeout=120 -o Dpkg::Use-Pty=0 {f}"),
+        Format::Deb => format!("DEBIAN_FRONTEND=noninteractive apt-get install -y{} -o DPkg::Lock::Timeout=120 -o Dpkg::Use-Pty=0 {f}", if older { " --allow-downgrades" } else { "" }),
         Format::Rpm => format!(
-            "if command -v dnf >/dev/null 2>&1; then dnf install -y --nogpgcheck {f}; \
-             else zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm {f}; fi"
+            "if command -v dnf >/dev/null 2>&1; then dnf {} -y --nogpgcheck {f}; \
+             else zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm{} {f}; fi",
+            if older { "downgrade" } else { "install" },
+            if older { " --oldpackage" } else { "" }
         ),
         Format::Arch => format!("pacman -U --noconfirm {f}"),
     }
@@ -464,6 +481,23 @@ fn put_package(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
         return Err("Installing the gateway's package needs administrator rights.".into());
     }
     let package = package_here().map_err(|n| n.to_string())?;
+    let older = status().version.is_some_and(|v| crate::releases::compare(&offer.version, &v).is_lt());
+    if let Some(local) = &offer.local {
+        if let Some(why) = local.unfit(&crate::gateway_file::Target { native: Some(Ok(package.clone())), ..Default::default() }) {
+            return Err(why);
+        }
+        sink(Progress::Step { name: format!("Reading Sentient Gateway {}", offer.version) });
+        let dir = WorkDir::new()?;
+        // The managers go by the ending.
+        let file = dir.0.join(match package.format {
+            Format::Deb => "sentient-gateway.deb",
+            Format::Rpm => "sentient-gateway.rpm",
+            Format::Arch => "sentient-gateway.pkg.tar.zst",
+        });
+        local.copy_to(&file)?;
+        sink(Progress::Log { line: if local.checked { format!("{}: SHA-256 checked against the file beside it.", local.file_name()) } else { format!("{}: there was no checksum to check it against.", local.file_name()) } });
+        return put_file(sink, offer, package.format, &file, older);
+    }
     let asset = package.find(&offer.packages, &offer.version).ok_or_else(|| format!("Gateway {} has no package for this computer ({}).", offer.version, package.word()))?;
     let dir = WorkDir::new()?;
     let sums = match &offer.sums {
@@ -484,9 +518,13 @@ fn put_package(sink: &ProgressFn, offer: &Offer) -> Result<(), String> {
             fetch_checked(sink, offer, asset, sums.as_deref(), &dir.0)?
         }
     };
+    put_file(sink, offer, package.format, &file, older)
+}
+
+fn put_file(sink: &ProgressFn, offer: &Offer, format: Format, file: &Path, older: bool) -> Result<(), String> {
     crate::cancel::close()?;
     sink(Progress::Step { name: format!("Installing Sentient Gateway {}", offer.version) });
-    crate::exec::stream(sink, "sh", &["-c", &install_command(package.format, &file.to_string_lossy())])
+    crate::exec::stream(sink, "sh", &["-c", &install_command(format, &file.to_string_lossy(), older)])
         .map_err(|e| format!("The gateway's package was not installed: the package manager stopped ({e}). Its messages are in the log."))
 }
 
@@ -905,6 +943,15 @@ sshd.service                                 disabled        disabled\n";
     const JOURNAL_EXEC: &str = "{ path=/usr/lib/systemd/systemd-journal-gatewayd ; argv[]=/usr/lib/systemd/systemd-journal-gatewayd ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }";
     const OUR_EXEC: &str = "{ path=/usr/bin/sentient-gateway ; argv[]=/usr/bin/sentient-gateway ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }";
 
+    /// In the Flatpak the unit folders are the sandbox's: systemd is asked.
+    #[test]
+    fn the_flatpak_asks_systemd_for_the_units() {
+        let listed = || "sentient-gateway.service enabled enabled\n".to_string();
+        let files = || "cups.service\nst-gw-2.service\n".to_string();
+        assert_eq!(super::candidates(&super::unit_names(true, listed, || unreachable!("the sandbox's files"))), ["sentient-gateway.service"]);
+        assert_eq!(super::candidates(&super::unit_names(false, || unreachable!("systemd"), files)), ["st-gw-2.service"]);
+    }
+
     #[test]
     fn the_journal_gateway_is_not_ours() {
         // A hint by name, but it runs systemd's program: never the gateway.
@@ -1001,11 +1048,11 @@ sshd.service                                 disabled        disabled\n";
 
     #[test]
     fn the_package_goes_to_its_own_manager() {
-        let deb = install_command(Format::Deb, "/tmp/a b/gw.deb");
+        let deb = install_command(Format::Deb, "/tmp/a b/gw.deb", false);
         assert!(deb.contains("apt-get install -y") && deb.ends_with("'/tmp/a b/gw.deb'"), "{deb}");
-        let rpm = install_command(Format::Rpm, "/tmp/gw.rpm");
+        let rpm = install_command(Format::Rpm, "/tmp/gw.rpm", false);
         assert!(rpm.contains("dnf install -y") && rpm.contains("zypper --non-interactive"), "{rpm}");
-        assert_eq!(install_command(Format::Arch, "/tmp/gw.pkg.tar.zst"), "pacman -U --noconfirm '/tmp/gw.pkg.tar.zst'");
+        assert_eq!(install_command(Format::Arch, "/tmp/gw.pkg.tar.zst", false), "pacman -U --noconfirm '/tmp/gw.pkg.tar.zst'");
     }
 
     #[test]

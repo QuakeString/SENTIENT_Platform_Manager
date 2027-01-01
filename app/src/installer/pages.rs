@@ -416,6 +416,7 @@ impl Installer {
                 .child(
                     h_flex()
                         .gap_3()
+                        .justify_end()
                         .when(!self.leftovers.is_empty(), |r| {
                             r.child(
                                 crate::ui::button("remove-leftovers")
@@ -451,7 +452,7 @@ impl Installer {
             })
             .children(self.check_fix_outcome(cx))
             .child(
-                h_flex().child(
+                h_flex().justify_end().child(
                     crate::ui::button("recheck")
                         .outline()
                         .label(t!("Check again"))
@@ -665,7 +666,7 @@ impl Installer {
                     .gap_2()
                     .child(div().text_color(theme.muted_foreground).child(row.detail))
                     .children(notes.into_iter().map(|n| div().text_color(theme.muted_foreground).child(n)))
-                    .when(!ready && !buttons.is_empty(), |c| c.child(ui::button_row(buttons)))
+                    .when(!ready && !buttons.is_empty(), |c| c.child(ui::button_row(buttons).justify_end()))
                     .when_some(here.filter(|_| fixing), |c, label| c.child(div().child(format!("{label}: {fix_step}"))))
                     .when(shown && !ready, |c| {
                         c.children(commands.into_iter().enumerate().map(|(n, (label, command))| {
@@ -1073,10 +1074,7 @@ impl Installer {
                     .child(secret_field(&theme, t!("Confirm password"), &f.admin_confirm)),
             )
             .child(
-                Checkbox::new("demo")
-                    .label(t!("Load demo devices and dashboards"))
-                    .checked(self.load_demo)
-                    .on_change(cx.listener(|this, value: &bool, _, cx| {
+                ui::switch_row("demo", t!("Load demo devices and dashboards"), self.load_demo, false, None, cx.listener(|this, value: &bool, _, cx| {
                         this.load_demo = *value;
                         cx.notify();
                     })),
@@ -1090,7 +1088,7 @@ impl Installer {
                 this.customize = false;
                 cx.notify();
             })))
-            .child(crate::ui::seg_item(&theme, "customize", t!("Customize"), self.customize).on_click(cx.listener(|this, _, window, cx| {
+            .child(crate::ui::seg_item(&theme, "customize", t!("Customise"), self.customize).on_click(cx.listener(|this, _, window, cx| {
                 this.refill_recommended(window, cx);
                 this.customize = true;
                 cx.notify();
@@ -1130,7 +1128,7 @@ impl Installer {
             .child(ui::fact(&theme, t!("Notifications kept"), t!("{days} days", days = get("NOTIFICATIONS_TTL_DAYS"))))
             .child(ui::fact(&theme, t!("Everything else"), t!("SENTIENT's tested defaults")))
             .child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(
-                t!("Choose Customize to see and change every setting. All of them can also be changed later in the Platform Manager."),
+                t!("Choose Customise to see and change every setting. All of them can also be changed later in the Platform Manager."),
             ))
     }
 
@@ -1235,10 +1233,7 @@ impl Installer {
                 .pl_6()
                 .gap_3()
                 .child(
-                    Checkbox::new("autologin")
-                        .label(t!("Also sign in to this computer automatically after a restart"))
-                        .checked(self.autologin)
-                        .on_change(cx.listener(|this, value: &bool, _, cx| {
+                    ui::switch_row("autologin", t!("Also sign in to this computer automatically after a restart"), self.autologin, false, None, cx.listener(|this, value: &bool, _, cx| {
                             this.autologin = *value;
                             cx.notify();
                         })),
@@ -1267,10 +1262,7 @@ impl Installer {
             .gap_4()
             .children(options.into_iter().flat_map(|(id, label, checked)| {
                 let delay_here = id == "autostart";
-                let checkbox = Checkbox::new(id)
-                    .label(label)
-                    .checked(checked)
-                    .on_change(cx.listener(move |this, value: &bool, _, cx| {
+                let checkbox = ui::switch_row(id, label, checked, false, None, cx.listener(move |this, value: &bool, _, cx| {
                         match id {
                             "autostart" => this.autostart = *value,
                             "desktop-sentient" => this.desktop_sentient = *value,
@@ -1344,7 +1336,7 @@ impl Installer {
                 (
                     t!("Configuration"),
                     if self.customize {
-                        t!("Customized ({n} settings set)", n = self.chosen_settings(cx).len())
+                        t!("Customised ({n} settings set)", n = self.chosen_settings(cx).len())
                     } else {
                         t!("Recommended for this computer").into()
                     },
@@ -1435,7 +1427,7 @@ impl Installer {
                         .child(Icon::new(IconName::Check).large()),
                 )
                 .child(div().text_sm().child(t!("To install SENTIENT later, open it and choose Install (or Install from local files).")))
-                .child(h_flex().child(crate::ui::button("open-manager").primary().label(t!("Open Platform Manager")).on_click(
+                .child(h_flex().w_full().justify_end().child(crate::ui::button("open-manager").primary().label(t!("Open Platform Manager")).on_click(
                     |_, _, _| {
                         let _ = crate::self_install::manager_command(&crate::self_install::manager_exe()).arg("--manager").spawn();
                     },
@@ -1478,20 +1470,22 @@ impl Installer {
             ))
             .child(
                 h_flex()
+                    .w_full()
+                    .justify_end()
                     .gap(crate::ui::button_gap())
-                    .child(crate::ui::probed(
-                        crate::ui::button("open-sentient")
-                            .primary()
-                            .label(t!("Open SENTIENT"))
-                            .on_click(move |_, _, cx| ui::open_sentient(port, kiosk, cx)),
-                    ))
                     .child(crate::ui::probed(crate::ui::button("open-manager").outline().label(t!("Open Platform Manager")).on_click(
                         |_, _, _| {
                             let _ = crate::self_install::manager_command(&crate::self_install::manager_exe())
                                 .arg("--manager")
                                 .spawn();
                         },
-                    ))),
+                    )))
+                    .child(crate::ui::probed(
+                        crate::ui::button("open-sentient")
+                            .primary()
+                            .label(t!("Open SENTIENT"))
+                            .on_click(move |_, _, cx| ui::open_sentient(port, kiosk, cx)),
+                    )),
             )
     }
 }

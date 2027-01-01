@@ -184,7 +184,7 @@ impl AboutPage {
                     .px(px(18.))
                     .py(px(12.))
                     .gap_3()
-                    .flex_wrap()
+                    .flex_wrap().justify_end()
                     .items_center()
                     .border_t_1()
                     .border_color(theme.border)
@@ -375,9 +375,10 @@ impl Render for AboutPage {
             ui::seg_item(&theme, SharedString::from(format!("about-channel-{c:?}")), crate::i18n::tr_dyn(c.label()), c == channel)
                 .on_click(cx.listener(move |this, _, _, cx| this.updates.update(cx, |u, cx| u.set_channel(c, cx))))
         }));
-        let checks = ui::seg_track(&theme)
-            .child(ui::seg_item(&theme, "about-daily", t!("Daily"), daily).on_click(cx.listener(|this, _, _, cx| this.updates.update(cx, |u, cx| u.set_daily(true, cx)))))
-            .child(ui::seg_item(&theme, "about-by-hand", t!("Manually"), !daily).on_click(cx.listener(|this, _, _, cx| this.updates.update(cx, |u, cx| u.set_daily(false, cx)))));
+        let checks = gpui_kit::component::switch::Switch::new("about-daily").checked(daily).on_click(cx.listener(|this, v: &bool, _, cx| {
+            let v = *v;
+            this.updates.update(cx, |u, cx| u.set_daily(v, cx));
+        }));
         // Appearance (the shell mockup's S7): the theme, and the menu showing
         // the desktop behind the window where the desktop can blur it.
         let choice = crate::theme::Choice::saved();
@@ -424,7 +425,7 @@ impl Render for AboutPage {
                 { use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem}; crate::ui::button("about-language")
                     .outline()
                     .label(name)
-                    .icon(IconName::ChevronDown)
+                    .dropdown_caret(true)
                     .dropdown_menu(move |menu, _, _| {
                         let choose = |code: &'static str| move |_: &gpui_kit::ClickEvent, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
                             crate::manager::shell::Appearance::set(|a| a.language = code.to_string());
@@ -441,7 +442,7 @@ impl Render for AboutPage {
             }).border_t_0())
             .when(!store, |p| {
                 p.child(pref_row(&theme, t!("Update channel"), Some(t!("Release candidates arrive earlier and are less tested.")), channels))
-                    .child(pref_row(&theme, t!("Check for updates"), None, checks))
+                    .child(pref_row(&theme, t!("Check for updates daily"), None, checks))
             })
             .child(pref_row(
                 &theme,
@@ -468,7 +469,7 @@ impl Render for AboutPage {
                         // outside program that may fail silently.
                         let path = log_path.clone();
                         let view = cx.new(|cx| crate::manager::logs::LogView::file(path, window, cx));
-                        crate::modal::open(crate::modal::Modal { title: t!("Platform Manager log").into(), body: view.into(), width: 1000., icon: None, on_close: None }, cx);
+                        crate::modal::open(crate::modal::Modal { title: t!("Platform Manager log").into(), body: view.into(), width: 1000., icon: Some(gpui_kit::component::Icon::empty().path("icons/log-file.svg")), on_close: None }, cx);
                     }))
                     .child(
                         tile(&theme, "about-support", IconName::ArrowDown, t!("Create a support file"), if self.making { t!("Collecting…") } else { t!("Logs, versions and settings in one file. Passwords are left out.") })
@@ -546,7 +547,7 @@ pub const ABOUT_W: f32 = 800.;
 pub fn open_licences(cx: &mut App) {
     let view = cx.new(|_| Licences { scroll: UniformListScrollHandle::new() });
     let footer = cx.new(|_| LicencesFooter);
-    crate::modal::open(crate::modal::Modal { title: t!("Third-party licences").into(), body: view.into(), width: 820., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: t!("Third-party licences").into(), body: view.into(), width: 820., icon: Some(gpui_kit::component::Icon::empty().path("icons/file-text.svg")), on_close: None }, cx);
     crate::modal::set_footer(footer.into(), cx);
     crate::modal::set_list_body(cx);
 }

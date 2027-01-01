@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use gpui_kit::component::{ActiveTheme, Icon, IconName, button::ButtonVariants as _, checkbox::Checkbox, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Icon, IconName, button::ButtonVariants as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use sentient_installer_core::progress::{Progress, ProgressFn};
@@ -146,7 +146,7 @@ pub fn get(cx: &mut App) -> Entity<Transfers> {
         j.set_details(std::rc::Rc::new(move |cx| {
             let t3 = t2.clone();
             let body = cx.new(|cx| Panel { t: t3.clone(), in_dialog: true, _o: cx.observe(&t3, |_, _, cx| cx.notify()) });
-            crate::modal::open(crate::modal::Modal { title: t!("Transfers").into(), body: body.into(), width: 440., icon: None, on_close: None }, cx);
+            crate::modal::open(crate::modal::Modal { title: t!("Transfers").into(), body: body.into(), width: 440., icon: Some(gpui_kit::component::Icon::empty().path("icons/arrow-left-right.svg")), on_close: None }, cx);
         }));
     });
     cx.set_global(Slot(t.clone()));
@@ -652,7 +652,7 @@ impl Render for Panel {
             }));
         let mut list = v_flex().id("tr-list").max_h(px(420.));
         if items.is_empty() {
-            list = list.child(div().px(px(16.)).py_4().text_sm().text_color(theme.muted_foreground).child(t!("No copies yet.")));
+            list = list.child(div().px(px(16.)).py_4().text_sm().text_color(theme.muted_foreground).child(t!("No copies.")));
         }
         for (n, i) in items.iter().enumerate() {
             let st = i.st();
@@ -799,7 +799,7 @@ impl Render for AskView {
             .child(row(t!("Copying"), when_label(a.copying.0, a.copying.1), false))
             .child(h_flex().pt_1().child(seg))
             .when(rest > 0, |c| {
-                c.child(Checkbox::new("ask-rest").label(if rest == 1 { t!("Do the same for the other 1 item").to_string() } else { t!("Do the same for the other {n} items", n = rest) }).checked(self.rest).on_change(cx.listener(|v, val: &bool, _, cx| {
+                c.child(crate::ui::switch_row("ask-rest", if rest == 1 { t!("Do the same for the other 1 item").to_string() } else { t!("Do the same for the other {n} items", n = rest) }, self.rest, false, None, cx.listener(|v, val: &bool, _, cx| {
                     v.rest = *val;
                     cx.notify();
                 })))

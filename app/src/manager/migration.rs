@@ -214,7 +214,7 @@ impl MigrationPage {
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let this = this.clone();
             let item = item.clone();
-            dialog.title(t!("Remove for good?")).description(text.clone()).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
+            dialog.title(t!("Remove for good")).description(text.clone()).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
                 let item = item.clone();
                 this.update(cx, |page, cx| {
                     let Some(record) = page.record.clone() else { return };
@@ -472,12 +472,15 @@ impl Render for MigrationPage {
                     }))
                 })
                 .when(chosen.is_some(), |p| p.child(steps_text(&theme, cfg!(windows) && chosen == Some(Flavor::Clickhouse))))
-                .child(
+                .children(ui::card_actions(&theme,
                     h_flex()
+                        .w_full()
+                        .justify_end()
                         .gap(crate::ui::button_gap())
                         .items_center()
                         .when(!self.confirm, |r| {
-                            r.child(crate::ui::probed(
+                            r.children(change_hint(&theme, external, chosen.is_some()))
+                            .child(crate::ui::probed(
                                 crate::ui::button("migrate")
                                     .primary()
                                     .label(chosen.map(|f| t!("Change to {database}", database = flavor_label(f))).unwrap_or_else(|| t!("Change database").into()))
@@ -486,19 +489,12 @@ impl Render for MigrationPage {
                                     .loading(self.preflight == crate::manager::remote_pages::Preflight::Checking)
                                     .on_click(cx.listener(|this, _, _, cx| this.check(cx))),
                             ))
-                            .children(change_hint(&theme, external, chosen.is_some()))
                         })
                         .when(self.confirm, |r| {
-                            r.child(crate::ui::probed(
-                                crate::ui::button("migrate-confirm")
-                                    .danger()
-                                    .label(t!("Stop SENTIENT and change now"))
-                                    .disabled(busy)
-                                    .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
-                            ))
+                            r
                             .child(crate::ui::probed(
                                 crate::ui::button("migrate-cancel")
-                                    .ghost()
+                                    .outline()
                                     .label(t!("Cancel"))
                                     .disabled(busy)
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -506,8 +502,11 @@ impl Render for MigrationPage {
                                         cx.notify();
                                     })),
                             ))
+                                .child(crate::ui::probed(
+                                crate::modal::danger_confirm(&theme, "migrate-confirm", t!("Stop SENTIENT and change now"), !busy, cx.listener(|this, _, _, cx| this.start(cx))),
+                            ))
                         }),
-                )
+                ))
                 .when(crate::movedata::unsupported(record).is_none(), |p| {
                     p.child(move_data_card(&theme, "", std::rc::Rc::new(|window, cx| {
                         crate::manager::movedata::open(crate::movedata::Target::Local, t!("This computer"), None, window, cx)
@@ -527,7 +526,7 @@ impl Render for MigrationPage {
                 .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Looking…"))),
             Some(Err(e)) => ui::panel(&theme)
                 .child(div().font_weight(FontWeight::MEDIUM).child(t!("Kept after earlier changes")))
-                .child(div().text_sm().text_color(theme.danger).child(t!("Could not look: {error}", error = e))),
+                .child(ui::load_error(&theme, t!("What is kept could not be read."), e, crate::ui::button("kept-retry").outline().label(t!("Try again")).on_click(cx.listener(|this, _, _, cx| this.refresh_kept(cx))))),
             Some(Ok(items)) => ui::panel(&theme)
                 .child(div().font_weight(FontWeight::MEDIUM).child(t!("Kept after earlier changes")))
                 .when(items.is_empty() && !root_only, |p| {
@@ -587,8 +586,8 @@ impl Render for MigrationPage {
                         to = flavor_label(state.to),
                         from = flavor_label(state.from)
                     )))
-                    .child(
-                        h_flex().child(
+                    .children(
+                        ui::card_actions(&theme,
                             crate::ui::button("resume")
                                 .primary()
                                 .label(t!("Continue copying"))

@@ -88,7 +88,7 @@ pub fn cancel_button(id: &str, cancel: Cancel) -> AnyElement {
     let button = ui::button(SharedString::from(format!("{id}-cancel"))).outline();
     match cancel {
         Cancel::Can(on) => button.label(t!("Cancel")).on_click(move |_, w, cx| on(w, cx)).into_any_element(),
-        Cancel::Asked => button.label(t!("Cancelling…")).loading(true).disabled(true).into_any_element(),
+        Cancel::Asked => button.label(t!("Cancelling")).loading(true).disabled(true).into_any_element(),
         Cancel::Cannot(why) => div()
             .id(SharedString::from(format!("{id}-cancel-why")))
             .child(button.label(t!("Cancel")).disabled(true))
