@@ -135,7 +135,7 @@ pub fn guard(ask: Rc<Ask>, read: LicenceRead, window: &mut Window, cx: &mut App)
             } else {
                 t!("Request the licence first under Licence, or update to a version your licence covers.").to_string()
             };
-            typed(ask.clone(), t!("Update to {version} without a licence for it?", version = ask.version), None, red, hint, false, window, cx);
+            typed(ask.clone(), t!("Update to {version} without a licence for it", version = ask.version), None, red, hint, false, window, cx);
         }
         Gate::Unchecked => {
             let why = match &read {
@@ -171,7 +171,7 @@ pub fn confirm_update(place: &str, version: &str, installed: &str, read: &Licenc
             installed = installed
         ),
     };
-    let title = t!("Update SENTIENT to {version}?", version = version);
+    let title = t!("Update SENTIENT to {version}", version = version);
     crate::modal::alert(window, cx, move |dialog, _, _| {
         let go = go.clone();
         dialog.title(title.clone()).description(text.clone()).confirm().ok_text(t!("Update")).on_ok(move |_, _, cx| {
@@ -230,7 +230,7 @@ fn open_sign_in(ask: Rc<Ask>, window: &mut Window, cx: &mut App) {
             title: title.into(),
             body: view.into(),
             width: 480.,
-            icon: None,
+            icon: Some(gpui_kit::component::Icon::empty().path("icons/key-round.svg")),
             // Escape, the close button, the dim layer: cancelled.
             on_close: Some(Rc::new(move |window, cx| after_read(cancel_ask.clone(), Err(CANCELLED.into()), window, cx))),
         },
@@ -349,16 +349,14 @@ impl Render for SignInBody {
             .child(field(t!("System administrator email"), ui::probed_input(Input::new(&self.email).disabled(busy)).into_any_element()))
             .child(field(t!("Password"), ui::probed_input(Input::new(&self.password).mask_toggle().disabled(busy)).into_any_element()))
             .when_some(self.error.clone(), |c, e| c.child(ui::outcome(&theme, Tone::Bad, e)))
-            .child(
-                h_flex()
+            .child(crate::modal::buttons(&theme, h_flex()
                     .gap(ui::button_gap())
                     .justify_end()
                     .child(ui::probed(ui::button("lic-gate-cancel").outline().label(t!("Cancel")).disabled(busy).on_click(cx.listener(|p, _, window, cx| {
                         crate::modal::close(cx);
                         after_read(p.ask.clone(), Err(CANCELLED.into()), window, cx);
                     }))))
-                    .child(ui::probed(ui::button("lic-gate-sign-in").primary().label(if busy { t!("Signing in") } else { t!("Sign in") }).disabled(busy).on_click(cx.listener(|p, _, window, cx| p.go(window, cx))))),
-            )
+                    .child(ui::probed(ui::button("lic-gate-sign-in").primary().label(if busy { t!("Signing in") } else { t!("Sign in") }).disabled(busy).on_click(cx.listener(|p, _, window, cx| p.go(window, cx)))))))
     }
 }
 
@@ -455,8 +453,7 @@ impl Render for TypedBody {
                     })
                     .child(ui::probed_input(Input::new(&self.input))),
             )
-            .child(
-                h_flex()
+            .child(crate::modal::buttons(&theme, h_flex()
                     .gap(ui::button_gap())
                     .justify_end()
                     .child(cancel)
@@ -466,8 +463,7 @@ impl Render for TypedBody {
                             sign_in(p.ask.clone(), window, cx);
                         }))))
                     })
-                    .child(ui::probed(anyway)),
-            )
+                    .child(ui::probed(anyway))))
     }
 }
 

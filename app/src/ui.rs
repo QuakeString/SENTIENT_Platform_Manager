@@ -95,8 +95,7 @@ pub fn show_error_with(title: impl Into<SharedString>, text: impl Into<SharedStr
                 .when_some(detail.filter(|d| !d.trim().is_empty()), |c, d| {
                     c.child(scroll_y(div().id("error-detail").max_h(px(300.)).p_2().rounded(theme.radius).bg(theme.muted).font_family(theme.mono_font_family.clone()).text_size(px(12.5)).child(d.trim().to_string())))
                 })
-                .child(
-                    gpui_kit::component::h_flex()
+                .child(crate::modal::buttons(&theme, gpui_kit::component::h_flex()
                         .gap(crate::ui::button_gap())
                         .justify_end()
                         .child(crate::ui::probed(button("error-copy").outline().label(t!("Copy")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone())))))
@@ -106,13 +105,12 @@ pub fn show_error_with(title: impl Into<SharedString>, text: impl Into<SharedStr
                                 crate::modal::close(cx);
                                 retry(cx);
                             })))
-                        }),
-                )
+                        })))
         }
     }
     let text = text.into();
     let view = cx.new(|_| ErrorBody(text, retry));
-    crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 560., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 560., icon: Some(gpui_kit::component::Icon::new(gpui_kit::component::IconName::TriangleAlert)), on_close: None }, cx);
 }
 
 /// What finished, in the shared dialog: the message as plain lines (a
@@ -127,7 +125,7 @@ pub fn show_info(title: impl Into<SharedString>, text: impl Into<SharedString>, 
                 .gap_3()
                 .child(outcome(&theme, Tone::Good, info_lines(&self.0).0))
                 .children(info_lines(&self.0).1.map(|rest| div().text_sm().child(rest)))
-                .child(gpui_kit::component::h_flex().justify_end().child(button("info-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
+                .child(crate::modal::buttons(&theme, gpui_kit::component::h_flex().justify_end().child(button("info-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx)))))
         }
     }
     let view = cx.new(|_| InfoBody(text.into()));
@@ -263,25 +261,28 @@ pub fn panel(theme: &Theme) -> Div {
 pub type ScrollPage = gpui_kit::component::scroll::Scrollable<Stateful<Div>>;
 
 pub fn page(theme: &Theme, title: &'static str, summary: &'static str) -> ScrollPage {
-    v_flex()
-        .id("page")
-        .flex_1()
-        .min_w_0()
-        .h_full()
-        .overflow_y_scrollbar()
-        // The page: PAGE_PAD all round, GAP between blocks, a 22 px title
-        // with its line of text as one block.
-        .p(px(PAGE_PAD))
-        .gap(px(GAP))
-        .bg(theme.muted)
+    page_with(theme, title, summary, div())
+}
+
+/// Every page's first line: the title, what the page is about behind its
+/// (i), and the page's actions at the right end, all on one centre line.
+pub fn page_title(title: &'static str, about: impl Into<SharedString>, actions: impl IntoElement) -> Div {
+    let about: SharedString = about.into();
+    h_flex()
+        .w_full()
+        .min_h(px(32.))
+        .gap_3()
+        .items_center()
         .child(
-            v_flex()
-                .gap_0p5()
-                .min_h(px(32.))
-                .justify_center()
-                .child(div().text_size(px(22.)).font_weight(FontWeight::MEDIUM).child(title))
-                .when(!summary.is_empty(), |c| c.child(div().text_sm().text_color(theme.muted_foreground).child(summary))),
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(6.))
+                .items_center()
+                .child(div().text_size(px(22.)).line_height(px(30.)).font_weight(FontWeight::MEDIUM).child(title))
+                .when(!about.is_empty(), |r| r.child(info("page-about".into(), about))),
         )
+        .child(actions)
 }
 
 /// A page with a title row of its own (a sub-page's [`back_title`]).
@@ -292,21 +293,7 @@ pub fn page_headed(theme: &Theme, head: impl IntoElement) -> ScrollPage {
 /// A page whose title row ends with an action (the remote pages' Read
 /// again), in the same place on every page.
 pub fn page_with(theme: &Theme, title: &'static str, summary: &'static str, action: impl IntoElement) -> ScrollPage {
-    page_headed(
-        theme,
-        h_flex()
-            .gap_3()
-            .items_start()
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(div().text_size(px(22.)).font_weight(FontWeight::MEDIUM).child(title))
-                    .when(!summary.is_empty(), |c| c.child(div().text_sm().text_color(theme.muted_foreground).child(summary))),
-            )
-            .child(action),
-    )
+    page_headed(theme, page_title(title, summary, action))
 }
 
 /// The title's line on a sub-page with a back button (back_title): the
@@ -822,6 +809,14 @@ pub fn probed_input(input: impl IntoElement) -> Div {
     div().relative().child(input).child(layout_probe("field"))
 }
 
+/// Something that could not be read: what, in one sentence, why under it,
+/// and Try again at the right. The same everywhere (amber: nothing is
+/// broken by it).
+pub fn load_error(theme: &Theme, what: impl Into<String>, why: &str, again: impl IntoElement) -> Div {
+    let (what, why) = (what.into(), why.trim().to_string());
+    notice_with(theme, Tone::Warn, if why.is_empty() { what } else { format!("{what}\n{why}") }, Some(again.into_any_element()))
+}
+
 /// A page's own notice, directly in the page (never inside a card): an
 /// icon, a headline, the rest of the text, and an optional action.
 pub fn notice(theme: &Theme, tone: Tone, text: impl Into<SharedString>) -> Div {
@@ -865,26 +860,29 @@ pub fn notice_with(theme: &Theme, tone: Tone, text: impl Into<SharedString>, mut
 /// The result of a job: like a pill in colour, but a block that wraps, one
 /// row per line, for messages longer than a word or two.
 pub fn outcome(theme: &Theme, tone: Tone, text: impl Into<SharedString>) -> Div {
-    let (bg, fg) = match tone {
-        Tone::Good => (theme.success, theme.success_foreground),
-        Tone::Warn => (theme.warning, theme.warning_foreground),
+    use gpui_kit::component::IconName;
+    let (bg, fg, icon) = match tone {
+        Tone::Good => (theme.success, theme.success_foreground, IconName::CircleCheck),
+        Tone::Warn => (theme.warning, theme.warning_foreground, IconName::TriangleAlert),
         // Soft like the others: a red tint with red text.
-        Tone::Bad => (theme.danger.opacity(0.14), theme.danger),
-        Tone::Neutral => (theme.secondary, theme.secondary_foreground),
+        Tone::Bad => (theme.danger.opacity(0.14), theme.danger, IconName::CircleX),
+        Tone::Neutral => (theme.secondary, theme.secondary_foreground, IconName::Info),
     };
     let text: SharedString = text.into();
     let lines: Vec<String> = text.lines().map(String::from).collect();
-    v_flex()
-        .gap_1()
+    h_flex()
+        .gap_2()
+        .items_start()
         .px_3()
         .py_2()
         .rounded(theme.radius)
         .text_sm()
         .bg(bg)
         .text_color(fg)
-        .children(lines.into_iter().enumerate().map(|(i, line)| {
+        .child(gpui_kit::component::Icon::new(icon).size_4().flex_shrink_0().mt(px(2.)).text_color(fg))
+        .child(v_flex().flex_1().min_w_0().gap_1().children(lines.into_iter().enumerate().map(|(i, line)| {
             div().when(i == 0, |d| d.font_weight(FontWeight::MEDIUM)).child(line)
-        }))
+        })))
 }
 
 pub use crate::maintenance_ops::strip_ansi;
@@ -2564,8 +2562,7 @@ pub fn setting_row(theme: &Theme, r: SettingRow, cx: &App) -> Div {
                 .gap(px(6.))
                 .items_center()
                 .min_w_0()
-                .child(div().min_w_0().text_sm().font_weight(FontWeight::MEDIUM).when(r.changed, |d| d.text_color(theme.primary)).child(label.clone()))
-                .when_some(r.help, |d, h| d.child(info(SharedString::from(format!("help-{label}")), h.into())))
+                .child(row_name(theme, label.clone(), r.help, r.changed))
                 .when(r.restart, |d| d.child(restart_pill(cx)))
                 .child(layout_probe("setting-label")),
         )
@@ -2584,11 +2581,22 @@ pub fn setting_row(theme: &Theme, r: SettingRow, cx: &App) -> Div {
         .children(current)
 }
 
+/// A settings row's name with its (i): the same on Platform settings,
+/// Backup, Data locations and the gateway's settings.
+pub fn row_name(theme: &Theme, label: SharedString, help: Option<String>, changed: bool) -> Div {
+    h_flex()
+        .min_w_0()
+        .gap(px(6.))
+        .items_center()
+        .child(div().min_w_0().text_sm().font_weight(FontWeight::MEDIUM).when(changed, |d| d.text_color(theme.primary)).child(label.clone()))
+        .when_some(help, |d, h| d.child(info(SharedString::from(format!("help-{label}")), h.into())))
+}
+
 /// A plain value in a row's control column: body text on the name's line
 /// (a line the standard control height, the text centred in it), its own
 /// height when the row is stacked.
 pub fn row_text(text: impl Into<SharedString>) -> Div {
-    div().when(!stacked(), |d| d.min_h(control_h()).flex().items_center()).text_sm().child(text.into())
+    div().when(!stacked(), |d| d.min_h(control_h()).flex().items_center()).text_sm().child(div().min_w_0().child(text.into()))
 }
 
 /// Something smaller than a control beside one in a row (a Reset link):
@@ -2864,7 +2872,7 @@ pub fn ask_before_leaving(scope: Option<String>, window: &mut Window, cx: &mut A
     crate::modal::alert(window, cx, move |dialog, _, _| {
         let (go, go2, apply, discard) = (go.clone(), go2.clone(), u.apply.clone(), discard.clone());
         let d = dialog
-            .title(t!("Apply your changes first?"))
+            .title(t!("Apply your changes first"))
             .description(text.clone())
             .list(list.clone())
             .cancel_text(t!("Stay"))

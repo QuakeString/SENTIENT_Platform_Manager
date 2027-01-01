@@ -460,7 +460,7 @@ impl UpdatePage {
         );
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let this = this.clone();
-            dialog.title(t!("Roll back the last update?")).description(text.clone()).confirm().ok_text(t!("Roll back")).on_ok(move |_, _, cx| {
+            dialog.title(t!("Roll back the last update")).description(text.clone()).confirm().ok_text(t!("Roll back")).on_ok(move |_, _, cx| {
                 this.update(cx, |page, cx| page.run_rollback(cx)).ok();
                 true
             })
@@ -1167,13 +1167,16 @@ impl Render for UpdatePage {
             };
             let about: SharedString = match &self.rollback {
                 None => t!("Looking for the version the last update replaced…").into(),
-                Some(Err(e)) => t!("Could not tell whether there is a version to go back to: {error}", error = e).into(),
+                Some(Err(_)) => "".into(),
                 Some(Ok(None)) => t!("Nothing to roll back to: no update since the last roll back, or the last update did not keep the previous version.").into(),
                 Some(Ok(Some(p))) => t!("Goes back to {version}.", version = p.describe()).into(),
             };
             ui::panel(&theme)
                 .child(div().font_weight(FontWeight::MEDIUM).child(t!("Roll back last update")))
-                .child(div().text_sm().child(about))
+                .child(match &self.rollback {
+                    Some(Err(e)) => ui::load_error(&theme, t!("The version before the last update could not be read."), e, crate::ui::button("rollback-retry").outline().label(t!("Try again")).on_click(cx.listener(|p, _, _, cx| p.refresh_rollback(cx)))),
+                    _ => div().text_sm().child(about),
+                })
                 .when(point.is_some(), |panel| {
                     panel.child(ui::outcome(
                         &theme,
@@ -1418,7 +1421,7 @@ pub(crate) fn open_notes(product_name: &'static str, installed: &str, offer: &cr
     let fallback = offer.notes.clone();
     let view = cx.new(|_| NotesDialog { intro, notes, fallback });
     crate::modal::open(
-        crate::modal::Modal { title: t!("What's new in {product} {version}", product = product_name, version = offer.version).into(), body: view.into(), width: 680., icon: None, on_close: None },
+        crate::modal::Modal { title: t!("What's new in {product} {version}", product = product_name, version = offer.version).into(), body: view.into(), width: 680., icon: Some(gpui_kit::component::Icon::empty().path("icons/file-text.svg")), on_close: None },
         cx,
     );
 }
@@ -1432,7 +1435,7 @@ pub(crate) fn open_own_notes(cx: &mut App) {
     let notes = crate::notes::recent_own(5);
     let view = cx.new(|_| NotesDialog { intro, notes, fallback: String::new() });
     crate::modal::open(
-        crate::modal::Modal { title: t!("What's new in {product} {version}", product = "Platform Manager", version = version).into(), body: view.into(), width: 680., icon: None, on_close: None },
+        crate::modal::Modal { title: t!("What's new in {product} {version}", product = "Platform Manager", version = version).into(), body: view.into(), width: 680., icon: Some(gpui_kit::component::Icon::empty().path("icons/file-text.svg")), on_close: None },
         cx,
     );
 }
@@ -1482,7 +1485,7 @@ pub(crate) fn open_published_notes(product_name: &'static str, installed: String
         PublishedNotes { intro, notes: None, _task: task }
     });
     crate::modal::open(
-        crate::modal::Modal { title: t!("What's new in {product} {version}", product = product_name, version = version).into(), body: view.into(), width: 680., icon: None, on_close: None },
+        crate::modal::Modal { title: t!("What's new in {product} {version}", product = product_name, version = version).into(), body: view.into(), width: 680., icon: Some(gpui_kit::component::Icon::empty().path("icons/file-text.svg")), on_close: None },
         cx,
     );
 }
@@ -1597,7 +1600,7 @@ impl SelfUpdateDetails {
             let _observe = cx.observe(&job, |_, _, cx| cx.notify());
             SelfUpdateDetails { job, _observe }
         });
-        crate::modal::open(crate::modal::Modal { title: t!("Updating the Platform Manager").into(), body: view.into(), width: 760., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: t!("Updating the Platform Manager").into(), body: view.into(), width: 760., icon: Some(gpui_kit::component::Icon::empty().path("icons/download.svg")), on_close: None }, cx);
     }
 }
 

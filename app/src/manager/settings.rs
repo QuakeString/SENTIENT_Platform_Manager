@@ -539,7 +539,7 @@ impl SettingsPage {
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let this = this.clone();
             dialog
-                .title(t!("Sign everyone out?"))
+                .title(t!("Sign everyone out"))
                 .description(t!("Every open session, on every device, has to sign in again within a few seconds. SENTIENT keeps running. It is written to SENTIENT's audit log."))
                 .confirm()
                 .ok_text(t!("Sign everyone out"))
@@ -809,7 +809,7 @@ impl SettingsPage {
             let record = record.clone();
             let values = values.clone();
             let custom = custom.clone();
-            dialog.title(t!("Apply the new settings?")).description(text.clone()).confirm().ok_text(t!("Apply")).on_ok(move |_, _, cx| {
+            dialog.title(t!("Apply the new settings")).description(text.clone()).confirm().ok_text(t!("Apply")).on_ok(move |_, _, cx| {
                 let (record, values, custom) = (record.clone(), values.clone(), custom.clone());
                 this.update(cx, |page, cx| page.run_apply(record, values, custom, cx)).ok();
                 true
@@ -1684,12 +1684,7 @@ pub(crate) fn settings_page(theme: &gpui_kit::component::Theme, title: &'static 
         .p(px(ui::PAGE_PAD))
         .gap(px(ui::GAP))
         .bg(theme.muted)
-        .child(
-            v_flex()
-                .gap_0p5()
-                .child(div().text_size(px(22.)).font_weight(FontWeight::MEDIUM).child(title))
-                .child(div().text_sm().text_color(theme.muted_foreground).child(about)),
-        )
+        .child(ui::page_title(title, about, div()))
         .children(notices)
         .child(card)
 }

@@ -146,7 +146,7 @@ pub fn get(cx: &mut App) -> Entity<Transfers> {
         j.set_details(std::rc::Rc::new(move |cx| {
             let t3 = t2.clone();
             let body = cx.new(|cx| Panel { t: t3.clone(), in_dialog: true, _o: cx.observe(&t3, |_, _, cx| cx.notify()) });
-            crate::modal::open(crate::modal::Modal { title: t!("Transfers").into(), body: body.into(), width: 440., icon: None, on_close: None }, cx);
+            crate::modal::open(crate::modal::Modal { title: t!("Transfers").into(), body: body.into(), width: 440., icon: Some(gpui_kit::component::Icon::empty().path("icons/arrow-left-right.svg")), on_close: None }, cx);
         }));
     });
     cx.set_global(Slot(t.clone()));
@@ -652,7 +652,7 @@ impl Render for Panel {
             }));
         let mut list = v_flex().id("tr-list").max_h(px(420.));
         if items.is_empty() {
-            list = list.child(div().px(px(16.)).py_4().text_sm().text_color(theme.muted_foreground).child(t!("No copies yet.")));
+            list = list.child(div().px(px(16.)).py_4().text_sm().text_color(theme.muted_foreground).child(t!("No copies.")));
         }
         for (n, i) in items.iter().enumerate() {
             let st = i.st();

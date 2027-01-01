@@ -793,11 +793,11 @@ impl RemoveTarget {
 /// data" switch (off), and for a container the image too (off). `on_ok(keep, image)`.
 pub(crate) fn open_remove_dialog(target: RemoveTarget, on_ok: std::rc::Rc<dyn Fn(bool, bool, &mut App)>, cx: &mut App) {
     let title = match &target.title {
-        Some(n) => t!("Remove {name}?", name = n),
-        None => t!("Remove the Sentient Gateway?").to_string(),
+        Some(n) => t!("Remove {name}", name = n),
+        None => t!("Remove the Sentient Gateway").to_string(),
     };
     let view = cx.new(|_| RemoveDialog { target, keep: true, image: false, on_ok });
-    crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 520., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 520., icon: Some(gpui_kit::component::Icon::empty().path("icons/trash.svg")), on_close: None }, cx);
 }
 
 struct RemoveDialog {
@@ -854,8 +854,7 @@ impl Render for RemoveDialog {
                     },
                 ))
             })
-            .child(
-                h_flex()
+            .child(crate::modal::buttons(&theme, h_flex()
                     .gap(crate::ui::button_gap())
                     .justify_end()
                     .child(crate::ui::probed(crate::ui::button("gw-remove-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
@@ -864,8 +863,7 @@ impl Render for RemoveDialog {
                             crate::modal::close(cx);
                             on_ok(keep, image, cx);
                         }),
-                    )),
-            )
+                    ))))
     }
 }
 
@@ -875,7 +873,7 @@ impl Render for RemoveDialog {
 /// its compose service (else the job only warns).
 pub(crate) fn open_take_over_dialog(name: String, compose_dir: Option<String>, on_ok: std::rc::Rc<dyn Fn(bool, &mut App)>, cx: &mut App) {
     let view = cx.new(|_| TakeOverDialog { name, compose_dir, comment: true, on_ok });
-    crate::modal::open(crate::modal::Modal { title: t!("Take over the gateway?").into(), body: view.into(), width: 540., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: t!("Take over the gateway").into(), body: view.into(), width: 540., icon: Some(gpui_kit::component::Icon::empty().path("icons/link.svg")), on_close: None }, cx);
 }
 
 struct TakeOverDialog {
@@ -922,16 +920,14 @@ impl Render for TakeOverDialog {
                         }))),
                 )
             })
-            .child(
-                h_flex()
+            .child(crate::modal::buttons(&theme, h_flex()
                     .gap(crate::ui::button_gap())
                     .justify_end()
                     .child(crate::ui::probed(crate::ui::button("gw-takeover-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
-                    .child(crate::ui::probed(crate::ui::button("gw-takeover-ok").primary().label(t!("Take it over")).on_click(move |_, _, cx| {
+                    .child(crate::ui::probed(crate::ui::button("gw-takeover-ok").primary().label(t!("Take over")).on_click(move |_, _, cx| {
                         crate::modal::close(cx);
                         on_ok(comment, cx);
-                    }))),
-            )
+                    })))))
     }
 }
 
@@ -1052,7 +1048,8 @@ impl Render for GatewayPage {
             .children(outcome.clone().map(|(tone, m)| ui::outcome(&theme, tone, m)))
         } else if status.installed && !self.adding {
             let item = self.id().and_then(|id| self.list.as_ref().and_then(|l| l.get(&id).cloned()));
-            let (pill, tone) = if status.running { (t!("Gateway is running"), Tone::Good) } else { (t!("Gateway is stopped"), Tone::Bad) };
+            let renames = item.is_some();
+            let (pill, tone) = if status.running { (t!("Running"), Tone::Good) } else { (t!("Stopped"), Tone::Bad) };
             ui::panel(&theme)
                 .child(
                     h_flex()
@@ -1070,11 +1067,6 @@ impl Render for GatewayPage {
                         }),
                 )
                 .children(legacy)
-                .children(item.map(|i| {
-                    h_flex().gap_3().items_center().child(ui::fact(&theme, t!("Name"), i.name).flex_1().min_w_0()).child(ui::probed(
-                        crate::ui::button("gw-rename").outline().label(t!("Rename")).disabled(busy).on_click(cx.listener(|p, _, window, cx| p.open_rename(window, cx))),
-                    ))
-                }))
                 .child(ui::fact(&theme, t!("Version"), status.version.clone().unwrap_or_else(|| t!("unknown").into())))
                 .children({
                     let need = self.updates.read(cx).found.as_ref().and_then(|f| needed(&f.compatibility, &self.sentient, status.host.as_deref().unwrap_or_default()));
@@ -1106,11 +1098,7 @@ impl Render for GatewayPage {
                 })
                 .child(match (&newer, &newest) {
                     (Some(o), _) => {
-                        h_flex()
-                            .gap_1()
-                            .items_center()
-                            .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Released {date}", date = o.date)))
-                            .child(ui::info("gw-update-help".into(), {
+                        ui::fact_help(&theme, t!("Update available"), if o.date.is_empty() { o.version.clone() } else { format!("{} · {}", o.version, o.date) }, {
                                 let mut t = if status.managed { t!("The configuration and the web page's password are kept.").to_string() } else { String::new() };
                                 if !o.notes.is_empty() {
                                     if !t.is_empty() {
@@ -1118,8 +1106,8 @@ impl Render for GatewayPage {
                                     }
                                     t.push_str(&o.notes);
                                 }
-                                if t.is_empty() { t!("What's in it: see the gateway's change log.").into() } else { t.into() }
-                            }))
+                                if t.is_empty() { t!("What's in it: see the gateway's change log.").to_string() } else { t }
+                            })
                             .into_any_element()
                     }
                     (None, Some(Err(e))) => div().text_sm().text_color(theme.muted_foreground).child(t!("Gateway updates: {error}", error = e)).into_any_element(),
@@ -1164,7 +1152,8 @@ impl Render for GatewayPage {
                             // A wrapped line ends at the right too.
                             .justify_end()
                             .items_center()
-                            .child(crate::ui::probed(crate::ui::button("gw-remove").danger().label(t!("Remove the Gateway")).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.open_remove(cx)))))
+                            .child(crate::ui::probed(crate::ui::button("gw-remove").danger().label(t!("Remove")).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.open_remove(cx)))))
+                            .when(renames, |r| r.child(crate::ui::probed(crate::ui::button("gw-rename").outline().label(t!("Rename")).disabled(busy).on_click(cx.listener(|p, _, window, cx| p.open_rename(window, cx))))))
                             .when(unreadable, |r| {
                                 r.child(crate::ui::probed(
                                     h_flex()
@@ -1176,7 +1165,7 @@ impl Render for GatewayPage {
                             })
                             .when(take_over, |r| {
                                 r.child(crate::ui::probed(
-                                    h_flex().gap_1().items_center().child(crate::ui::button("gw-takeover").outline().label(t!("Take it over")).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.open_take_over(cx)))).child(ui::info(
+                                    h_flex().gap_1().items_center().child(crate::ui::button("gw-takeover").outline().label(t!("Take over")).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.open_take_over(cx)))).child(ui::info(
                                         "gw-takeover-help".into(),
                                         take_over_help().into(),
                                     )),
@@ -1184,7 +1173,7 @@ impl Render for GatewayPage {
                             })
                             .when(outside && !take_over, |r| {
                                 r.child(crate::ui::probed(
-                                    h_flex().gap_1().items_center().child(crate::ui::button("gw-adopt").outline().label(t!("Manage it here")).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.adopt(cx)))).child(ui::info(
+                                    h_flex().gap_1().items_center().child(crate::ui::button("gw-adopt").outline().label(t!("Take over")).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.adopt(cx)))).child(ui::info(
                                         "gw-adopt-help".into(),
                                         t!("Records this gateway as the one the Platform Manager manages: it lists it, starts and stops it, and offers its removal. Nothing about it changes: the container, its compose file and its volumes stay as they are.").into(),
                                     )),

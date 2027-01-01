@@ -150,6 +150,7 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
     }
     impl Render for SudoPrompt {
         fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let theme = cx.theme().clone();
             // An installed Platform Manager does the work there, as root:
             // no agent in the account's home stands in for it.
             let home_agent = remote::reuse::found(&self.inst.id).is_none();
@@ -166,8 +167,7 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
                         ))),
                 )
                 .child(Input::new(&self.input).mask_toggle())
-                .child(
-                    h_flex()
+                .child(crate::modal::buttons(&theme, h_flex()
                         .gap(crate::ui::button_gap())
                         .justify_end()
                         // An account without sudo: the agent goes in its home
@@ -195,15 +195,14 @@ fn ask_sudo_password_now(inst: Instance, then: std::rc::Rc<dyn Fn(&mut App)>, cx
                             remote::set_sudo_password(&p.inst, &pw);
                             crate::modal::close(cx);
                             (p.then)(cx);
-                        })))),
-                )
+                        }))))))
         }
     }
     let Some(handle) = cx.active_window().or_else(|| cx.windows().into_iter().next()) else { return };
     let _ = handle.update(cx, |_, window, cx| {
         let input = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(t!("sudo password")));
         let view = cx.new(|_| SudoPrompt { inst, input, then });
-        crate::modal::open(crate::modal::Modal { title: t!("Administrator password needed").into(), body: view.into(), width: 480., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: t!("Administrator password needed").into(), body: view.into(), width: 480., icon: Some(gpui_kit::component::Icon::empty().path("icons/key-round.svg")), on_close: None }, cx);
     });
 }
 
@@ -286,8 +285,7 @@ fn ask_pg_admin_password_now(inst: Instance, ask: crate::adopt::NeedsPgAdmin, th
                 )
                 .child(Input::new(&self.input).mask_toggle().disabled(self.busy))
                 .when_some(self.error.clone(), |c, e| c.child(div().min_w_0().text_sm().text_color(theme.danger).child(e)))
-                .child(
-                    h_flex()
+                .child(crate::modal::buttons(&theme, h_flex()
                         .gap(crate::ui::button_gap())
                         .justify_end()
                         .child(crate::ui::probed(crate::ui::button("pg-admin-new").outline().label(t!("Set a new one")).disabled(self.busy).on_click(cx.listener(|p, _, _, cx| p.add(None, cx)))))
@@ -296,8 +294,7 @@ fn ask_pg_admin_password_now(inst: Instance, ask: crate::adopt::NeedsPgAdmin, th
                         .child(crate::ui::probed(crate::ui::button("pg-admin-add").primary().label(if self.busy { t!("Adding") } else { t!("Add") }).disabled(self.busy).on_click(cx.listener(|p, _, _, cx| {
                             let pw = p.input.read(cx).value().to_string();
                             p.add(Some(pw), cx);
-                        })))),
-                )
+                        }))))))
         }
     }
     let Some(handle) = cx.active_window().or_else(|| cx.windows().into_iter().next()) else { return };
@@ -313,7 +310,7 @@ fn ask_pg_admin_password_now(inst: Instance, ask: crate::adopt::NeedsPgAdmin, th
             });
             PgAdminPrompt { inst, ask, input, then, busy: false, error: None, _enter }
         });
-        crate::modal::open(crate::modal::Modal { title: t!("PostgreSQL admin password needed").into(), body: view.into(), width: 520., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: t!("PostgreSQL admin password needed").into(), body: view.into(), width: 520., icon: Some(gpui_kit::component::Icon::empty().path("icons/key-round.svg")), on_close: None }, cx);
     });
 }
 
@@ -1684,8 +1681,14 @@ impl RemotePages {
         Some(view.render(cx))
     }
 
-    fn failed(theme: &gpui_kit::component::Theme, e: &str) -> Div {
-        ui::notice(theme, Tone::Bad, e.to_string())
+    /// Something on the server that could not be read: what, why under it,
+    /// and Try again.
+    fn failed(&self, id: &'static str, what: impl Into<String>, e: &str, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme().clone();
+        ui::load_error(&theme, what, e, crate::ui::button(id).outline().label(t!("Try again")).disabled(self.in_flight > 0).on_click(cx.listener(|p, _, _, cx| {
+            p.force_next = true;
+            p.reload(cx);
+        })))
     }
 
     /// This page's final layout with placeholders, while it loads: the same
@@ -1839,7 +1842,7 @@ impl RemotePages {
         let sentient = offer(
             ui::Product::Sentient,
             "SENTIENT",
-            t!("The platform: devices, dashboards, rules and its database. Runs here in Docker or as services."),
+            t!("The platform: devices, dashboards, rules and its database."),
             vec![self.install_sentient_button(true, cx)],
             version,
         );
@@ -1893,7 +1896,7 @@ impl RemotePages {
                     .gap_3()
                     .items_center()
                     .flex_wrap()
-                    .child(div().font_weight(FontWeight::MEDIUM).child(t!("Nothing from SENTIENT is on this server yet")))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(t!("Nothing from SENTIENT is on this server")))
                     .when(found, |r| r.child(ui::pill(&theme, Tone::Neutral, t!("SENTIENT found, not added")))),
             )
             .child(found_line)
@@ -1963,7 +1966,7 @@ impl RemotePages {
             ui::Product::Sentient,
             "SENTIENT",
             Some(ui::pill(&theme, Tone::Neutral, t!("Not installed"))),
-            Some(ui::muted_line(&theme, t!("The platform: devices, dashboards, rules and its database. Runs here in Docker or as services."), None)),
+            Some(ui::muted_line(&theme, t!("The platform: devices, dashboards, rules and its database."), None)),
             vec![self.install_sentient_button(true, cx)],
         );
         v_flex().gap(px(ui::GAP)).child(server).child(sentient).child(gateway)
@@ -1976,7 +1979,7 @@ impl RemotePages {
         let services = self.services_card(cx);
         match &self.status {
             Read::Loading => return self.skeleton(&theme),
-            Read::Failed(e) => col = col.child(Self::failed(&theme, e)).child(services),
+            Read::Failed(e) => col = col.child(self.failed("r-failed", t!("{server} could not be read.", server = self.inst.name), e, cx)).child(services),
             Read::Got(s) if s.gateway_only() => return self.gateway_only_status(&s.clone(), cx),
             Read::Got(s) if !s.installed => {
                 // Nothing added there yet: only the calm panel, no empty
@@ -2038,7 +2041,8 @@ impl RemotePages {
                                 .flex_wrap()
                                 .gap_3()
                                 .items_center()
-                                .child(ui::product_logo(ui::Product::Sentient, 30.))
+                                .child(ui::product_logo(ui::Product::Sentient, 24.))
+                            .child(div().font_weight(FontWeight::MEDIUM).child("SENTIENT"))
                                 .child(ui::pill(&theme, tone, state))
                                 .child(div().flex_1())
                                 .child(h_flex().ml_auto().child(ui::open_sentient_button("r-open", s.serving, move |_, _, cx| ui::open_url(&url, cx)))),
@@ -2121,12 +2125,7 @@ impl RemotePages {
         let db = match &self.db {
             Read::Loading => db.child(ui::skeleton_line(&theme, "db-disk", 220.)).child(ui::skeleton_block(&theme, "db-bar", relative(1.).into(), 10.)).child(ui::skeleton_line(&theme, "db-legend", 420.)),
             // A notice in the page in place of the card, with Retry.
-            Read::Failed(e) => ui::notice_with(
-                &theme,
-                Tone::Warn,
-                t!("The database's size and state could not be read.\n{error}", error = e),
-                Some(crate::ui::button("db-retry").outline().label(t!("Try again")).on_click(cx.listener(|p, _, _, cx| p.reload(cx))).into_any_element()),
-            ),
+            Read::Failed(e) => self.failed("db-retry", t!("The database's size and state could not be read."), e, cx),
             Read::Got(d) => {
                 // From the server's status (the same as its tile); "None" only
                 // once the status says so, never while it is being read.
@@ -2191,7 +2190,7 @@ impl RemotePages {
         }));
         match &self.services {
             Read::Loading => p = p.children(ui::skeleton_service_rows(&theme, "svc", 3)),
-            Read::Failed(e) => p = p.child(ui::outcome(&theme, Tone::Bad, e.clone())),
+            Read::Failed(e) => p = p.child(self.failed("svc-retry", t!("The services could not be read."), e, cx)),
             Read::Got(list) => {
                 let up = list.iter().filter(|s| s.running).count();
                 p = p
@@ -2551,7 +2550,7 @@ impl RemotePages {
         let this = cx.entity().downgrade();
         crate::modal::alert(window, cx, move |d, _, _| {
             let (this, path) = (this.clone(), path.clone());
-            d.title(t!("Delete {name}?", name = name)).description(t!("The file is deleted from the server. This cannot be undone.")).confirm().ok_text(t!("Delete")).on_ok(move |_, _, cx| {
+            d.title(t!("Delete {name}", name = name)).description(t!("The file is deleted from the server. This cannot be undone.")).confirm().ok_text(t!("Delete")).on_ok(move |_, _, cx| {
                 this.update(cx, |p, cx| p.run_quiet("backups", vec!["backup-delete".into(), path.clone()], cx)).ok();
                 true
             })
@@ -2630,7 +2629,7 @@ impl RemotePages {
         let busy = self.job.read(cx).is_running() || self.saving.is_some();
         let b = match &self.backups {
             Read::Loading => return self.skeleton(&theme),
-            Read::Failed(e) => return Self::failed(&theme, e),
+            Read::Failed(e) => return self.failed("r-failed", t!("{server} could not be read.", server = self.inst.name), e, cx),
             Read::Got(b) => b.clone(),
         };
         // B1: the Backup card. A change is saved on the server at once.
@@ -2865,7 +2864,7 @@ impl RemotePages {
         ui::set_stacked(f32::from(window.viewport_size().width) < ui::ROW_STACK_W);
         let values = match &self.settings {
             Read::Loading => return self.skeleton(&theme),
-            Read::Failed(e) => return Self::failed(&theme, e),
+            Read::Failed(e) => return self.failed("r-failed", t!("{server} could not be read.", server = self.inst.name), e, cx),
             Read::Got(v) => v.clone(),
         };
         let groups = crate::catalog::groups();
@@ -3391,7 +3390,7 @@ impl RemotePages {
         let busy = self.job.read(cx).is_running();
         let list = match &self.gateway {
             Read::Loading => return self.skeleton(&theme),
-            Read::Failed(e) => return Self::failed(&theme, e),
+            Read::Failed(e) => return self.failed("r-failed", t!("{server} could not be read.", server = self.inst.name), e, cx),
             Read::Got((l, _)) => l.clone(),
         };
         if self.gw_lists() {
@@ -3447,7 +3446,7 @@ impl RemotePages {
                 .items_center()
                 .child(ui::product_logo(ui::Product::Gateway, 24.))
                 .child(div().font_weight(FontWeight::MEDIUM).child(item.as_ref().map_or_else(|| t!("Sentient Gateway").to_string(), |i| i.name.clone())))
-                .child(if !installed { ui::pill(&theme, Tone::Neutral, t!("Not installed")) } else if running { ui::pill(&theme, Tone::Good, t!("Gateway is running")) } else { ui::pill(&theme, Tone::Bad, t!("Gateway is stopped")) })
+                .child(if !installed { ui::pill(&theme, Tone::Neutral, t!("Not installed")) } else if running { ui::pill(&theme, Tone::Good, t!("Running")) } else { ui::pill(&theme, Tone::Bad, t!("Stopped")) })
                 .children({
                     let s = match &self.gw_settings {
                         Read::Got(s) => Some(Ok(s.clone())),
@@ -3475,13 +3474,9 @@ impl RemotePages {
         let host = get("host");
         let version = get("version");
         let page = get("page");
+        let renames = item.is_some() && id.is_some();
         p = p
             .children(legacy)
-            .children(item.filter(|_| id.is_some()).map(|i| {
-                h_flex().gap_3().items_center().child(ui::fact(&theme, t!("Name"), i.name).flex_1().min_w_0()).child(ui::probed(
-                    crate::ui::button("r-gw-rename").outline().label(t!("Rename")).disabled(busy || self.saving.is_some()).on_click(cx.listener(|p, _, window, cx| p.gw_rename(window, cx))),
-                ))
-            }))
             .when(!version.is_empty(), |p| p.child(ui::fact(&theme, t!("Version"), version.clone())).children(crate::manager::gateway::older_note(&theme, self.gateway_need(&host, cx).as_ref(), &version)))
             .when(!kind.is_empty(), |p| p.child(ui::fact(&theme, t!("Runs as"), runs_as.clone())))
             .when(!host.is_empty(), |p| p.child(ui::fact(&theme, t!("Connects to"), format!("{host}:{}", get("port")))))
@@ -3541,14 +3536,17 @@ impl RemotePages {
                 // A wrapped line ends at the right too.
                 .justify_end()
                 .items_center()
-                .child(crate::ui::probed(crate::ui::button("r-gw-remove").danger().label(t!("Remove the Gateway")).disabled(busy).on_click(cx.listener(move |this, _, _, cx| this.open_gateway_remove(id.clone(), target.clone(), cx)))))
+                .child(crate::ui::probed(crate::ui::button("r-gw-remove").danger().label(t!("Remove")).disabled(busy).on_click(cx.listener(move |this, _, _, cx| this.open_gateway_remove(id.clone(), target.clone(), cx)))))
+                .when(renames, |r| {
+                    r.child(crate::ui::probed(crate::ui::button("r-gw-rename").outline().label(t!("Rename")).disabled(busy || self.saving.is_some()).on_click(cx.listener(|p, _, window, cx| p.gw_rename(window, cx)))))
+                })
                 .when(take_over, |r| {
                     let (name, dir) = (get("container"), Some(compose.clone()).filter(|c| !c.is_empty()));
                     r.child(crate::ui::probed(
                         h_flex()
                             .gap_1()
                             .items_center()
-                            .child(crate::ui::button("r-gw-takeover").outline().label(t!("Take it over")).disabled(busy).on_click(cx.listener(move |_, _, _, cx| {
+                            .child(crate::ui::button("r-gw-takeover").outline().label(t!("Take over")).disabled(busy).on_click(cx.listener(move |_, _, _, cx| {
                                 let me = cx.entity().downgrade();
                                 crate::manager::gateway::open_take_over_dialog(
                                     name.clone(),
@@ -3571,7 +3569,7 @@ impl RemotePages {
                 })
                 .when(outside && !take_over, |r| {
                     r.child(crate::ui::probed(
-                        h_flex().gap_1().items_center().child(crate::ui::button("r-gw-adopt").outline().label(t!("Manage it here")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.run_job(t!("Recording the gateway"), this.gw_args(["gateway-adopt"]), cx)))).child(ui::info(
+                        h_flex().gap_1().items_center().child(crate::ui::button("r-gw-adopt").outline().label(t!("Take over")).disabled(busy).on_click(cx.listener(|this, _, _, cx| this.run_job(t!("Recording the gateway"), this.gw_args(["gateway-adopt"]), cx)))).child(ui::info(
                             "r-gw-adopt-help".into(),
                             t!("Records this gateway as the one the Platform Manager manages on this server. Nothing about it changes: the container, its compose file and its volumes stay as they are.").into(),
                         )),
@@ -4173,6 +4171,9 @@ impl Render for RemotePages {
             me.update(cx, |this, cx| {
                 this.force_next = true;
                 this.reload(cx);
+                if let Some(v) = this.log_view.clone().filter(|_| this.kind == Kind::Logs) {
+                    v.update(cx, |v, cx| v.again(cx));
+                }
             })
             .ok();
         });

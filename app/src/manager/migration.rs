@@ -214,7 +214,7 @@ impl MigrationPage {
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let this = this.clone();
             let item = item.clone();
-            dialog.title(t!("Remove for good?")).description(text.clone()).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
+            dialog.title(t!("Remove for good")).description(text.clone()).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
                 let item = item.clone();
                 this.update(cx, |page, cx| {
                     let Some(record) = page.record.clone() else { return };
@@ -526,7 +526,7 @@ impl Render for MigrationPage {
                 .child(div().text_sm().text_color(theme.muted_foreground).child(t!("Looking…"))),
             Some(Err(e)) => ui::panel(&theme)
                 .child(div().font_weight(FontWeight::MEDIUM).child(t!("Kept after earlier changes")))
-                .child(div().text_sm().text_color(theme.danger).child(t!("Could not look: {error}", error = e))),
+                .child(ui::load_error(&theme, t!("What is kept could not be read."), e, crate::ui::button("kept-retry").outline().label(t!("Try again")).on_click(cx.listener(|this, _, _, cx| this.refresh_kept(cx))))),
             Some(Ok(items)) => ui::panel(&theme)
                 .child(div().font_weight(FontWeight::MEDIUM).child(t!("Kept after earlier changes")))
                 .when(items.is_empty() && !root_only, |p| {

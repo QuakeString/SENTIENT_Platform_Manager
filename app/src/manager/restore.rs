@@ -1529,7 +1529,7 @@ impl RestoreFlow {
         let live = p.as_ref().map(|p| p.live.clone()).unwrap_or_default();
         let into_live = self.into_live();
         let scope = self.scope(cx);
-        let title = if into_live { t!("Add the backup's telemetry to {name}?", name = here) } else { t!("Replace the data of {name}?", name = here) };
+        let title = if into_live { t!("Add the backup's telemetry to {name}", name = here) } else { t!("Replace the data of {name}", name = here) };
         let replaced = match &scope {
             Scope::Everything => t!("Devices, dashboards, users and settings ({devices} devices, {dashboards} dashboards, {users} users), and all telemetry, from {backup}", devices = live.devices, dashboards = live.dashboards, users = live.users, backup = backup),
             Scope::Configuration if self.keep => t!("Devices, dashboards, users and settings ({devices} devices, {dashboards} dashboards, {users} users), from {backup}; the telemetry stays", devices = live.devices, dashboards = live.dashboards, users = live.users, backup = backup),
@@ -1667,7 +1667,7 @@ impl RestoreFlow {
         let word = self.target.confirm_word();
         let newest = self.precheck.as_ref().and_then(|p| p.newest_backup.clone());
         let view = cx.new(|cx| SkipSafety::new(flow, word, newest, _window, cx));
-        crate::modal::open(crate::modal::Modal { title: t!("Restore without a safety backup?").into(), body: view.clone().into(), width: 520., icon: Some(Icon::new(IconName::TriangleAlert)), on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: t!("Restore without a safety backup").into(), body: view.clone().into(), width: 520., icon: Some(Icon::new(IconName::TriangleAlert)), on_close: None }, cx);
         let footer = cx.new(|cx| SkipFooter { _o: cx.observe(&view, |_, _, cx| cx.notify()), dialog: view });
         crate::modal::set_footer(footer.into(), cx);
     }
@@ -1752,7 +1752,7 @@ impl RestoreFlow {
         let here = target.instance_name();
         crate::modal::alert(window, cx, move |d, _, _| {
             let (target, name) = (target.clone(), name.clone());
-            d.title(t!("Remove {name}?", name = name)).description(t!("The restored database that did not start is deleted from {name}. The data SENTIENT runs on is not touched.", name = here)).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
+            d.title(t!("Remove {name}", name = name)).description(t!("The restored database that did not start is deleted from {name}. The data SENTIENT runs on is not touched.", name = here)).confirm().ok_text(t!("Remove")).on_ok(move |_, _, cx| {
                 let (target, name) = (target.clone(), name.clone());
                 cx.spawn(async move |cx| {
                     let r = cx
@@ -1908,7 +1908,7 @@ impl Render for RestoreFlow {
             ui::button("rs-next").primary().label(t!("Next")).disabled(!can_next || busy).on_click(cx.listener(|f, _, _, cx| f.next(cx))).into_any_element()
         };
         let back = ui::button("rs-back").outline().label(t!("Back")).on_click(cx.listener(|f, _, _, cx| f.back(cx))).into_any_element();
-        let cancel = ui::button("rs-cancel").ghost().label(t!("Cancel")).on_click(cx.listener(|f, _, _, cx| f.leave(None, cx))).into_any_element();
+        let cancel = ui::button("rs-cancel").outline().label(t!("Cancel")).on_click(cx.listener(|f, _, _, cx| f.leave(None, cx))).into_any_element();
         v_flex()
             .id("page")
             .flex_1()
@@ -2396,7 +2396,7 @@ impl Render for RestoreFrom {
             0 => {
                 body = body.child(match self.list.clone() {
                     Read::Idle | Read::Loading => self.skeleton(&theme),
-                    Read::Failed(e) => ui::outcome(&theme, Tone::Bad, e),
+                    Read::Failed(e) => ui::notice(&theme, Tone::Warn, format!("{}\n{e}", t!("The backups could not be read."))),
                     Read::Got(l) if l.is_empty() => muted(&theme, t!("No backups in {folder}.", folder = self.folder.display())),
                     Read::Got(l) => self.list_table(&theme, &l, self.selected, false, cx),
                 });
@@ -2592,8 +2592,8 @@ pub fn history_card(theme: &gpui_kit::component::Theme, target: &Target, entries
                 c = c.child(h_flex().min_h(px(43.)).items_center().child(ui::skeleton_line(theme, SharedString::from(format!("rh-sk{n}")), 320.)));
             }
         }
-        Some(Err(e)) => c = c.child(div().py_2().text_sm().text_color(theme.muted_foreground).child(e.clone())),
-        Some(Ok(l)) if l.is_empty() => c = c.child(div().py_2().text_sm().text_color(theme.muted_foreground).child(if target.is_server() { t!("No restores on this server yet.") } else { t!("No restores on this computer yet.") })),
+        Some(Err(e)) => c = c.child(div().py_2().child(ui::notice(theme, Tone::Warn, format!("{}\n{e}", t!("The restores could not be read."))))),
+        Some(Ok(l)) if l.is_empty() => c = c.child(div().py_2().text_sm().text_color(theme.muted_foreground).child(if target.is_server() { t!("No restores on this server.") } else { t!("No restores on this computer.") })),
         Some(Ok(l)) => {
             // The list's own small title: the card holds Restore from file too.
             c = c.child(div().pt_1().pb(px(2.)).text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(theme.muted_foreground).child(t!("History")));

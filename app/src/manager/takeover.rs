@@ -108,7 +108,7 @@ fn open_now(local: bool, load: LoadPlan, check: CheckPassword, run: RunTakeOver,
             d.reload(cx);
             d
         });
-        crate::modal::open(crate::modal::Modal { title: t!("Take over the compose file").into(), body: view.into(), width: 620., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: t!("Take over the compose file").into(), body: view.into(), width: 620., icon: Some(gpui_kit::component::Icon::empty().path("icons/file-code.svg")), on_close: None }, cx);
     });
     if let Err(e) = opened {
         crate::ui::show_error(t!("The compose file could not be taken over"), t!("The dialog could not open: {error}", error = e), cx);
@@ -413,8 +413,7 @@ impl Render for TakeOverDialog {
             .when(more, |d| {
                 d.child(div().absolute().left_0().right(px(12.)).bottom_0().h(px(28.)).bg(linear_gradient(180., linear_color_stop(bg.opacity(0.), 0.), linear_color_stop(bg, 1.))))
             });
-        v_flex().relative().child(ui::layout_probe("takeover-body")).gap_2().w_full().child(body).child(
-            h_flex()
+        v_flex().relative().child(ui::layout_probe("takeover-body")).gap_2().w_full().child(body).child(crate::modal::buttons(&theme, h_flex()
                 .relative()
                 .child(ui::layout_probe("button"))
                 .gap(crate::ui::button_gap())
@@ -431,7 +430,6 @@ impl Render for TakeOverDialog {
                     let run = d.run.clone();
                     crate::modal::close(cx);
                     run(compose, creds, cx);
-                })))),
-        )
+                }))))))
     }
 }

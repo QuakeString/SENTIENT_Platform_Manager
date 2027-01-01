@@ -575,9 +575,9 @@ enum Ask {
 pub fn end_question(running: usize, one_tab: bool) -> Option<String> {
     match (running, one_tab) {
         (0, _) => None,
-        (_, true) => Some(t!("End this terminal session?").into()),
-        (1, false) => Some(t!("End 1 running terminal session?").into()),
-        (n, false) => Some(t!("End {n} running terminal sessions?", n = n)),
+        (_, true) => Some(t!("End this terminal session").into()),
+        (1, false) => Some(t!("End 1 running terminal session").into()),
+        (n, false) => Some(t!("End {n} running terminal sessions", n = n)),
     }
 }
 

@@ -276,7 +276,7 @@ impl Strip {
 fn open_details(job: Entity<Job>, label: Option<SharedString>, cx: &mut App) {
     let title = label.clone().unwrap_or_else(|| t!("Details").into());
     let view = cx.new(|cx| JobDetails::new(job, cx));
-    crate::modal::open(crate::modal::Modal { title, body: view.into(), width: 760., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title, body: view.into(), width: 760., icon: Some(gpui_kit::component::Icon::empty().path("icons/log-file.svg")), on_close: None }, cx);
 }
 
 impl Strip {
@@ -656,8 +656,7 @@ impl Render for JobDetails {
                     .when(lines.is_empty(), |d| d.child(div().text_color(theme.muted_foreground).child(t!("No output yet."))))
                     .children(lines.into_iter().map(|l| div().child(l))),
             )))
-            .child(
-                h_flex()
+            .child(crate::modal::buttons(&theme, h_flex()
                     .gap(crate::ui::button_gap())
                     .justify_end()
                     .child(crate::ui::probed(crate::ui::button("job-details-copy").outline().label(t!("Copy")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))))
@@ -668,7 +667,6 @@ impl Render for JobDetails {
                             crate::modal::close(cx);
                             retry(cx);
                         })))
-                    }),
-            )
+                    })))
     }
 }

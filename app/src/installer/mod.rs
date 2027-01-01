@@ -737,7 +737,7 @@ impl Installer {
                 let this = cx.entity().downgrade();
                 crate::modal::alert(window, cx, move |dialog, _, _| {
                     let (this, row, label, action) = (this.clone(), row.clone(), label.clone(), action.clone());
-                    dialog.title(t!("Remove this PostgreSQL?")).description(text.clone()).confirm().ok_text(t!("Remove it")).on_ok(move |_, _, cx| {
+                    dialog.title(t!("Remove this PostgreSQL")).description(text.clone()).confirm().ok_text(t!("Remove it")).on_ok(move |_, _, cx| {
                         let (row, label, action) = (row.clone(), label.clone(), action.clone());
                         this.update(cx, |page, cx| page.run_check_fix(row, label, action, cx)).ok();
                         true
@@ -1495,7 +1495,7 @@ impl Installer {
         crate::modal::alert(window, cx, move |dialog, _, _| {
             let this = this.clone();
             dialog
-                .title(t!("Remove the earlier install?"))
+                .title(t!("Remove the earlier install"))
                 .description(t!("Its services, PostgreSQL, ClickHouse and every database in them are deleted from this computer. This can't be undone."))
                 .confirm()
                 .ok_text(t!("Remove everything"))
@@ -1510,7 +1510,7 @@ impl Installer {
         let installing = self.step == INSTALL && self.install.read(cx).is_running();
         crate::modal::alert(window, cx, move |dialog, _, _| {
             dialog
-                .title(t!("Cancel setup?"))
+                .title(t!("Cancel setup"))
                 .description(if installing {
                     t!("The install stops after the current task. Anything already installed stays on this computer; run setup again to finish or remove it.")
                 } else {

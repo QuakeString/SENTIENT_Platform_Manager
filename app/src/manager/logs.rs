@@ -154,6 +154,9 @@ pub struct LogView {
     /// One file (the Platform Manager's own log): no source choice.
     single: bool,
     scroll: ScrollHandle,
+    /// Empty space under the last line while it follows, so that the first
+    /// line in the box is a whole one ([`whole_line_pad`]).
+    tail: f32,
     /// Selected lines, as indices into the shown list.
     selected: BTreeSet<usize>,
     anchor: Option<usize>,
@@ -294,6 +297,7 @@ impl LogView {
             error: None,
             single: false,
             scroll: ScrollHandle::new(),
+            tail: 0.,
             selected: BTreeSet::new(),
             anchor: None,
             focus: cx.focus_handle(),
@@ -435,6 +439,15 @@ impl LogView {
         *g = chosen_of(&l, g.take());
         drop(g);
         self.gateways = l;
+    }
+
+    /// Refresh and Try again: after a failure the sources too.
+    pub fn again(&mut self, cx: &mut Context<Self>) {
+        if self.error.take().is_some() {
+            self.read_sources(cx);
+        }
+        self.start(cx);
+        cx.notify();
     }
 
     fn read_sources(&mut self, cx: &mut Context<Self>) {
@@ -803,7 +816,7 @@ fn level_word(l: Level) -> &'static str {
 }
 
 impl Render for LogView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Opened from a service row's "Logs" on Status: that source.
         if let Some(s) = logsource::take_pick() {
             self.pick = Some(s);
@@ -897,6 +910,12 @@ impl Render for LogView {
                 .item(opt(t!("Today's lines"), Some((1_000_000, true))))
         });
         let selected_n = self.selected.len();
+        let refresh = {
+            let this = cx.entity().downgrade();
+            ui::refresh_button("log-refresh", false, window, move |_, cx| {
+                this.update(cx, |v, cx| v.again(cx)).ok();
+            })
+        };
         let toolbar = v_flex()
             .gap_2()
             .child(h_flex().gap_3().flex_wrap().items_center().when(!self.single, |r| r.child(sources)).children(which).child(levels))
@@ -931,7 +950,8 @@ impl Render for LogView {
                                 cx.notify();
                             }))),
                     )
-                    .child(crate::ui::probed(crate::ui::button("log-refresh").outline().label(t!("Refresh")).on_click(cx.listener(|v, _, _, cx| v.start(cx)))))
+                    // A page has its own Refresh in its head.
+                    .when(!self.fill, |r| r.child(crate::ui::probed(refresh)))
                     .child(crate::ui::probed(crate::ui::button("log-copy").outline().label(if selected_n > 0 { t!("Copy {count}", count = selected_n) } else { t!("Copy").into() }).on_click(cx.listener(|v, _, _, cx| v.copy(cx)))))
                     .child(crate::ui::probed(save)),
             );
@@ -1007,6 +1027,25 @@ impl Render for LogView {
         });
         let total = count;
         let fill = self.fill;
+        // Known once the lines are laid out: measured after every frame that
+        // follows, drawn again only when it changes.
+        if self.follow && total > 0 {
+            let this = cx.entity().downgrade();
+            window.on_next_frame(move |_, cx| {
+                this.update(cx, |v, cx| {
+                    let top = f32::from(v.scroll.bounds().top());
+                    let ends: Vec<(f32, f32)> = (0..).map_while(|i| v.scroll.bounds_for_item(i)).map(|b| (f32::from(b.top()) - top, f32::from(b.bottom()) - top)).collect();
+                    let need = whole_line_pad(&ends, f32::from(v.scroll.max_offset().y) - v.tail);
+                    if (need - v.tail).abs() > 0.5 {
+                        v.tail = need;
+                        v.scroll.scroll_to_bottom();
+                        cx.notify();
+                    }
+                })
+                .ok();
+            });
+        }
+        let tail = if self.follow { self.tail } else { 0. };
         v_flex()
             .gap_3()
             // On a page: the rest of the page's height. Its smallest height
@@ -1047,17 +1086,7 @@ impl Render for LogView {
                     .font_family(theme.mono_font_family.clone())
                     .text_size(px(12.5))
                     .when_some(self.error.clone().filter(|_| total == 0), |p, e| {
-                        p.child(
-                            v_flex().flex_1().items_center().justify_center().gap_3().font_family(theme.font_family.clone()).text_sm().child(div().text_color(theme.muted_foreground).child(t!("The log could not be read."))).child(
-                                div().max_w(px(560.)).text_color(theme.danger).child(e),
-                            )
-                            .child(crate::ui::button("log-retry").outline().label(t!("Try again")).on_click(cx.listener(|v, _, _, cx| {
-                                v.error = None;
-                                v.read_sources(cx);
-                                v.start(cx);
-                                cx.notify();
-                            }))),
-                        )
+                        p.child(ui::load_error(&theme, t!("The log could not be read."), &e, crate::ui::button("log-retry").outline().label(t!("Try again")).on_click(cx.listener(|v, _, _, cx| v.again(cx)))).font_family(theme.font_family.clone()))
                     })
                     .when(total == 0 && self.error.is_none(), |p| {
                         p.child(
@@ -1066,11 +1095,23 @@ impl Render for LogView {
                             ),
                         )
                     })
-                    .children(rows),
+                    .children(rows)
+                    .when(tail > 0., |p| p.child(div().flex_shrink_0().h(px(tail)))),
                     &self.scroll,
                     )),
             )
     }
+}
+
+/// How much space under the last line makes the first one in view a whole
+/// line, scrolled to the end: the rest of the line the box's top edge cuts.
+/// `lines`: each line's top and bottom in the list; `end`: how far the list
+/// scrolls without that space.
+fn whole_line_pad(lines: &[(f32, f32)], end: f32) -> f32 {
+    if end <= 0. {
+        return 0.;
+    }
+    lines.iter().find(|(top, bottom)| *top < end - 0.5 && *bottom > end + 0.5).map_or(0., |(_, bottom)| bottom - end)
 }
 
 /// This computer's Logs page.
@@ -1093,9 +1134,15 @@ impl LogsPage {
 }
 
 impl Render for LogsPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let page = ui::page(&theme, t!("Logs"), t!("SENTIENT's log and its database's, newest at the bottom."));
+        let refresh = self.view.as_ref().map(|v| {
+            let v = v.downgrade();
+            crate::ui::probed(ui::refresh_button("logs-refresh", false, window, move |_, cx| {
+                v.update(cx, |v, cx| v.again(cx)).ok();
+            }))
+        });
+        let page = ui::page_with(&theme, t!("Logs"), t!("SENTIENT's log and its database's, newest at the bottom."), h_flex().children(refresh));
         match &self.view {
             Some(v) => page.child(v.clone()),
             None => page.child(ui::not_installed(&theme)),
@@ -1119,6 +1166,16 @@ mod reopen_tests {
         assert_eq!(super::chosen_of(&l(&["a", "b"]), Some("b".into())).as_deref(), Some("b"));
         // Removed meanwhile.
         assert_eq!(super::chosen_of(&l(&["a", "b"]), Some("c".into())).as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn the_first_line_in_view_is_a_whole_one() {
+        let lines: Vec<(f32, f32)> = (0..10).map(|i| (8. + i as f32 * 20., 28. + i as f32 * 20.)).collect();
+        // Cut in the middle of the third line: the rest of it goes under the last.
+        assert_eq!(super::whole_line_pad(&lines, 58.), 10.);
+        // Already whole, or all in view.
+        assert_eq!(super::whole_line_pad(&lines, 48.), 0.);
+        assert_eq!(super::whole_line_pad(&lines, 0.), 0.);
     }
 
     /// Cold start: nothing shown in this run, the first read fills the view.

@@ -1088,7 +1088,7 @@ impl Installer {
                 this.customize = false;
                 cx.notify();
             })))
-            .child(crate::ui::seg_item(&theme, "customize", t!("Customize"), self.customize).on_click(cx.listener(|this, _, window, cx| {
+            .child(crate::ui::seg_item(&theme, "customize", t!("Customise"), self.customize).on_click(cx.listener(|this, _, window, cx| {
                 this.refill_recommended(window, cx);
                 this.customize = true;
                 cx.notify();
@@ -1128,7 +1128,7 @@ impl Installer {
             .child(ui::fact(&theme, t!("Notifications kept"), t!("{days} days", days = get("NOTIFICATIONS_TTL_DAYS"))))
             .child(ui::fact(&theme, t!("Everything else"), t!("SENTIENT's tested defaults")))
             .child(div().text_size(px(13.)).text_color(theme.muted_foreground).child(
-                t!("Choose Customize to see and change every setting. All of them can also be changed later in the Platform Manager."),
+                t!("Choose Customise to see and change every setting. All of them can also be changed later in the Platform Manager."),
             ))
     }
 
@@ -1336,7 +1336,7 @@ impl Installer {
                 (
                     t!("Configuration"),
                     if self.customize {
-                        t!("Customized ({n} settings set)", n = self.chosen_settings(cx).len())
+                        t!("Customised ({n} settings set)", n = self.chosen_settings(cx).len())
                     } else {
                         t!("Recommended for this computer").into()
                     },

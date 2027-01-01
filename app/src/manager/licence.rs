@@ -448,7 +448,7 @@ impl LicencePage {
             });
             ActionDialog { page, target, name, email: s.email.clone(), act, password, busy: false, error: None, _task: None, _enter }
         });
-        crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 520., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 520., icon: Some(gpui_kit::component::Icon::empty().path("icons/key-round.svg")), on_close: None }, cx);
     }
 
     /// An action finished in its dialog.
@@ -633,14 +633,12 @@ impl Render for ActionDialog {
         } else {
             ui::button("licence-act-ok").primary().label(ok).disabled(self.busy).on_click(click).into_any_element()
         };
-        body.child(
-            h_flex()
+        body.child(crate::modal::buttons(&theme, h_flex()
                 .gap(crate::ui::button_gap())
                 .justify_end()
                 .pt_1()
                 .child(crate::ui::probed(ui::button("licence-act-cancel").outline().label(t!("Cancel")).disabled(self.busy).on_click(|_, _, cx| crate::modal::close(cx))))
-                .child(crate::ui::probed(ok_button)),
-        )
+                .child(crate::ui::probed(ok_button))))
     }
 }
 
@@ -696,7 +694,7 @@ impl Render for LimitsDialog {
         if first {
             list = list.child(div().text_sm().text_color(theme.muted_foreground).child(t!("SENTIENT reported no limits.")));
         }
-        v_flex().gap_3().child(list).child(h_flex().justify_end().child(ui::button("all-limits-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))
+        v_flex().gap_3().child(list).child(crate::modal::buttons(&theme, h_flex().justify_end().child(ui::button("all-limits-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx)))))
     }
 }
 
@@ -1172,12 +1170,7 @@ impl Render for LicencePage {
                 t!("The agent on this server is out of date.\nUpdate it to manage the licence from here. Nothing else on the server changes."),
                 Some(ui::button("licence-agent-update").primary().label(t!("Update agent")).disabled(busy).on_click(cx.listener(|p, _, _, cx| p.update_agent(cx))).into_any_element()),
             )),
-            View::Failed(e) => page.child(ui::notice_with(
-                &theme,
-                Tone::Bad,
-                t!("The licence could not be read.\n{error}", error = e),
-                Some(ui::button("licence-retry").outline().label(t!("Try again")).on_click(cx.listener(|p, _, _, cx| p.reload(cx))).into_any_element()),
-            )),
+            View::Failed(e) => page.child(ui::load_error(&theme, t!("The licence could not be read."), &e, ui::button("licence-retry").outline().label(t!("Try again")).on_click(cx.listener(|p, _, _, cx| p.reload(cx))))),
             View::SignIn => page.child(centred(self.sign_in_card(&theme, cx))),
             View::Ready(r) => {
                 let page = match &r.status.binding_block_reason {

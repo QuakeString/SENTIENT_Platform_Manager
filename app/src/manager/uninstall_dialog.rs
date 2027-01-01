@@ -62,7 +62,7 @@ pub fn open(opts: Opts, cx: &mut App) {
         let _ = handle.update(cx, |_, window, cx| {
             let view = cx.new(|cx| UninstallDialog::new(opts, window, cx));
             let footer = cx.new(|cx| Footer { _follow: cx.observe(&view, |_, _, cx| cx.notify()), dialog: view.clone() });
-            crate::modal::open(crate::modal::Modal { title: t!("Uninstall").into(), body: view.into(), width: 640., icon: None, on_close: None }, cx);
+            crate::modal::open(crate::modal::Modal { title: t!("Uninstall").into(), body: view.into(), width: 640., icon: Some(gpui_kit::component::Icon::empty().path("icons/trash.svg")), on_close: None }, cx);
             crate::modal::set_footer(footer.into(), cx);
         });
     });

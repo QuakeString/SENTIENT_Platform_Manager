@@ -1187,7 +1187,8 @@ impl Render for StatsPage {
             .flex_wrap()
             .gap_3()
             .items_center()
-            .child(div().text_size(px(22.)).font_weight(FontWeight::MEDIUM).child(t!("Statistics")))
+            .min_h(px(32.))
+            .child(div().text_size(px(22.)).line_height(px(30.)).font_weight(FontWeight::MEDIUM).child(t!("Statistics")))
             .child(div().flex_1())
             // The stale note wraps on its own: the range and Refresh never move.
             .children(stale.map(|n| div().max_w_full().child(n)))

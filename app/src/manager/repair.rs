@@ -213,19 +213,19 @@ impl RepairPage {
         let keep = self.keep_data;
         let (title, text, ok) = match action {
             Action::Repair => (
-                t!("Repair SENTIENT?"),
+                t!("Repair SENTIENT"),
                 t!("The services and their configuration are written again and SENTIENT is restarted. Data and settings are kept."),
                 t!("Repair"),
             ),
             Action::Uninstall if keep => (
-                t!("Uninstall SENTIENT?"),
+                t!("Uninstall SENTIENT"),
                 t!("SENTIENT and its services are removed. The database is kept and can be used by a new install. The Platform Manager stays."),
                 t!("Uninstall"),
             ),
             // Confirmed in their own dialogs.
             Action::TakeOver | Action::RemoveGateway => return,
             Action::Uninstall => (
-                t!("Uninstall SENTIENT and delete its data?"),
+                t!("Uninstall SENTIENT and delete its data"),
                 t!("SENTIENT, its databases and everything kept are removed. This can't be undone. The Platform Manager stays."),
                 t!("Delete everything"),
             ),

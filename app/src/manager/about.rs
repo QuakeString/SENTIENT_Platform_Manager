@@ -469,7 +469,7 @@ impl Render for AboutPage {
                         // outside program that may fail silently.
                         let path = log_path.clone();
                         let view = cx.new(|cx| crate::manager::logs::LogView::file(path, window, cx));
-                        crate::modal::open(crate::modal::Modal { title: t!("Platform Manager log").into(), body: view.into(), width: 1000., icon: None, on_close: None }, cx);
+                        crate::modal::open(crate::modal::Modal { title: t!("Platform Manager log").into(), body: view.into(), width: 1000., icon: Some(gpui_kit::component::Icon::empty().path("icons/log-file.svg")), on_close: None }, cx);
                     }))
                     .child(
                         tile(&theme, "about-support", IconName::ArrowDown, t!("Create a support file"), if self.making { t!("Collecting…") } else { t!("Logs, versions and settings in one file. Passwords are left out.") })
@@ -547,7 +547,7 @@ pub const ABOUT_W: f32 = 800.;
 pub fn open_licences(cx: &mut App) {
     let view = cx.new(|_| Licences { scroll: UniformListScrollHandle::new() });
     let footer = cx.new(|_| LicencesFooter);
-    crate::modal::open(crate::modal::Modal { title: t!("Third-party licences").into(), body: view.into(), width: 820., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: t!("Third-party licences").into(), body: view.into(), width: 820., icon: Some(gpui_kit::component::Icon::empty().path("icons/file-text.svg")), on_close: None }, cx);
     crate::modal::set_footer(footer.into(), cx);
     crate::modal::set_list_body(cx);
 }

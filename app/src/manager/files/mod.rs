@@ -1548,10 +1548,10 @@ impl FilesPage {
             return;
         }
         let title = match (n == 1, p.place.is_remote()) {
-            (true, true) => t!("Delete {name} on {server}?", name = p.split(&rows[0].name).1, server = p.label()),
-            (true, false) => t!("Delete {name} on this computer?", name = p.split(&rows[0].name).1),
-            (false, true) => t!("Delete {count} items on {server}?", count = n, server = p.label()),
-            (false, false) => t!("Delete {count} items on this computer?", count = n),
+            (true, true) => t!("Delete {name} on {server}", name = p.split(&rows[0].name).1, server = p.label()),
+            (true, false) => t!("Delete {name} on this computer", name = p.split(&rows[0].name).1),
+            (false, true) => t!("Delete {count} items on {server}", count = n, server = p.label()),
+            (false, false) => t!("Delete {count} items on this computer", count = n),
         };
         let note = if p.place.is_remote() { t!("The server has no recycle bin; they are gone for good.") } else { t!("They are deleted for good, not moved to the recycle bin.") };
         let me = cx.entity().downgrade();
@@ -2714,7 +2714,7 @@ impl Render for FilesPage {
             .p(px(ui::PAGE_PAD))
             .gap(px(ui::GAP))
             .bg(theme.muted)
-            .child(h_flex().min_h(px(32.)).items_center().child(div().flex_1().text_size(px(22.)).font_weight(FontWeight::MEDIUM).child(t!("Files"))).child(h_flex().gap_3().items_center().children(stale).child(crate::ui::probed(refresh))))
+            .child(ui::page_title(t!("Files"), "", h_flex().gap_3().items_center().children(stale).child(crate::ui::probed(refresh))))
             .child(panes);
         // The short note, bottom centre over the page (fades in).
         let toast = self.toast.as_ref().map(|(text, _)| {

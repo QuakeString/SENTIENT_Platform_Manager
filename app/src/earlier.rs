@@ -376,7 +376,7 @@ impl EarlierPage {
     fn confirm(&self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let can_backup = self.found.no_backup.is_none();
         vec![
-            div().text_size(px(19.)).font_weight(FontWeight::MEDIUM).child(t!("Remove the earlier install?")).into_any_element(),
+            div().text_size(px(19.)).font_weight(FontWeight::MEDIUM).child(t!("Remove the earlier install")).into_any_element(),
             div().text_color(theme.muted_foreground).child(t!("This will be deleted from this computer and cannot be undone:")).into_any_element(),
             self.found_list(theme).into_any_element(),
             v_flex()

@@ -96,7 +96,7 @@ pub(crate) fn open(target: Target, place: String, gateway: GatewayAt, offer: Sen
             cx.notify();
         });
     }
-    crate::modal::open(crate::modal::Modal { title: t!("Update the gateway's connection in SENTIENT on {place}", place = place).into(), body: view.into(), width: 520., icon: None, on_close: None }, cx);
+    crate::modal::open(crate::modal::Modal { title: t!("Update the gateway's connection in SENTIENT on {place}", place = place).into(), body: view.into(), width: 520., icon: Some(gpui_kit::component::Icon::empty().path("icons/link.svg")), on_close: None }, cx);
 }
 
 /// SENTIENT's answer as JSON, or what went wrong in plain words.
@@ -334,16 +334,14 @@ impl Render for Body {
             })
             .when_some(self.error.clone(), |c, e| c.child(ui::outcome(&theme, Tone::Bad, e)))
             .when_some(done.clone(), |c, m| c.child(ui::outcome(&theme, Tone::Good, m)))
-            .child(
-                h_flex()
+            .child(crate::modal::buttons(&theme, h_flex()
                     .gap(ui::button_gap())
                     .justify_end()
                     .when(done.is_some(), |r| r.child(ui::probed(ui::button("sc-close").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx)))))
                     .when(done.is_none(), |r| {
                         r.child(ui::probed(ui::button("sc-cancel").outline().label(t!("Cancel")).disabled(busy).on_click(|_, _, cx| crate::modal::close(cx))))
                             .child(ui::probed(ui::button("sc-update").primary().label(if busy { t!("Updating") } else if self.signed_in { t!("Update") } else { t!("Sign in and update") }).disabled(busy).on_click(cx.listener(|p, _, window, cx| p.go(window, cx)))))
-                    }),
-            )
+                    })))
     }
 }
 

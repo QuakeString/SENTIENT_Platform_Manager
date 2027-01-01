@@ -306,17 +306,17 @@ impl Maintenance {
             let this = this.clone();
             let (title, text, ok) = match action {
                 Action::Repair => (
-                    t!("Repair SENTIENT?"),
+                    t!("Repair SENTIENT"),
                     t!("The services are re-registered and SENTIENT is restarted. Data and settings are kept."),
                     t!("Repair"),
                 ),
                 _ if keep => (
-                    t!("Uninstall SENTIENT?"),
+                    t!("Uninstall SENTIENT"),
                     t!("SENTIENT is removed. The database is kept. The Platform Manager stays."),
                     t!("Uninstall"),
                 ),
                 _ => (
-                    t!("Uninstall SENTIENT and delete its data?"),
+                    t!("Uninstall SENTIENT and delete its data"),
                     t!("SENTIENT, PostgreSQL and every database are removed. This can't be undone. The Platform Manager stays."),
                     t!("Delete everything"),
                 ),

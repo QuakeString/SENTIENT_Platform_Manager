@@ -773,7 +773,7 @@ fn windows_version() -> Check {
         if build == 0 {
             check("windows", "Windows version", Status::Unknown, "Could not read the Windows build.")
         } else if build >= 19041 {
-            check("windows", "Windows version", Status::Pass, format!("Build {build} supports WSL2."))
+            check("windows", "Windows version", Status::Pass, format!("Build {build}"))
         } else {
             check("windows", "Windows version", Status::Fail,
                   format!("Build {build}; WSL2 needs Windows 10 2004 (19041) or newer."))

@@ -599,7 +599,7 @@ impl InstancesPage {
         let Some(inst) = self.instance(id) else { return };
         let title = t!("Logs on {server}", server = inst.name);
         let view = cx.new(|cx| crate::manager::logs::LogView::remote(inst, window, cx));
-        crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 1000., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: title.into(), body: view.into(), width: 1000., icon: Some(gpui_kit::component::Icon::empty().path("icons/log-file.svg")), on_close: None }, cx);
     }
 
     // -- rendering ----------------------------------------------------------
@@ -1063,12 +1063,7 @@ impl InstancesPage {
                     .into_any_element(),
             );
         }
-        panel = panel.child(
-            h_flex()
-                .mt_2()
-                .pt_3()
-                .border_t_1()
-                .border_color(theme.border)
+        panel = panel.child(crate::modal::buttons(&theme, h_flex()
                 .gap(crate::ui::button_gap())
                 .items_center()
                 .child(div().flex_1().text_sm().text_color(theme.muted_foreground).child(match f.stage {
@@ -1089,8 +1084,7 @@ impl InstancesPage {
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, _, cx| this.check(cx))),
                     ))
-                })
-        );
+                })));
         // With the guide open: the form as it is, the guide beside it at the
         // form's height, scrolling on its own.
         if !f.guide {
@@ -1189,7 +1183,7 @@ impl InstancesPage {
                     title: title.into(),
                     body: slot.into(),
                     width: FORM_DIALOG_W,
-                    icon: None,
+                    icon: Some(gpui_kit::component::Icon::empty().path("icons/server.svg")),
                     on_close: Some(std::rc::Rc::new(move |_, cx| {
                         p2.update(cx, |p, cx| {
                             p.form = None;
@@ -1214,7 +1208,7 @@ impl InstancesPage {
                         title: label,
                         body: slot.into(),
                         width: 560.,
-                        icon: None,
+                        icon: Some(gpui_kit::component::Icon::empty().path("icons/activity.svg")),
                         on_close: Some(std::rc::Rc::new(move |_, cx| {
                             p2.update(cx, |p, cx| {
                                 p.job_dialog = false;
@@ -1407,7 +1401,7 @@ impl Render for InstancesPage {
                     .child(ui::layout_probe("header-actions"))
                     .gap_3()
                     .items_center()
-                    .child(v_flex().flex_1().min_w_0().gap_0p5().child(div().text_size(px(22.)).font_weight(FontWeight::MEDIUM).child(t!("Instances"))).child(div().text_sm().text_color(theme.muted_foreground).child(summary)))
+                    .child(ui::page_title(t!("Instances"), summary, div()).flex_1().min_w_0())
                     .when(self.form.is_none(), |r| {
                         r.child(crate::ui::button("add").primary().icon(IconName::Plus).label(t!("Add instance")).on_click(cx.listener(|this, _, window, cx| this.open_form(None, window, cx))))
                     }),

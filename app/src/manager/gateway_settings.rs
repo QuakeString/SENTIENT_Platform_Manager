@@ -417,7 +417,7 @@ impl GatewaySettingsCard {
         let run = self.run.clone();
         let server = self.server.clone();
         let view = cx.new(|cx| PasswordDialog::new(server, run, window, cx));
-        crate::modal::open(crate::modal::Modal { title: t!("Change the web page's password").into(), body: view.into(), width: 460., icon: None, on_close: None }, cx);
+        crate::modal::open(crate::modal::Modal { title: t!("Change the web page's password").into(), body: view.into(), width: 460., icon: Some(gpui_kit::component::Icon::empty().path("icons/key-round.svg")), on_close: None }, cx);
     }
 }
 
@@ -429,7 +429,7 @@ fn valid_name(n: &str) -> bool {
 /// The status card's pill for the connection to SENTIENT (None: not known).
 pub fn connected_pill(theme: &gpui_kit::component::Theme, s: Option<&Result<GwSettings, String>>, running: bool) -> Option<Div> {
     let c = s.and_then(|s| s.as_ref().ok()).and_then(|s| s.connected)?;
-    running.then(|| if c { ui::pill(theme, Tone::Good, t!("Connected to SENTIENT")) } else { ui::pill(theme, Tone::Bad, t!("Not connected to SENTIENT")) })
+    running.then(|| if c { ui::pill(theme, Tone::Good, t!("Connected")) } else { ui::pill(theme, Tone::Warn, t!("Not connected")) })
 }
 
 /// Whether the connection is SENTIENT's now: connected, and set in the
@@ -550,7 +550,7 @@ impl Render for GatewaySettingsCard {
         };
         let s = match &self.settings {
             None => return shell(v_flex().p(px(18.)).gap_2().child(ui::skeleton_line(&theme, "gw-set-1", 220.)).child(ui::skeleton_line(&theme, "gw-set-2", 320.)).into_any_element()).into_any_element(),
-            Some(Err(e)) => return shell(div().p(px(18.)).text_sm().text_color(theme.muted_foreground).child(t!("Its settings: {error}", error = e)).into_any_element()).into_any_element(),
+            Some(Err(e)) => return shell(div().p(px(18.)).child(ui::notice(&theme, Tone::Warn, format!("{}\n{e}", t!("The gateway's settings could not be read.")))).into_any_element()).into_any_element(),
             Some(Ok(s)) => s.clone(),
         };
         self.fill(&s, window, cx);
@@ -917,7 +917,7 @@ impl GatewaySettingsCard {
             .child(div().w(px(22.)));
         out.push(head.into_any_element());
         if s.connectors.is_empty() {
-            out.push(div().px(px(18.)).py(px(10.)).text_sm().text_color(theme.muted_foreground).child(t!("No connectors yet.")).into_any_element());
+            out.push(div().px(px(18.)).py(px(10.)).text_sm().text_color(theme.muted_foreground).child(t!("No connectors.")).into_any_element());
         }
         for (i, c) in s.connectors.iter().enumerate() {
             // Whether it runs, from the gateway's own words (the shown
@@ -1361,8 +1361,7 @@ impl Render for PasswordDialog {
             .child(field(t!("New password"), &self.a))
             .child(field(t!("Again"), &self.b))
             .children(self.problem.clone().map(|p| ui::outcome(&theme, Tone::Bad, p)))
-            .child(
-                h_flex()
+            .child(crate::modal::buttons(&theme, h_flex()
                     .gap(crate::ui::button_gap())
                     .justify_end()
                     .child(crate::ui::probed(crate::ui::button("gw-pw-cancel").outline().label(t!("Cancel")).on_click(|_, _, cx| crate::modal::close(cx))))
@@ -1380,8 +1379,7 @@ impl Render for PasswordDialog {
                             return;
                         }
                         cx.notify();
-                    })))),
-            )
+                    }))))))
     }
 }
 

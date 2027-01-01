@@ -492,8 +492,9 @@ impl Target {
         match self {
             Target::Local(None) => Ok((false, false)),
             Target::Local(Some(r)) => {
-                let snap = r.platform().snapshot();
-                Ok((snap.installed, snap.serving))
+                // Recorded here is installed: Docker not there or its files
+                // gone means it does not run, as on every other page.
+                Ok((true, r.platform().snapshot().serving))
             }
             Target::Remote(inst) => crate::remote::status(inst).map(|s| (s.installed, s.serving)),
         }
