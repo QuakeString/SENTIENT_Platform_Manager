@@ -1191,6 +1191,16 @@ fn folder_color() -> Hsla {
     rgb(0xd9a23a).into()
 }
 
+fn proto(name: &str, side: usize) -> String {
+    std::env::var(name).ok().and_then(|v| v.split('|').nth(side).map(String::from)).unwrap_or_default()
+}
+fn type_icon(name: &str, dir: bool) -> Icon {
+    if dir { return file_icon(true); }
+    let n = name.to_lowercase();
+    let has = |e: &[&str]| e.iter().any(|e| n.ends_with(e));
+    let p = if has(&[".png", ".jpg", ".svg"]) { "icons/file-image.svg" } else if has(&[".gz", ".zst", ".zip", ".spmb", ".deb"]) { "icons/file-archive.svg" } else if has(&[".yml", ".json", ".toml", ".conf", ".sh", ".env"]) { "icons/file-code.svg" } else if has(&[".log", ".txt", ".md", ".pdf", ".xlsx", ".csv"]) { "icons/file-text.svg" } else { return file_icon(false) };
+    Icon::empty().path(p)
+}
 fn file_icon(dir: bool) -> Icon {
     if dir { Icon::empty().path("icons/folder-fill.svg") } else { Icon::new(IconName::File) }
 }
@@ -1226,7 +1236,11 @@ impl FilesPage {
         let writable = p.writable();
         let read_only = p.listing.is_some() && !writable;
         let drop_here = self.drag_over == Some(side) && writable;
-        let rows = p.rows();
+        let find = proto("PROTO_FIND", side);
+        let view = proto("PROTO_VIEW", side);
+        let total = p.rows().len();
+        let words: Vec<String> = find.to_lowercase().split_whitespace().map(String::from).collect();
+        let rows: Vec<Entry> = p.rows().into_iter().filter(|r| words.iter().all(|w| r.name.to_lowercase().replace(['-', '_'], "").contains(w.as_str()))).collect();
 
         // The title: where, and New folder and Read again.
         let title = h_flex()
@@ -1393,6 +1407,18 @@ impl FilesPage {
             // The layout test checks this part's right padding.
             .child(crate::ui::layout_probe("panel"))
             .child(bar)
+            .child(
+                h_flex().gap(crate::ui::button_gap()).items_center()
+                    .child(ui::input_box().flex_1().min_w_0().px(px(10.)).gap(px(8.)).items_center().rounded(px(8.)).border_1().text_sm()
+                        .border_color(if find.is_empty() { theme.border } else { theme.ring })
+                        .child(Icon::new(IconName::Search).size_4().flex_shrink_0().text_color(theme.muted_foreground))
+                        .child(if find.is_empty() { div().flex_1().text_color(theme.muted_foreground).child("Search this folder and its subfolders") } else { div().flex_1().child(find.clone()) }.min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
+                        .when(!find.is_empty(), |b| b.child(Icon::new(IconName::Close).size_4().flex_shrink_0().text_color(theme.muted_foreground))))
+                    .child(ui::seg_track(&theme).children([("", "view-details"), ("list", "view-list"), ("grid", "view-grid")].map(|(v, i)| {
+                        let on = v == view;
+                        ui::seg_item(&theme, SharedString::from(format!("f-view-{side}-{i}")), "", on).child(Icon::empty().path(format!("icons/{i}.svg")).size_4().text_color(if on { theme.sidebar_accent_foreground } else { theme.muted_foreground }))
+                    }))),
+            )
             // A folder that did not open: why, under the bar (the bar is
             // back on the folder before).
             .children(p.edit_error.clone().or_else(|| p.error.clone()).map(|e| div().id(SharedString::from(format!("f-error-{side}"))).text_sm().text_color(theme.danger).child(e)))
@@ -1551,14 +1577,35 @@ impl FilesPage {
         }
         let me = cx.entity().downgrade();
         let other_label = if self.panes[other].place.is_remote() { t!("Copy to {server}", server = self.panes[other].label()) } else { t!("Copy to this computer").to_string() };
-        for (i, r) in rows.iter().enumerate() {
+        let heading = |t: String| div().px(px(PANE_PX)).pt(px(10.)).pb(px(4.)).text_size(px(12.5)).text_color(theme.muted_foreground).child(t);
+        if !find.is_empty() && !rows.is_empty() {
+            list = list.child(heading("In this folder".into()));
+        }
+        let cell = |r: &Entry| {
+            let on = p.selected.contains(&r.name);
+            let colour = if r.dir { folder_color() } else { theme.muted_foreground };
+            let d = div().rounded(px(8.)).when(on, |d| d.bg(theme.sidebar_accent));
+            if view == "grid" {
+                d.w(px(104.)).p(px(8.)).flex().flex_col().items_center().gap(px(6.))
+                    .child(type_icon(&r.name, r.dir).size(px(44.)).text_color(colour))
+                    .child(div().w_full().text_center().text_size(px(13.)).line_height(px(17.)).line_clamp(2).child(r.name.clone()))
+            } else {
+                d.w(px(204.)).h(px(30.)).px(px(8.)).flex().items_center().gap(px(8.)).text_sm()
+                    .child(type_icon(&r.name, r.dir).size_4().flex_shrink_0().text_color(colour))
+                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(r.name.clone()))
+            }
+        };
+        if !view.is_empty() {
+            list = list.child(h_flex().flex_wrap().items_start().gap(px(if view == "grid" { 6. } else { 2. })).px(px(PANE_PX - 8.)).py(px(8.)).children(rows.iter().map(cell)));
+        }
+        for (i, r) in rows.iter().enumerate().take(if view.is_empty() { usize::MAX } else { 0 }) {
             let on = p.selected.contains(&r.name);
             let renaming = p.rename.as_ref().filter(|(n, _)| *n == r.name).map(|(_, i)| i.clone());
             let name_el = h_flex()
                 .gap(px(10.))
                 .items_center()
                 .min_w_0()
-                .child(file_icon(r.dir).size_4().flex_shrink_0().text_color(if r.dir { folder_color() } else { theme.muted_foreground }))
+                .child(type_icon(&r.name, r.dir).size_4().flex_shrink_0().text_color(if r.dir { folder_color() } else { theme.muted_foreground }))
                 .child(match renaming {
                     Some(input) => div().flex_1().child(Input::new(&input)).into_any_element(),
                     None => div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(r.name.clone()).into_any_element(),
@@ -1617,6 +1664,22 @@ impl FilesPage {
                 });
             list = list.child(row);
         }
+        let subs: Vec<Vec<String>> = proto("PROTO_SUB", side).split(';').filter(|s| !s.is_empty()).map(|s| s.split(',').map(String::from).collect()).collect();
+        let found = rows.len() + subs.len();
+        if !subs.is_empty() {
+            list = list.child(heading("In subfolders".into()));
+            for s in &subs {
+                list = list.child(h_flex().h(px(46.)).flex_shrink_0().px(px(PANE_PX)).text_sm().child(cols(
+                    h_flex().gap(px(10.)).items_center().min_w_0()
+                        .child(type_icon(&s[0], s[2] == "dir").size_4().flex_shrink_0().text_color(if s[2] == "dir" { folder_color() } else { theme.muted_foreground }))
+                        .child(v_flex().min_w_0().child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(s[0].clone())).child(div().text_size(px(12.)).text_color(theme.muted_foreground).overflow_hidden().whitespace_nowrap().text_ellipsis().child(s[1].clone())))
+                        .into_any_element(),
+                    div().text_color(theme.muted_foreground).child(if s[2] == "dir" { "—".to_string() } else { s[2].clone() }).into_any_element(),
+                    div().text_color(theme.muted_foreground).child(s[3].clone()).into_any_element(),
+                    Some(div().text_color(theme.muted_foreground).child(s[4].clone()).into_any_element()),
+                )));
+            }
+        }
         // C3: copies arriving here.
         for (k, (name, done)) in self.transfers.read(cx).copying_into(&p.place.key(), &p.path).into_iter().enumerate() {
             if rows.iter().any(|r| r.name == name) {
@@ -1641,7 +1704,7 @@ impl FilesPage {
         // The foot: what is selected and the copy across, or what is here;
         // while a drag hovers, where it goes (C2).
         let selected_bytes: u64 = rows.iter().filter(|r| p.selected.contains(&r.name)).map(|r| r.size).sum();
-        let n = rows.len();
+        let n = total;
         let foot_text = if drop_here {
             let k = if self.drag_count > 0 { self.drag_count } else { self.panes[other].selected.len().max(1) };
             if k == 1 { t!("Drop to copy 1 item into {folder}", folder = p.path) } else { t!("Drop to copy {count} items into {folder}", count = k, folder = p.path) }
@@ -1651,6 +1714,7 @@ impl FilesPage {
             let free = p.listing.as_ref().and_then(|l| l.free).filter(|_| p.place.is_remote()).map(crate::manager::backup::free_label);
             let items = if n == 1 { t!("1 item").to_string() } else { t!("{count} items", count = n) };
             match free {
+                _ if !find.is_empty() => format!("{found} found"),
                 _ if read_only => t!("{items} · read only", items = items),
                 Some(free) => t!("{items} · {size} free", items = items, size = free),
                 None => items,
@@ -1706,7 +1770,7 @@ impl FilesPage {
             .when(drop_here, |c| c.border_2())
             .child(title)
             .child(head)
-            .child(header)
+            .when(view.is_empty(), |c| c.child(header))
             .child(list)
             .child(foot)
             .on_drag_move::<Drag>(cx.listener(move |this, e: &DragMoveEvent<Drag>, _, cx| {
