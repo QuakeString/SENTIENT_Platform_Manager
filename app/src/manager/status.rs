@@ -683,18 +683,12 @@ impl Render for StatusPage {
             // button; nothing while looking or when there is none.
             let existing = self.found.as_ref().is_some_and(|f| !f.is_empty()).then(|| self.existing(&theme, cx));
             // None found: nothing is said, unless a place could not be looked
-            // in and can be (a stopped WSL distro, Docker not running).
-            let none_found = (self.found.as_ref().is_some_and(|f| f.is_empty()) && self.looked.iter().any(|l| crate::adopt::not_looked_in(l))).then(|| {
-                ui::panel(&theme).child(
-                    h_flex()
-                        .gap_1()
-                        .items_center()
-                        .child(div().text_sm().text_color(theme.muted_foreground).child(t!("The search for an existing SENTIENT could not look everywhere on this computer.")))
-                        .child(ui::info("looked-help".into(), looked_help(&self.looked).into())),
-                )
-            });
+            // in and can be (a stopped WSL distro, Docker not running): then
+            // one line in SENTIENT's own card.
+            let none_found = (self.found.as_ref().is_some_and(|f| f.is_empty()) && self.looked.iter().any(|l| crate::adopt::not_looked_in(l)))
+                .then(|| ui::muted_line(&theme, t!("The search for an existing SENTIENT could not look everywhere on this computer."), Some(("looked-help", looked_help(&self.looked).into()))));
             let gw = self.gateway_card(&theme, cx);
-            return page.child(ui::not_installed(&theme)).children(existing).children(none_found).child(gw);
+            return page.child(ui::not_installed_with(&theme, none_found)).children(existing).child(gw);
         };
 
         let busy_action = self.stack_action.filter(|_| self.job.read(cx).is_running());

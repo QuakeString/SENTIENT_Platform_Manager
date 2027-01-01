@@ -29,11 +29,13 @@ refreshes that repository's Downloads table.
   where only the time fits; its tooltip is the job's name.
 
 ### Removed
-- Status: the card that said no other SENTIENT was found on this computer. It
-  shows only when a place could not be searched (Docker not running, a stopped
-  WSL distribution).
+- Status: the card that said no other SENTIENT was found on this computer. A
+  place that could not be searched (Docker not running, a stopped WSL
+  distribution) is a line in SENTIENT's own card.
 
 ### Fixed
+- Uninstall: what goes and what stays, Cancel and Remove are always in view;
+  only the list of parts scrolls.
 - Repair and uninstall: the text of the Uninstall card ran out of the card in a
   narrow window.
 

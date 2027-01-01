@@ -717,6 +717,12 @@ pub fn flatpak_local_notice(theme: &Theme) -> Div {
 /// Shown on every manager screen when this computer has no installation.
 /// The Flatpak build says why instead (flatpak_local_notice).
 pub fn not_installed(theme: &Theme) -> Div {
+    not_installed_with(theme, None)
+}
+
+/// [`not_installed`] with one more line in the card (Status: a place that
+/// could not be searched for a SENTIENT).
+pub fn not_installed_with(theme: &Theme, more: Option<Div>) -> Div {
     if sentient_installer_core::host::in_flatpak() {
         return flatpak_local_notice(theme);
     }
@@ -749,7 +755,7 @@ pub fn not_installed(theme: &Theme) -> Div {
         Product::Sentient,
         "SENTIENT",
         Some(pill(theme, Tone::Neutral, t!("Not installed"))),
-        Some(muted_line(theme, t!("Install it from the internet or from a SENTIENT package folder."), Some(("install-help", t!("Install: Setup downloads the version you choose from GitHub.\n\nInstall from local files: without internet, choose the unpacked SENTIENT package folder (the one with SENTIENT-Setup and payload).").into())))),
+        Some(v_flex().gap_1().child(muted_line(theme, t!("Install it from the internet or from a SENTIENT package folder."), Some(("install-help", t!("Install: Setup downloads the version you choose from GitHub.\n\nInstall from local files: without internet, choose the unpacked SENTIENT package folder (the one with SENTIENT-Setup and payload).").into())))).children(more)),
         vec![
             crate::ui::button("install-sentient-package").outline().label(t!("Install from local files")).on_click(|_, window, cx| crate::standalone::install_sentient_from_package(window, cx)).into_any_element(),
             crate::ui::button("install-sentient").primary().label(t!("Install")).on_click(|_, window, cx| crate::standalone::install_sentient(window, cx)).into_any_element(),

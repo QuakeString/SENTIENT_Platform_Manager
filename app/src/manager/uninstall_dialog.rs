@@ -61,9 +61,25 @@ pub fn open(opts: Opts, cx: &mut App) {
         let Some(handle) = cx.active_window().or_else(|| cx.windows().into_iter().next()) else { return };
         let _ = handle.update(cx, |_, window, cx| {
             let view = cx.new(|cx| UninstallDialog::new(opts, window, cx));
+            let footer = cx.new(|cx| Footer { _follow: cx.observe(&view, |_, _, cx| cx.notify()), dialog: view.clone() });
             crate::modal::open(crate::modal::Modal { title: t!("Uninstall").into(), body: view.into(), width: 640., icon: None, on_close: None }, cx);
+            crate::modal::set_footer(footer.into(), cx);
         });
     });
+}
+
+/// The choice's bottom bar ([`UninstallDialog::choose_footer`]); the job and
+/// its result have none.
+struct Footer {
+    dialog: Entity<UninstallDialog>,
+    _follow: Subscription,
+}
+
+impl Render for Footer {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        self.dialog.update(cx, |d, cx| d.choose_footer(&theme, cx))
+    }
 }
 
 enum Phase {
@@ -164,6 +180,7 @@ impl UninstallDialog {
         let args = uninstall::to_args(&run_choice, &self.rows);
         self.ran = e;
         self.phase = Phase::Running;
+        crate::modal::clear_footer(cx);
         let run = self.opts.run.clone();
         self.job.update(cx, |job, cx| {
             job.set_label(t!("Uninstalling"));
@@ -282,6 +299,18 @@ impl UninstallDialog {
                     .child(div().w(px(ROW_SIZE_W)).flex_shrink_0()),
             );
         }
+        v_flex().gap_1p5().child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t!("Remove"))).child(list)
+    }
+
+    /// Under the scrolling list, always in view: what goes and what stays,
+    /// the instance name to type, Cancel and Remove.
+    fn choose_footer(&mut self, theme: &gpui_kit::component::Theme, cx: &mut Context<Self>) -> Div {
+        let close = |label: &'static str| h_flex().justify_end().child(crate::ui::probed(crate::ui::button("un-cancel").outline().label(label).on_click(|_, _, cx| crate::modal::close(cx))));
+        match &self.facts {
+            None => return close(t!("Cancel")),
+            Some(Err(_)) => return close(t!("Close")),
+            Some(Ok(_)) => {}
+        }
         let (removes, keeps) = uninstall::summary(&self.choice, &self.rows);
         let e = uninstall::effective(&self.choice, &self.rows);
         let anything = e.on.iter().any(|k| !k.is_keep());
@@ -293,7 +322,6 @@ impl UninstallDialog {
         let ok_enabled = anything && confirmed;
         v_flex()
             .gap_3()
-            .child(v_flex().gap_1p5().child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t!("Remove"))).child(list))
             .child(
                 v_flex()
                     .id("un-summary")
@@ -446,8 +474,7 @@ impl Render for UninstallDialog {
                 .children(crate::ui::skeleton_service_rows(&theme, "un-load-rows", 5)),
             (Some(Err(e)), _) => v_flex()
                 .gap_3()
-                .child(crate::ui::outcome(&theme, crate::ui::Tone::Bad, t!("What is installed could not be read: {error}", error = e)))
-                .child(h_flex().justify_end().child(crate::ui::probed(crate::ui::button("un-cancel").outline().label(t!("Close")).on_click(|_, _, cx| crate::modal::close(cx))))),
+                .child(crate::ui::outcome(&theme, crate::ui::Tone::Bad, t!("What is installed could not be read: {error}", error = e))),
             (Some(Ok(_)), Phase::Choose) => self.choose(&theme, cx),
             (Some(Ok(_)), Phase::Running) => self.running(&theme, cx),
             (Some(Ok(_)), Phase::Done) => self.done(&theme, cx),

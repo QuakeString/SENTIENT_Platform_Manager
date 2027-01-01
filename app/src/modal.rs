@@ -98,6 +98,12 @@ pub fn set_footer(view: AnyView, cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// The open dialog's bottom bar goes (its next screen has none).
+pub fn clear_footer(cx: &mut App) {
+    cx.set_global(ModalFooter(None));
+    cx.refresh_windows();
+}
+
 /// The one dialog open now (the manager draws it).
 #[derive(Default)]
 pub struct ModalSlot(pub Option<Modal>);
