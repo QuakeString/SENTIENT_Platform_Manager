@@ -29,6 +29,9 @@ refreshes that repository's Downloads table.
 - Settings: "Edge gRPC port" had no effect.
 - Cameras stopped working on a server whose own compose file was taken over: SENTIENT
   kept the old password of the video relay. A repair or update puts it right.
+- Taking over a compose file keeps its port for Edge sites. Version 0.9.40 did not
+  keep it: where such a file used another port than 7070, set it in Settings
+  (Edge gRPC port) before the repair or update, or the Edge sites stay offline.
 
 ## [0.9.40] - 2027-01-02
 
