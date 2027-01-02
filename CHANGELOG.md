@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.44] - 2027-01-02
+
+The message after an update of the Platform Manager stays closed.
+
 ### Fixed
 - "Platform Manager updated to …" came back each time the window was opened again,
   after it had been closed. It now stays closed.
