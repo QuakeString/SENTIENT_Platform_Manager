@@ -23,7 +23,7 @@
           "help": "PEM key matching the HTTPS certificate."
         },
         {
-          "env": "EDGE_GRPC_PORT",
+          "env": "EDGES_RPC_PORT",
           "label": "Edge gRPC port",
           "default": "7070",
           "help": "Port SENTIENT Edge instances connect to."
@@ -590,7 +590,7 @@
           "env": "SENTIENT_VIDEO_ENABLED",
           "label": "Cameras",
           "default": "false",
-          "help": "Shows live CCTV pictures on dashboards. Adds SENTIENT's video relay to the installation and opens port 8189 (UDP and TCP) for the pictures. Off: nothing extra runs."
+          "help": "Shows live CCTV pictures on dashboards. Adds SENTIENT's video relay to the installation and opens port 8189 (UDP and TCP) + 8890 (UDP) for the pictures. Off: nothing extra runs."
         },
         {
           "env": "SENTIENT_VIDEO_PUBLIC_HOST",

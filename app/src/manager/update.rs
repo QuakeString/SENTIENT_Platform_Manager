@@ -569,7 +569,7 @@ impl UpdatePage {
         let about = first_upper(&about);
         let ok = match movement {
             _ if pin => t!("Pin to {version}", version = v),
-            Move::Older => t!("Go back to {version}", version = v),
+            Move::Older => t!("Downgrade to {version}", version = v),
             _ => t!("Update to {version}", version = v),
         };
         let this = cx.entity().downgrade();
@@ -1172,7 +1172,7 @@ impl Render for UpdatePage {
                 None => t!("Looking for the version the last update replaced…").into(),
                 Some(Err(_)) => "".into(),
                 Some(Ok(None)) => t!("Nothing to roll back to: no update since the last roll back, or the last update did not keep the previous version.").into(),
-                Some(Ok(Some(p))) => t!("Goes back to {version}.", version = p.describe()).into(),
+                Some(Ok(Some(p))) => t!("Previous version: {version}", version = p.describe()).into(),
             };
             ui::panel(&theme)
                 .child(div().font_weight(FontWeight::MEDIUM).child(t!("Roll back last update")))
@@ -1202,14 +1202,10 @@ impl Render for UpdatePage {
     }
 }
 
-/// Going back to an older SENTIENT: what happens.
+/// A downgrade of SENTIENT: what happens.
 pub(crate) fn older_text(installed: &str, version: &str) -> String {
     t!(
-        "SENTIENT {version} is older than {installed}, the version installed here. It is installed like an update: \
-         the database is copied first, then {version} checks the database before anything changes. \
-         If a newer version already changed the database ({installed} has database changes {version} does not know), \
-         that check refuses and nothing is changed: {installed} keeps running. Going back is possible only between \
-         versions with the same database.",
+        "The database is copied first. If {version} cannot use the database of {installed}, nothing changes and {installed} keeps running.",
         version = version,
         installed = installed
     )

@@ -294,7 +294,7 @@ mod tests {
     fn rejects_values_sentient_would_ignore() {
         let mut values = HashMap::new();
         values.insert("DB_POOL_PRIMARY_MAX".to_string(), "not-a-number".to_string());
-        values.insert("EDGE_GRPC_PORT".to_string(), "70000".to_string());
+        values.insert("EDGES_RPC_PORT".to_string(), "70000".to_string());
         values.insert("SECURITY_CLAIM_ALLOW_CLAIMING_BY_DEFAULT".to_string(), "yes".to_string());
         assert_eq!(check(&values).len(), 3);
         values.clear();

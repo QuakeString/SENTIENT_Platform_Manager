@@ -174,8 +174,10 @@ def main():
         names = [n for n in PAYLOADS if n in names]
         for n in names:
             out = os.path.join(folder, n + ".zst")
-            print(f"compressing {n}", flush=True)
-            subprocess.run(["zstd", "-19", "--long=27", "-T0", "-qf", os.path.join(folder, n), "-o", out], check=True)
+            # Already there: the compressed payload as it was published.
+            if not os.path.isfile(out):
+                print(f"compressing {n}", flush=True)
+                subprocess.run(["zstd", "-19", "--long=27", "-T0", "-qf", os.path.join(folder, n), "-o", out], check=True)
             ways[n] = {"packed": n + ".zst", "deltas": []}
     else:
         programs = ("-linux-x86_64", ".exe") if product == "manager" else ()

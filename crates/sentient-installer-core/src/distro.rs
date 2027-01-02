@@ -49,10 +49,39 @@ const VIDEO_IMAGE: &str = "bluenviron/mediamtx:1.22.1";
 pub const CAMERAS_ENV: &str = "SENTIENT_VIDEO_ENABLED";
 /// The relay's WebRTC media port (UDP and TCP), published for browsers.
 pub const VIDEO_MEDIA_PORT: u16 = 8189;
+/// The relay's SRT port (UDP), where the relays of Edge sites send their
+/// cameras while someone watches; encrypted, with a key per site.
+const VIDEO_SITE_PORT: u16 = 8890;
 
 /// Whether the Cameras switch is on: the relay joins the stack.
 pub fn cameras_on(cfg: &DeployConfig) -> bool {
     cfg.tuning.extra_env.iter().any(|e| e.name == CAMERAS_ENV && e.value.trim().eq_ignore_ascii_case("true"))
+}
+
+/// The port SENTIENT Edge sites connect to (TCP, encrypted): 7070, or the
+/// one in Settings. None: the operator turned Edge off.
+pub fn edge_port(cfg: &DeployConfig) -> Option<u16> {
+    let set = |n: &str| cfg.tuning.extra_env.iter().rev().find(|e| e.name == n).map(|e| e.value.trim().to_ascii_lowercase());
+    // As SENTIENT reads it: anything but these is off.
+    if set("EDGES_ENABLED").is_some_and(|v| !matches!(v.as_str(), "1" | "true" | "yes")) {
+        return None;
+    }
+    Some(set(stack::EDGE_PORT_ENV).and_then(|v| v.parse().ok()).filter(|p| *p > 0).unwrap_or(7070))
+}
+
+/// Whether another program on the stack's host has the Edge port: the
+/// stack was installed without that port at first, and an update must not
+/// fail on it.
+fn edge_port_taken(cfg: &DeployConfig, port: u16) -> bool {
+    let ours = format!("docker port {}", shell_quote(&cfg.names().app));
+    let tables = run_output("cat /proc/net/tcp /proc/net/tcp6 2>/dev/null").map(|(_, o)| o).unwrap_or_default();
+    gateway_docker::port_in_use(&tables, port, false) && !run_output(&ours).is_some_and(|(ok, o)| ok && publishes(&o, port))
+}
+
+/// Whether `docker port <container>` lists `port` of this computer, for
+/// whatever port inside (`7070/tcp -> 0.0.0.0:7171`).
+fn publishes(ports: &str, port: u16) -> bool {
+    ports.lines().filter_map(|l| l.split_once("/tcp -> ")).any(|(_, host)| host.trim().rsplit(':').next() == Some(port.to_string().as_str()))
 }
 
 /// The relay's container.
@@ -308,6 +337,10 @@ impl DeployConfig {
             ports.push(("ClickHouse HTTP", self.ch_http_port));
             ports.push(("ClickHouse native", self.ch_native_port));
         }
+        // A chosen port; the default one gives way (compose_with).
+        if let Some(p) = edge_port(self).filter(|_| self.tuning.extra_env.iter().any(|e| e.name == stack::EDGE_PORT_ENV)) {
+            ports.push(("Edge", p));
+        }
         for (n, p) in &ports {
             if *p == 0 {
                 return Err(format!("{n} port must be between 1 and 65535."));
@@ -470,12 +503,14 @@ fn app_env(cfg: &DeployConfig) -> Vec<(String, String)> {
     env.push(("LICENSE_SERVER_URL".into(), cfg.license_server_url.clone()));
     env.push(("REPORT_OUTPUT_DIR".into(), "/var/lib/sentient/reports".into()));
     env.push(("VC_REPOS_PATH".into(), "/var/lib/sentient/vc-repos".into()));
+    env.extend(stack::tuning_env(&cfg.tuning));
+    // After the operator's variables: the relay is ours and has these very
+    // values. A stack taken over keeps its old relay password among them.
     if cameras_on(cfg) {
         env.push(("SENTIENT_VIDEO_RELAY_URL".into(), "http://st-video".into()));
         env.push(("SENTIENT_VIDEO_RELAY_PASSWORD".into(), video_relay_password(cfg)));
         env.push(("SENTIENT_VIDEO_MEDIA_PORT".into(), VIDEO_MEDIA_PORT.to_string()));
     }
-    env.extend(stack::tuning_env(&cfg.tuning));
     // Later entries win (an operator's extra variable replaces the value
     // the engine derived): a key written twice is invalid YAML.
     env.into_iter().fold(Vec::new(), |mut out: Vec<(String, String)>, (k, v)| {
@@ -553,7 +588,9 @@ fn video_service(cfg: &DeployConfig) -> String {
         ("MTX_AUTHINTERNALUSERS_0_PERMISSIONS_1_ACTION", "read"),
         ("MTX_AUTHINTERNALUSERS_0_PERMISSIONS_2_ACTION", "playback"),
         ("MTX_RTMP", "no"),
-        ("MTX_SRT", "no"),
+        // SENTIENT sets the publishing login and each site's key over the API.
+        ("MTX_SRT", "yes"),
+        ("MTX_SRTADDRESS", ":8890"),
         ("MTX_MOQ", "no"),
         ("MTX_RTSPTRANSPORTS", "tcp"),
         ("MTX_HLSVARIANT", "lowLatency"),
@@ -568,7 +605,7 @@ fn video_service(cfg: &DeployConfig) -> String {
         y.push_str(&format!("      {k}: {}\n", yq(v)));
     }
     y.push_str("    volumes:\n      - video_data:/recordings\n");
-    y.push_str(&format!("    ports:\n      - \"{p}:8189/udp\"\n      - \"{p}:8189/tcp\"\n\n", p = VIDEO_MEDIA_PORT));
+    y.push_str(&format!("    ports:\n      - \"{p}:8189/udp\"\n      - \"{p}:8189/tcp\"\n      - \"{s}:8890/udp\"\n\n", p = VIDEO_MEDIA_PORT, s = VIDEO_SITE_PORT));
     y
 }
 
@@ -584,6 +621,11 @@ pub fn compose_clickhouse_only(cfg: &DeployConfig) -> String {
 }
 
 pub fn compose(cfg: &DeployConfig) -> String {
+    compose_with(cfg, true)
+}
+
+/// [`compose`]; `edge`: the Edge port is published.
+fn compose_with(cfg: &DeployConfig, edge: bool) -> String {
     let n = cfg.names();
     let mut y = String::new();
     y.push_str(&format!("name: {}\n\nservices:\n", cfg.stack_name));
@@ -637,9 +679,15 @@ pub fn compose(cfg: &DeployConfig) -> String {
     }
     y.push_str("    volumes:\n      - sentient_data:/var/lib/sentient\n");
     y.push_str(&format!(
-        "    ports:\n      - \"{}:8080\"\n      - \"{}:1883\"\n      - \"{}:8883\"\n      - \"{}:5683/udp\"\n      - \"{}:5684/udp\"\n\n",
+        "    ports:\n      - \"{}:8080\"\n      - \"{}:1883\"\n      - \"{}:8883\"\n      - \"{}:5683/udp\"\n      - \"{}:5684/udp\"\n",
         cfg.http_port, cfg.mqtt_port, cfg.mqtts_port, cfg.coap_port, cfg.coaps_port
     ));
+    // SENTIENT listens on this same port inside the container.
+    let others = [cfg.http_port, cfg.mqtt_port, cfg.mqtts_port, cfg.pg_port, cfg.ch_http_port, cfg.ch_native_port];
+    if let Some(p) = edge_port(cfg).filter(|p| edge && !others.contains(p)) {
+        y.push_str(&format!("      - \"{p}:{p}\"\n"));
+    }
+    y.push('\n');
 
     // ---- video relay (Cameras on) ----
     if cameras_on(cfg) {
@@ -975,7 +1023,11 @@ fn write_stack_files_exact(sink: &ProgressFn, cfg: &DeployConfig) -> Result<(), 
     if cfg.external.is_some() {
         return Err(EXTERNAL_COMPOSE.into());
     }
-    write_private_host_file(sink, &cfg.compose_path(), &compose(cfg))?;
+    let taken = edge_port(cfg).filter(|p| edge_port_taken(cfg, *p));
+    if let Some(p) = taken {
+        sink(Progress::Log { line: format!("Port {p} is used by another program: Edge sites cannot connect to this SENTIENT. Free it or choose another Edge port in Settings.") });
+    }
+    write_private_host_file(sink, &cfg.compose_path(), &compose_with(cfg, taken.is_none()))?;
     if cfg.flavor.uses_clickhouse() {
         write_host_file(sink, &cfg.ch_config_path(), &stack::clickhouse_config_xml(&cfg.ch, None, None))?;
         write_host_file(sink, &cfg.ch_users_path(), &stack::clickhouse_users_xml(&cfg.ch_user))?;
@@ -1574,6 +1626,7 @@ pub fn forwarded_ports(cfg: &DeployConfig) -> Vec<u16> {
     if cameras_on(cfg) {
         v.push(VIDEO_MEDIA_PORT);
     }
+    v.extend(edge_port(cfg));
     v.retain(|p| *p > 0);
     v.dedup();
     v
@@ -2502,7 +2555,7 @@ mod keepalive_tests {
     fn the_keepalive_forwards_the_tcp_ports_to_the_distro_and_holds_it() {
         let cfg = DeployConfig::default();
         let ports = forwarded_ports(&cfg);
-        assert_eq!(ports, vec![cfg.http_port, cfg.mqtt_port, cfg.mqtts_port]);
+        assert_eq!(ports, vec![cfg.http_port, cfg.mqtt_port, cfg.mqtts_port, 7070]);
         let cmd = keepalive_command("sentient", &ports);
         assert!(cmd.starts_with("@echo off\r\n"));
         // eth0's address, hostname -I when ip gives none, asked again
@@ -2861,6 +2914,35 @@ mod tests {
         assert!(compose(&old).contains("- \"5432:5432\""));
     }
 
+    /// Edge sites reach the server: on 7070, on the port from Settings (also
+    /// one saved under the name SENTIENT never read), not with Edge off.
+    #[test]
+    fn the_edge_port_is_published() {
+        let with = |vars: &[(&str, &str)]| {
+            let list: Vec<_> = vars.iter().map(|(n, v)| serde_json::json!({ "name": n, "value": v })).collect();
+            let mut cfg = DeployConfig::default();
+            cfg.tuning.extra_env = serde_json::from_value(list.into()).unwrap();
+            cfg
+        };
+        assert!(compose(&with(&[])).contains("      - \"7070:7070\"\n\n"));
+        for name in ["EDGES_RPC_PORT", "EDGE_GRPC_PORT"] {
+            let cfg = with(&[(name, "7171")]);
+            let y = compose(&cfg);
+            assert!(y.contains("- \"7171:7171\"") && y.contains("EDGES_RPC_PORT: \"7171\"") && !y.contains("7070") && !y.contains("EDGE_GRPC_PORT"), "{y}");
+            assert!(forwarded_ports(&cfg).contains(&7171));
+        }
+        assert!(!compose(&with(&[("EDGES_ENABLED", "false")])).contains("7070"));
+        // SENTIENT's own container has it, also for another port inside.
+        let own = "7070/tcp -> 0.0.0.0:7171\n7070/tcp -> [::]:7171\n5683/udp -> 0.0.0.0:7272\n";
+        assert!(publishes(own, 7171) && !publishes(own, 7070) && !publishes(own, 7272) && !publishes("", 7171));
+        // Another program has the port: the stack starts without it.
+        assert!(!compose_with(&with(&[]), false).contains("7070"));
+        assert!(with(&[("EDGES_RPC_PORT", "8080")]).validate().is_err());
+        // A stack that has SENTIENT's page on 7070 keeps it.
+        let web = DeployConfig { http_port: 7070, ..with(&[]) };
+        assert!(compose(&web).contains("- \"7070:8080\"") && !compose(&web).contains("7070:7070"));
+    }
+
     /// The Cameras switch adds the video relay, tells SENTIENT where it is
     /// and forwards its TCP media port; off, the stack is as before.
     #[test]
@@ -2878,6 +2960,9 @@ mod tests {
         let on = compose(&cfg);
         assert!(on.contains("  st-video:\n") && on.contains("container_name: sentient-video"), "{on}");
         assert!(on.contains("- \"8189:8189/udp\"") && on.contains("- \"8189:8189/tcp\""));
+        // Edge sites send their cameras to the relay over SRT.
+        assert!(on.contains("- \"8890:8890/udp\"") && on.contains("MTX_SRT: \"yes\"") && on.contains("MTX_SRTADDRESS: \":8890\""));
+        assert!(!off.contains("8890"));
         assert!(on.contains("SENTIENT_VIDEO_RELAY_URL: \"http://st-video\""));
         assert!(on.contains("SENTIENT_VIDEO_ENABLED: \"true\""));
         // SENTIENT and the relay share the one derived password.
@@ -2885,6 +2970,10 @@ mod tests {
         assert_eq!(pw.len(), 24);
         assert!(on.contains(&format!("SENTIENT_VIDEO_RELAY_PASSWORD: \"{pw}\"")));
         assert!(on.contains(&format!("MTX_AUTHINTERNALUSERS_0_PASS: \"{pw}\"")));
+        // Also where a stack was taken over with another one.
+        cfg.tuning.extra_env.push(EnvVar { name: "SENTIENT_VIDEO_RELAY_PASSWORD".into(), value: "the-old-one".into() });
+        let taken = compose(&cfg);
+        assert!(taken.contains(&format!("SENTIENT_VIDEO_RELAY_PASSWORD: \"{pw}\"")) && !taken.contains("the-old-one"), "{taken}");
         assert!(forwarded_ports(&cfg).contains(&VIDEO_MEDIA_PORT));
         // The service sits before the top-level volumes.
         assert!(on.find("  st-video:").unwrap() < on.find("\nvolumes:").unwrap());

@@ -654,7 +654,7 @@ impl SettingsPage {
             Tab::Network => PORTS
                 .iter()
                 .map(|(k, _)| k.to_string())
-                .chain(std::iter::once("EDGE_GRPC_PORT".to_string()))
+                .chain(std::iter::once("EDGES_RPC_PORT".to_string()))
                 .chain(CERTS.iter().map(|(k, _)| k.to_string()))
                 .chain(std::iter::once("SENTIENT_CORS_ALLOWED_ORIGINS".to_string()))
                 .collect(),
@@ -1332,7 +1332,7 @@ impl SettingsPage {
 
     fn network(&self, theme: &gpui_kit::component::Theme, record: &InstallationRecord, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut ports: Vec<ui::SettingRow> = PORTS.into_iter().map(|(key, _)| self.port_row(key, crate::settings::port_label(key), window, cx)).collect();
-        ports.extend(self.setting_row("EDGE_GRPC_PORT", None, window, cx));
+        ports.extend(self.setting_row("EDGES_RPC_PORT", None, window, cx));
         let certs: Vec<ui::SettingRow> = CERTS
             .into_iter()
             .filter_map(|(key, label)| {
@@ -1862,7 +1862,7 @@ pub(crate) const CAMERA_KEYS: [&str; 3] = ["SENTIENT_VIDEO_ENABLED", "SENTIENT_V
 pub(crate) const TAB_KEYS: [&[&str]; 4] = [
     &["RUST_LOG", "ANALYTICS_ENABLED", "LICENSE_SERVER_URL", "LICENSE_HEARTBEAT_INTERVAL_SECS", "LICENSE_BINDING_CHECK_INTERVAL_SECS"],
     &["DATABASE_POOL_MAX", "DATABASE_POOL_MIN", "DB_POOL_PRIMARY_MAX", "DB_POOL_PRIMARY_MIN", "DB_POOL_REPORT_MAX", "DB_POOL_REPORT_MIN", "DB_MAX_CONNECTIONS", "CLICKHOUSE_TS_BATCH_SIZE", "CLICKHOUSE_TS_BATCH_MAX_DELAY_MS", "CLICKHOUSE_TS_BATCH_THREADS", "SENTIENT_TS_KV_CHUNK_DAYS", "SENTIENT_TS_KV_COMPRESS_AFTER_DAYS"],
-    &["EDGE_GRPC_PORT", "SSL_PEM_CERT", "SSL_PEM_KEY", "MQTT_SSL_PEM_CERT", "MQTT_SSL_PEM_KEY", "MQTT_SSL_PEM_CA", "COAP_SSL_PEM_CERT", "COAP_SSL_PEM_KEY", "SENTIENT_CORS_ALLOWED_ORIGINS", "SECURITY_CLAIM_ALLOW_CLAIMING_BY_DEFAULT", "SENTIENT_VIDEO_ENABLED", "SENTIENT_VIDEO_PUBLIC_HOST", "SENTIENT_VIDEO_SCAN_RANGES"],
+    &["EDGES_RPC_PORT", "SSL_PEM_CERT", "SSL_PEM_KEY", "MQTT_SSL_PEM_CERT", "MQTT_SSL_PEM_KEY", "MQTT_SSL_PEM_CA", "COAP_SSL_PEM_CERT", "COAP_SSL_PEM_KEY", "SENTIENT_CORS_ALLOWED_ORIGINS", "SECURITY_CLAIM_ALLOW_CLAIMING_BY_DEFAULT", "SENTIENT_VIDEO_ENABLED", "SENTIENT_VIDEO_PUBLIC_HOST", "SENTIENT_VIDEO_SCAN_RANGES"],
     &["AUDIT_LOG_TTL_DAYS", "NOTIFICATIONS_TTL_DAYS", "SENTIENT__EVENT_CLEANUP__EVENTS_TTL_SECS", "SENTIENT__EVENT_CLEANUP__DEBUG_EVENTS_TTL_SECS", "AUDIT_LOG_CLEANUP_ENABLED", "SENTIENT__EVENT_CLEANUP__ENABLED"],
 ];
 
@@ -1875,7 +1875,7 @@ pub(crate) const TAB_GROUPS: [&[(&str, &[&str])]; 4] = [
         ("Telemetry history", &["CLICKHOUSE_TS_BATCH_SIZE", "CLICKHOUSE_TS_BATCH_MAX_DELAY_MS", "CLICKHOUSE_TS_BATCH_THREADS", "SENTIENT_TS_KV_CHUNK_DAYS", "SENTIENT_TS_KV_COMPRESS_AFTER_DAYS"]),
     ],
     &[
-        ("Ports", &["EDGE_GRPC_PORT"]),
+        ("Ports", &["EDGES_RPC_PORT"]),
         ("Certificates", &["SSL_PEM_CERT", "SSL_PEM_KEY", "MQTT_SSL_PEM_CERT", "MQTT_SSL_PEM_KEY", "MQTT_SSL_PEM_CA", "COAP_SSL_PEM_CERT", "COAP_SSL_PEM_KEY"]),
         ("Access", &["SENTIENT_CORS_ALLOWED_ORIGINS", "SECURITY_CLAIM_ALLOW_CLAIMING_BY_DEFAULT"]),
         ("Cameras", &CAMERA_KEYS),

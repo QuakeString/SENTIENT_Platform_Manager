@@ -15,6 +15,24 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Changed
+- Other version: an older version is called a downgrade ("Downgrade to 4.4.3.25"),
+  for SENTIENT and the gateway, and the text in the window is shorter.
+
+### Fixed
+- Cameras: a server installed with the Platform Manager did not accept the pictures
+  of cameras at Edge sites. The video relay now opens its port for them (8890 UDP,
+  encrypted). Existing servers get it with their next update or repair.
+- Edge sites could not connect to a server in Docker that the Platform Manager set
+  up: their port (7070 TCP, encrypted) was not open. It opens with the next update
+  or repair, unless another program uses it; the log says so then.
+- Settings: "Edge gRPC port" had no effect.
+- Cameras stopped working on a server whose own compose file was taken over: SENTIENT
+  kept the old password of the video relay. A repair or update puts it right.
+- Taking over a compose file keeps its port for Edge sites. Version 0.9.40 did not
+  keep it: where such a file used another port than 7070, set it in Settings
+  (Edge gRPC port) before the repair or update, or the Edge sites stay offline.
+
 ## [0.9.40] - 2027-01-02
 
 One clear look in every window, the gateway in any version or from a file, and search in Files.

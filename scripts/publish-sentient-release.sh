@@ -11,6 +11,9 @@
 #   scripts/publish-sentient-release.sh <version> <folder> --add [--docker-image <image>] [--commit <sha>]
 #     (add files for another system to a published release: only files it
 #      does not have yet, never replacing one; its manifest is extended)
+#   scripts/publish-sentient-release.sh <version> <folder> --deltas
+#     (make the delta updates a published release does not have yet and add
+#      them. The other two forms do this by themselves at the end.)
 #
 # <folder> holds the release files (any of):
 #   sentient-payload-windows-x86_64.tar           Windows x64 (or sentient-payload.tar:
@@ -34,6 +37,10 @@
 # first (scripts/make-deltas.py): zstd-compressed, and as delta updates from
 # the last releases; the payload's manifest entry lists them ("packed",
 # "deltas"). SENTIENT_DELTA_COUNT=0 leaves the delta updates out.
+# The release is published before its delta updates are made: they take some
+# 25 minutes, and the Platform Manager offers a version, for Docker too, only
+# once its release is public. Until they are added an update downloads the
+# compressed payload.
 # The release becomes "latest". A version that is already
 # published is refused: releases are immutable, publish a new version.
 # Needs GITHUB_TOKEN (repo scope), or a github.com credential in git.
@@ -43,6 +50,7 @@ dir=${2:?folder with the release files}
 notes=""
 changelog=""
 add=false
+deltas=false
 docker_image=""
 commit=""
 shift 2
@@ -51,6 +59,7 @@ while [ $# -gt 0 ]; do
     --notes) notes=${2:-}; shift 2 ;;
     --changelog) changelog=${2:?--changelog needs the CHANGELOG.md path}; shift 2 ;;
     --add) add=true; shift ;;
+    --deltas) deltas=true; shift ;;
     --commit) commit=${2:?--commit needs the full commit of the release}; shift 2 ;;
     --docker-image) docker_image=${2:?--docker-image needs an image}; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
@@ -64,11 +73,13 @@ if [ -n "$changelog" ]; then
   python3 "$here/release-notes.py" check "$changelog" "$version" || exit 1
   notes=$(python3 "$here/release-notes.py" extract "$changelog" "$version" --public --summary)
   body_notes=$(python3 "$here/release-notes.py" extract "$changelog" "$version" --public)
-elif [ -z "$notes" ] && ! $add; then
+elif [ -z "$notes" ] && ! $add && ! $deltas; then
   echo "warning: no --changelog: the release gets no proper notes" >&2
 fi
 repo=QuakeString/sentient-release
-api=https://api.github.com/repos/$repo
+# (Another address: a test of this script.)
+api=${SENTIENT_RELEASE_API:-https://api.github.com/repos/$repo}
+site=${SENTIENT_RELEASE_SITE:-https://github.com/$repo/releases/download}
 token=${GITHUB_TOKEN:-$(printf 'protocol=https\nhost=github.com\n\n' | git credential fill 2>/dev/null | sed -n 's/^password=//p')}
 [ -n "$token" ] || { echo "no GitHub token (set GITHUB_TOKEN)" >&2; exit 2; }
 # The token goes to curl in a private (0600) config file, never on its
@@ -79,12 +90,98 @@ printf 'header = "Authorization: Bearer %s"\nheader = "Accept: application/vnd.g
 auth=(-K "$authcfg")
 
 existing=$(curl -fs "${auth[@]}" "$api/releases/tags/$version" || true)
-if [ -n "$existing" ] && ! $add; then
+if [ -n "$existing" ] && ! $add && ! $deltas; then
   echo "$version is already published; releases are immutable (use --add for another system's files)." >&2; exit 1
 fi
-if [ -z "$existing" ] && $add; then
+if [ -z "$existing" ] && { $add || $deltas; }; then
   echo "$version is not published yet; publish it first." >&2; exit 1
 fi
+
+# One release file up.
+put() {
+  echo "uploading $1 ($(du -h "$dir/$1" | cut -f1))"
+  curl -fsS "${auth[@]}" -H "Content-Type: application/octet-stream" --data-binary "@$dir/$1" "$upload?name=${2:-$1}"
+}
+
+# The published release's manifest replaced by $dir/manifest.json, signed.
+# The new pair goes up under other names first and is then renamed, so the
+# release is without a manifest for a moment only.
+replace_manifest() {
+  local asset old new ids=()
+  "$here/sign-release.sh" "$dir/manifest.json"
+  for asset in manifest.json.minisig manifest.json; do
+    new=$(put "$asset" "new-$asset" | sed 1d | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+    old=$(curl -fsS "${auth[@]}" "$api/releases/tags/$version" | python3 -c 'import json,sys; print(next((a["id"] for a in json.load(sys.stdin)["assets"] if a["name"]==sys.argv[1]), ""))' "$asset")
+    ids+=("$asset:$old:$new")
+  done
+  for asset in "${ids[@]}"; do
+    IFS=: read -r asset old new <<< "$asset"
+    [ -z "$old" ] || curl -fsS "${auth[@]}" -X DELETE "$api/releases/assets/$old"
+    curl -fsS "${auth[@]}" -X PATCH "$api/releases/assets/$new" -d "{\"name\": \"$asset\"}" >/dev/null
+  done
+}
+
+if $deltas; then
+  upload=$(printf '%s' "$existing" | python3 -c 'import json,sys; print(json.load(sys.stdin)["upload_url"].split("{")[0])')
+  curl -fsSL "$site/$version/manifest.json" -o "$dir/manifest.old.json"
+  t=$(mktemp -d -p "$dir" .ways.XXXXXX)
+  trap 'rm -rf "$t"; rm -f "$authcfg"' EXIT
+  # The published payloads without delta updates that are in <folder>, with
+  # the compressed form that was published.
+  python3 - "$dir" "$t" <<'PY'
+import hashlib, json, os, sys
+d, t = sys.argv[1:]
+def sha(p):
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:
+        for b in iter(lambda: f.read(1 << 20), b''):
+            h.update(b)
+    return h.hexdigest()
+for a in json.load(open(os.path.join(d, "manifest.old.json")))["artifacts"]:
+    pair = [a, a["packed"]] if a.get("packed") and not a.get("deltas") else []
+    if pair and all(os.path.isfile(os.path.join(d, x["file"])) for x in pair):
+        for x in pair:
+            if sha(os.path.join(d, x["file"])) != x["sha256"]:
+                sys.exit(f"{x['file']} in {d} is not the published one. Nothing was added.")
+            os.link(os.path.join(d, x["file"]), os.path.join(t, x["file"]))
+PY
+  if ! ls "$t"/*.tar >/dev/null 2>&1; then
+    echo "no payload in $dir needs delta updates"; rm -f "$dir/manifest.old.json"; exit 0
+  fi
+  "$here/make-deltas.py" sentient "$version" "$t"
+  python3 - "$dir" "$t" > "$dir/manifest.json" <<'PY'
+import json, os, sys
+d, t = sys.argv[1:]
+m = json.load(open(os.path.join(d, "manifest.old.json")))
+ways = json.load(open(os.path.join(t, "ways.json")))
+for a in m["artifacts"]:
+    if ways.get(a["file"], {}).get("deltas"):
+        a["deltas"] = ways[a["file"]]["deltas"]
+print(json.dumps(m, indent=2))
+PY
+  made=()
+  for f in "$t"/*.delta; do
+    [ -f "$f" ] && mv -f "$f" "$dir/" && made+=("$(basename "$f")")
+  done
+  rm -f "$dir/manifest.old.json"
+  [ ${#made[@]} -gt 0 ] || { echo "warning: no delta update could be made" >&2; exit 1; }
+  for f in "${made[@]}"; do
+    # Left by a run that stopped before the manifest: the same name again.
+    old=$(printf '%s' "$existing" | python3 -c 'import json,sys; print(next((a["id"] for a in json.load(sys.stdin)["assets"] if a["name"]==sys.argv[1]), ""))' "$f")
+    [ -z "$old" ] || curl -fsS "${auth[@]}" -X DELETE "$api/releases/assets/$old"
+    put "$f" | sed -n 1p
+  done
+  replace_manifest
+  echo "added to https://github.com/$repo/releases/tag/$version: ${#made[@]} delta updates"
+  exit 0
+fi
+
+# After a release or an addition is public: its delta updates.
+add_deltas() {
+  [ "${SENTIENT_DELTA_COUNT:-}" = 0 ] && return 0
+  "$here/publish-sentient-release.sh" "$version" "$dir" --deltas ||
+    echo "warning: $version is published without (all) delta updates; try again: $0 $version $dir --deltas" >&2
+}
 
 # The Windows payload is uploaded under both names, one file: its name from
 # 4.4.1.3 on (the Platform Manager from 0.9.5 asks for it first) and the
@@ -187,7 +284,8 @@ for f in sentient-payload-linux-x86_64.tar sentient-payload-linux-aarch64.tar; d
   python3 -c 'import json,sys; print(json.dumps({"file": sys.argv[1], "min_glibc": sys.argv[2]}))' "$f" "$v" >> "$dir/glibc.jsonl"
 done
 
-# The smaller forms of the payloads that go up (ways.json: file -> how).
+# The compressed payloads that go up (ways.json: file -> how). The delta
+# updates follow once the release is public (add_deltas).
 make_ways() {
   local list=() f
   rm -f "$dir"/*.from-*.delta "$dir"/sentient-payload-*.tar.zst "$dir/ways.json"
@@ -197,8 +295,8 @@ make_ways() {
   done
   echo '{}' > "$t/ways.json"
   # Without them the release is complete all the same.
-  [ ${#list[@]} -eq 0 ] || "$here/make-deltas.py" sentient "$version" "$t" ||
-    { echo "warning: no compressed payloads and no delta updates in this release" >&2; rm -f "$t"/*.zst "$t"/*.delta; echo '{}' > "$t/ways.json"; }
+  [ ${#list[@]} -eq 0 ] || SENTIENT_DELTA_COUNT=0 "$here/make-deltas.py" sentient "$version" "$t" ||
+    { echo "warning: no compressed payloads in this release, and no delta updates" >&2; rm -f "$t"/*.zst "$t"/*.delta; echo '{}' > "$t/ways.json"; }
   smaller=()
   for f in "$t"/*.tar.zst "$t"/*.delta; do
     [ -f "$f" ] && smaller+=("$(basename "$f")") && mv "$f" "$dir/"
@@ -215,7 +313,7 @@ if $add; then
   done
   [ ${#new[@]} -gt 0 ] || { echo "nothing to add" >&2; exit 1; }
   make_ways "${new[@]}"
-  curl -fsSL "https://github.com/$repo/releases/download/$version/manifest.json" -o "$dir/manifest.old.json"
+  curl -fsSL "$site/$version/manifest.json" -o "$dir/manifest.old.json"
   python3 - "$version" "$dir" "$repo" "${new[@]}" > "$dir/manifest.json" <<'PY'
 import hashlib, json, os, sys
 version, d, repo, *files = sys.argv[1:]
@@ -249,20 +347,14 @@ print(json.dumps(m, indent=2))
 PY
   upload=$(printf '%s' "$existing" | python3 -c 'import json,sys; print(json.load(sys.stdin)["upload_url"].split("{")[0])')
   for f in "${new[@]}" ${smaller[@]+"${smaller[@]}"}; do
-    echo "uploading $f ($(du -h "$dir/$f" | cut -f1))"
-    curl -fsS "${auth[@]}" -H "Content-Type: application/octet-stream" --data-binary "@$dir/$f" "$upload?name=$f" >/dev/null
+    put "$f" | sed -n 1p
   done
   # The manifest last: until it lists the new files nobody downloads them.
   # Its signature goes with it (the old one would not match the new manifest).
-  "$here/sign-release.sh" "$dir/manifest.json"
-  for asset in manifest.json manifest.json.minisig; do
-    old_id=$(printf '%s' "$existing" | python3 -c 'import json,sys; print(next((a["id"] for a in json.load(sys.stdin)["assets"] if a["name"]==sys.argv[1]), ""))' "$asset")
-    [ -n "$old_id" ] && curl -fsS "${auth[@]}" -X DELETE "$api/releases/assets/$old_id"
-  done
-  curl -fsS "${auth[@]}" -H "Content-Type: application/octet-stream" --data-binary "@$dir/manifest.json.minisig" "$upload?name=manifest.json.minisig" >/dev/null
-  curl -fsS "${auth[@]}" -H "Content-Type: application/octet-stream" --data-binary "@$dir/manifest.json" "$upload?name=manifest.json" >/dev/null
+  replace_manifest
   rm -f "$dir/manifest.old.json" "$dir/binaries.jsonl" "$dir/glibc.jsonl" "$dir/ways.json"
   echo "added to https://github.com/$repo/releases/tag/$version: ${new[*]}"
+  add_deltas
   exit 0
 fi
 
@@ -327,10 +419,10 @@ release=$(curl -fsS "${auth[@]}" -X POST "$api/releases" -d "$body")
 id=$(printf '%s' "$release" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 upload=$(printf '%s' "$release" | python3 -c 'import json,sys; print(json.load(sys.stdin)["upload_url"].split("{")[0])')
 for f in "${files[@]}" ${smaller[@]+"${smaller[@]}"} manifest.json.minisig manifest.json; do
-  echo "uploading $f ($(du -h "$dir/$f" | cut -f1))"
-  curl -fsS "${auth[@]}" -H "Content-Type: application/octet-stream" --data-binary "@$dir/$f" "$upload?name=$f" >/dev/null
+  put "$f" | sed -n 1p
 done
 curl -fsS "${auth[@]}" -X PATCH "$api/releases/$id" -d '{"draft": false, "make_latest": "true"}' >/dev/null
 echo "published: https://github.com/$repo/releases/tag/$version"
 # The Downloads table, and the compatibility list with this release in it.
 "$here/update-sentient-release-readme.sh"
+add_deltas
