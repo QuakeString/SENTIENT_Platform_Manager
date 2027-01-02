@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.42] - 2027-01-02
+
+Updates of SENTIENT on older Windows installations no longer download twice.
+
 ### Fixed
 - Gateway: a downgrade from 4.24.0 to an older version now says that ONVIF camera
   connectors are switched off.
