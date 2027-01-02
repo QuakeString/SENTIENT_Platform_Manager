@@ -23,6 +23,8 @@ refreshes that repository's Downloads table.
   up: their port (7070 TCP, encrypted) was not open. It opens with the next update
   or repair, unless another program uses it; the log says so then.
 - Settings: "Edge gRPC port" had no effect.
+- Cameras stopped working on a server whose own compose file was taken over: SENTIENT
+  kept the old password of the video relay. A repair or update puts it right.
 
 ## [0.9.40] - 2027-01-02
 

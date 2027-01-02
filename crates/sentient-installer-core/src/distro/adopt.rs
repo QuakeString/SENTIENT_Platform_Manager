@@ -43,6 +43,9 @@ pub struct FoundStack {
 /// Variables the engine derives itself; everything else in SENTIENT's
 /// environment that is not tuning is kept as an extra variable.
 const ENGINE_ENV: &[&str] = &[
+    "SENTIENT_VIDEO_RELAY_URL",
+    "SENTIENT_VIDEO_RELAY_PASSWORD",
+    "SENTIENT_VIDEO_MEDIA_PORT",
     "DATABASE_URL",
     "POSTGRES_DB",
     "POSTGRES_USER",

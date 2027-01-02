@@ -73,9 +73,15 @@ pub fn edge_port(cfg: &DeployConfig) -> Option<u16> {
 /// stack was installed without that port at first, and an update must not
 /// fail on it.
 fn edge_port_taken(cfg: &DeployConfig, port: u16) -> bool {
-    let ours = format!("docker port {} {port}/tcp", shell_quote(&cfg.names().app));
+    let ours = format!("docker port {}", shell_quote(&cfg.names().app));
     let tables = run_output("cat /proc/net/tcp /proc/net/tcp6 2>/dev/null").map(|(_, o)| o).unwrap_or_default();
-    gateway_docker::port_in_use(&tables, port, false) && !run_output(&ours).is_some_and(|(ok, o)| ok && !o.trim().is_empty())
+    gateway_docker::port_in_use(&tables, port, false) && !run_output(&ours).is_some_and(|(ok, o)| ok && publishes(&o, port))
+}
+
+/// Whether `docker port <container>` lists `port` of this computer, for
+/// whatever port inside (`7070/tcp -> 0.0.0.0:7171`).
+fn publishes(ports: &str, port: u16) -> bool {
+    ports.lines().filter_map(|l| l.split_once("/tcp -> ")).any(|(_, host)| host.trim().rsplit(':').next() == Some(port.to_string().as_str()))
 }
 
 /// The relay's container.
@@ -497,12 +503,14 @@ fn app_env(cfg: &DeployConfig) -> Vec<(String, String)> {
     env.push(("LICENSE_SERVER_URL".into(), cfg.license_server_url.clone()));
     env.push(("REPORT_OUTPUT_DIR".into(), "/var/lib/sentient/reports".into()));
     env.push(("VC_REPOS_PATH".into(), "/var/lib/sentient/vc-repos".into()));
+    env.extend(stack::tuning_env(&cfg.tuning));
+    // After the operator's variables: the relay is ours and has these very
+    // values. A stack taken over keeps its old relay password among them.
     if cameras_on(cfg) {
         env.push(("SENTIENT_VIDEO_RELAY_URL".into(), "http://st-video".into()));
         env.push(("SENTIENT_VIDEO_RELAY_PASSWORD".into(), video_relay_password(cfg)));
         env.push(("SENTIENT_VIDEO_MEDIA_PORT".into(), VIDEO_MEDIA_PORT.to_string()));
     }
-    env.extend(stack::tuning_env(&cfg.tuning));
     // Later entries win (an operator's extra variable replaces the value
     // the engine derived): a key written twice is invalid YAML.
     env.into_iter().fold(Vec::new(), |mut out: Vec<(String, String)>, (k, v)| {
@@ -2924,6 +2932,9 @@ mod tests {
             assert!(forwarded_ports(&cfg).contains(&7171));
         }
         assert!(!compose(&with(&[("EDGES_ENABLED", "false")])).contains("7070"));
+        // SENTIENT's own container has it, also for another port inside.
+        let own = "7070/tcp -> 0.0.0.0:7171\n7070/tcp -> [::]:7171\n5683/udp -> 0.0.0.0:7272\n";
+        assert!(publishes(own, 7171) && !publishes(own, 7070) && !publishes(own, 7272) && !publishes("", 7171));
         // Another program has the port: the stack starts without it.
         assert!(!compose_with(&with(&[]), false).contains("7070"));
         assert!(with(&[("EDGES_RPC_PORT", "8080")]).validate().is_err());
@@ -2959,6 +2970,10 @@ mod tests {
         assert_eq!(pw.len(), 24);
         assert!(on.contains(&format!("SENTIENT_VIDEO_RELAY_PASSWORD: \"{pw}\"")));
         assert!(on.contains(&format!("MTX_AUTHINTERNALUSERS_0_PASS: \"{pw}\"")));
+        // Also where a stack was taken over with another one.
+        cfg.tuning.extra_env.push(EnvVar { name: "SENTIENT_VIDEO_RELAY_PASSWORD".into(), value: "the-old-one".into() });
+        let taken = compose(&cfg);
+        assert!(taken.contains(&format!("SENTIENT_VIDEO_RELAY_PASSWORD: \"{pw}\"")) && !taken.contains("the-old-one"), "{taken}");
         assert!(forwarded_ports(&cfg).contains(&VIDEO_MEDIA_PORT));
         // The service sits before the top-level volumes.
         assert!(on.find("  st-video:").unwrap() < on.find("\nvolumes:").unwrap());
