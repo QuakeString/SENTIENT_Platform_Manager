@@ -15,6 +15,11 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Fixed
+- Cameras: a server installed with the Platform Manager did not accept the pictures
+  of cameras at Edge sites. The video relay now opens its port for them (8890 UDP,
+  encrypted). Existing servers get it with their next update or repair.
+
 ## [0.9.40] - 2027-01-02
 
 One clear look in every window, the gateway in any version or from a file, and search in Files.

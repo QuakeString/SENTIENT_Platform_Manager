@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug eller trace.",
   "0d1d7aea5c5f8fcd": "Intervall för systeminformation (s)",
   "d8381549d6bac15a": "Hur ofta statistik för CPU, minne och disk samlas in.",
-  "22f2fea8e32e04ce": "Visar livebilder från CCTV på instrumentpaneler. Lägger till SENTIENTs videorelä i installationen och öppnar port 8189 (UDP och TCP) för bilderna. Av: inget extra körs.",
+  "95793a7197327064": "Visar livebilder från CCTV på instrumentpaneler. Lägger till SENTIENTs videorelä i installationen och öppnar port 8189 (UDP och TCP) + 8890 (UDP) för bilderna. Av: inget extra körs.",
   "c70e8102df1d0eff": "Adress som webbläsare använder för video",
   "f194fc2d03ce73c2": "Adressen som webbläsare når den här servern på, när den skiljer sig från adressen i adressfältet (bakom NAT eller en proxy). Tomt: adressen i adressfältet.",
   "33bc9c717796232f": "Nätverk där kameror söks",

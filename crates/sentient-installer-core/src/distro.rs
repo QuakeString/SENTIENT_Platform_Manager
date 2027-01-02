@@ -49,6 +49,9 @@ const VIDEO_IMAGE: &str = "bluenviron/mediamtx:1.22.1";
 pub const CAMERAS_ENV: &str = "SENTIENT_VIDEO_ENABLED";
 /// The relay's WebRTC media port (UDP and TCP), published for browsers.
 pub const VIDEO_MEDIA_PORT: u16 = 8189;
+/// The relay's SRT port (UDP), where the relays of Edge sites send their
+/// cameras while someone watches; encrypted, with a key per site.
+const VIDEO_SITE_PORT: u16 = 8890;
 
 /// Whether the Cameras switch is on: the relay joins the stack.
 pub fn cameras_on(cfg: &DeployConfig) -> bool {
@@ -553,7 +556,9 @@ fn video_service(cfg: &DeployConfig) -> String {
         ("MTX_AUTHINTERNALUSERS_0_PERMISSIONS_1_ACTION", "read"),
         ("MTX_AUTHINTERNALUSERS_0_PERMISSIONS_2_ACTION", "playback"),
         ("MTX_RTMP", "no"),
-        ("MTX_SRT", "no"),
+        // SENTIENT sets the publishing login and each site's key over the API.
+        ("MTX_SRT", "yes"),
+        ("MTX_SRTADDRESS", ":8890"),
         ("MTX_MOQ", "no"),
         ("MTX_RTSPTRANSPORTS", "tcp"),
         ("MTX_HLSVARIANT", "lowLatency"),
@@ -568,7 +573,7 @@ fn video_service(cfg: &DeployConfig) -> String {
         y.push_str(&format!("      {k}: {}\n", yq(v)));
     }
     y.push_str("    volumes:\n      - video_data:/recordings\n");
-    y.push_str(&format!("    ports:\n      - \"{p}:8189/udp\"\n      - \"{p}:8189/tcp\"\n\n", p = VIDEO_MEDIA_PORT));
+    y.push_str(&format!("    ports:\n      - \"{p}:8189/udp\"\n      - \"{p}:8189/tcp\"\n      - \"{s}:8890/udp\"\n\n", p = VIDEO_MEDIA_PORT, s = VIDEO_SITE_PORT));
     y
 }
 
@@ -2878,6 +2883,9 @@ mod tests {
         let on = compose(&cfg);
         assert!(on.contains("  st-video:\n") && on.contains("container_name: sentient-video"), "{on}");
         assert!(on.contains("- \"8189:8189/udp\"") && on.contains("- \"8189:8189/tcp\""));
+        // Edge sites send their cameras to the relay over SRT.
+        assert!(on.contains("- \"8890:8890/udp\"") && on.contains("MTX_SRT: \"yes\"") && on.contains("MTX_SRTADDRESS: \":8890\""));
+        assert!(!off.contains("8890"));
         assert!(on.contains("SENTIENT_VIDEO_RELAY_URL: \"http://st-video\""));
         assert!(on.contains("SENTIENT_VIDEO_ENABLED: \"true\""));
         // SENTIENT and the relay share the one derived password.

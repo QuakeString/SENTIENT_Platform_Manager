@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug of trace.",
   "0d1d7aea5c5f8fcd": "Interval systeeminformatie (s)",
   "d8381549d6bac15a": "Hoe vaak statistieken van CPU, geheugen en schijf worden verzameld.",
-  "22f2fea8e32e04ce": "Toont live CCTV-beelden op dashboards. Voegt het videorelais van SENTIENT toe aan de installatie en opent poort 8189 (UDP en TCP) voor de beelden. Uit: er draait niets extra.",
+  "95793a7197327064": "Toont live CCTV-beelden op dashboards. Voegt het videorelais van SENTIENT toe aan de installatie en opent poort 8189 (UDP en TCP) + 8890 (UDP) voor de beelden. Uit: er draait niets extra.",
   "c70e8102df1d0eff": "Adres dat browsers voor video gebruiken",
   "f194fc2d03ce73c2": "Het adres waarop browsers deze server bereiken, als dat verschilt van het adres in de adresbalk (achter NAT of een proxy). Leeg: het adres in de adresbalk.",
   "33bc9c717796232f": "Netwerken waarin camera's worden gezocht",

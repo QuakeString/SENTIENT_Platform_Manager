@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug sau trace.",
   "0d1d7aea5c5f8fcd": "Interval informații sistem (s)",
   "d8381549d6bac15a": "Cât de des sunt colectate statisticile de CPU, memorie și disc.",
-  "22f2fea8e32e04ce": "Afișează imagini CCTV în direct pe tablourile de bord. Adaugă releul video SENTIENT la instalare și deschide portul 8189 (UDP și TCP) pentru imagini. Dezactivat: nu rulează nimic în plus.",
+  "95793a7197327064": "Afișează imagini CCTV în direct pe tablourile de bord. Adaugă releul video SENTIENT la instalare și deschide portul 8189 (UDP și TCP) + 8890 (UDP) pentru imagini. Dezactivat: nu rulează nimic în plus.",
   "c70e8102df1d0eff": "Adresa folosită de browsere pentru video",
   "f194fc2d03ce73c2": "Adresa la care browserele ajung la acest server, când diferă de cea din bara de adrese (în spatele NAT sau al unui proxy). Gol: adresa din bara de adrese.",
   "33bc9c717796232f": "Rețele în care se caută camere",

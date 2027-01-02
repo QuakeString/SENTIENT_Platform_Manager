@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug vagy trace.",
   "0d1d7aea5c5f8fcd": "Rendszeradatok időköze (s)",
   "d8381549d6bac15a": "Milyen gyakran kerülnek gyűjtésre a CPU-, memória- és lemezstatisztikák.",
-  "22f2fea8e32e04ce": "Élő CCTV-képet mutat az irányítópultokon. A telepítéshez adja a SENTIENT videoreléjét, és megnyitja a 8189-es portot (UDP és TCP) a képhez. Kikapcsolva: semmi plusz nem fut.",
+  "95793a7197327064": "Élő CCTV-képet mutat az irányítópultokon. A telepítéshez adja a SENTIENT videoreléjét, és megnyitja a 8189-es portot (UDP és TCP) + 8890 (UDP) a képhez. Kikapcsolva: semmi plusz nem fut.",
   "c70e8102df1d0eff": "A böngészők által a videóhoz használt cím",
   "f194fc2d03ce73c2": "A kiszolgáló címe, ahogy a böngészők elérik, ha eltér a címsorban lévőtől (NAT vagy proxy mögött). Üres: a címsorban lévő cím.",
   "33bc9c717796232f": "Kamerakereséshez átvizsgált hálózatok",

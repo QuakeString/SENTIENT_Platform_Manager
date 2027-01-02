@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug arba trace.",
   "0d1d7aea5c5f8fcd": "Sistemos informacijos intervalas (s)",
   "d8381549d6bac15a": "Kaip dažnai renkama CPU, atminties ir disko statistika.",
-  "22f2fea8e32e04ce": "Rodo tiesioginį CCTV vaizdą valdymo skydeliuose. Prie diegimo prideda SENTIENT vaizdo retransliatorių ir vaizdui atidaro prievadą 8189 (UDP ir TCP). Išjungta: niekas papildomai neveikia.",
+  "95793a7197327064": "Rodo tiesioginį CCTV vaizdą valdymo skydeliuose. Prie diegimo prideda SENTIENT vaizdo retransliatorių ir vaizdui atidaro prievadą 8189 (UDP ir TCP) + 8890 (UDP). Išjungta: niekas papildomai neveikia.",
   "c70e8102df1d0eff": "Adresas, kurį naršyklės naudoja vaizdui",
   "f194fc2d03ce73c2": "Šio serverio adresas, kuriuo jį pasiekia naršyklės, kai jis skiriasi nuo adreso naršyklės adreso juostoje (už NAT ar tarpinio serverio). Tuščia: adresas iš adreso juostos.",
   "33bc9c717796232f": "Tinklai, kuriuose ieškoma kamerų",

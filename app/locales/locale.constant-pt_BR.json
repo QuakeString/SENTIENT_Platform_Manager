@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug ou trace.",
   "0d1d7aea5c5f8fcd": "Intervalo de informações do sistema (s)",
   "d8381549d6bac15a": "Com que frequência as estatísticas de CPU, memória e disco são coletadas.",
-  "22f2fea8e32e04ce": "Mostra imagens de CFTV ao vivo nos painéis. Adiciona o relé de vídeo do SENTIENT à instalação e abre a porta 8189 (UDP e TCP) para as imagens. Desativado: nada a mais é executado.",
+  "95793a7197327064": "Mostra imagens de CFTV ao vivo nos painéis. Adiciona o relé de vídeo do SENTIENT à instalação e abre a porta 8189 (UDP e TCP) + 8890 (UDP) para as imagens. Desativado: nada a mais é executado.",
   "c70e8102df1d0eff": "Endereço que os navegadores usam para o vídeo",
   "f194fc2d03ce73c2": "O endereço pelo qual os navegadores chegam a este servidor, quando é diferente do endereço na barra de endereços (atrás de NAT ou de um proxy). Vazio: o endereço da barra de endereços.",
   "33bc9c717796232f": "Redes onde procurar câmeras",

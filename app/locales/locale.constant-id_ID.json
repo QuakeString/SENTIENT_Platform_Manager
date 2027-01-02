@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug, atau trace.",
   "0d1d7aea5c5f8fcd": "Interval info sistem (s)",
   "d8381549d6bac15a": "Seberapa sering statistik CPU, memori, dan disk dikumpulkan.",
-  "22f2fea8e32e04ce": "Menampilkan gambar CCTV langsung di dasbor. Menambahkan relai video SENTIENT ke instalasi dan membuka port 8189 (UDP dan TCP) untuk gambar. Nonaktif: tidak ada yang berjalan tambahan.",
+  "95793a7197327064": "Menampilkan gambar CCTV langsung di dasbor. Menambahkan relai video SENTIENT ke instalasi dan membuka port 8189 (UDP dan TCP) + 8890 (UDP) untuk gambar. Nonaktif: tidak ada yang berjalan tambahan.",
   "c70e8102df1d0eff": "Alamat yang dipakai peramban untuk video",
   "f194fc2d03ce73c2": "Alamat server ini sebagaimana dijangkau peramban, bila berbeda dari alamat di bilah alamat (di balik NAT atau proksi). Kosong: alamat di bilah alamat.",
   "33bc9c717796232f": "Jaringan yang dipindai untuk mencari kamera",

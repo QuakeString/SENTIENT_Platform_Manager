@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug nebo trace.",
   "0d1d7aea5c5f8fcd": "Interval systémových informací (s)",
   "d8381549d6bac15a": "Jak často se shromažďují statistiky CPU, paměti a disku.",
-  "22f2fea8e32e04ce": "Zobrazuje živý obraz CCTV na řídicích panelech. Přidá do instalace video relay SENTIENT a pro obraz otevře port 8189 (UDP a TCP). Vypnuto: nic navíc neběží.",
+  "95793a7197327064": "Zobrazuje živý obraz CCTV na řídicích panelech. Přidá do instalace video relay SENTIENT a pro obraz otevře port 8189 (UDP a TCP) + 8890 (UDP). Vypnuto: nic navíc neběží.",
   "c70e8102df1d0eff": "Adresa, kterou prohlížeče používají pro video",
   "f194fc2d03ce73c2": "Adresa tohoto serveru, na které ho prohlížeče dosáhnou, pokud se liší od adresy v adresním řádku (za NAT nebo proxy). Prázdné: adresa z adresního řádku.",
   "33bc9c717796232f": "Sítě prohledávané při hledání kamer",

@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug hoặc trace.",
   "0d1d7aea5c5f8fcd": "Khoảng thời gian thông tin hệ thống (s)",
   "d8381549d6bac15a": "Tần suất thu thập thống kê CPU, bộ nhớ và ổ đĩa.",
-  "22f2fea8e32e04ce": "Hiển thị hình ảnh CCTV trực tiếp trên bảng điều khiển. Thêm bộ chuyển tiếp video của SENTIENT vào bản cài đặt và mở cổng 8189 (UDP và TCP) cho hình ảnh. Tắt: không có gì chạy thêm.",
+  "95793a7197327064": "Hiển thị hình ảnh CCTV trực tiếp trên bảng điều khiển. Thêm bộ chuyển tiếp video của SENTIENT vào bản cài đặt và mở cổng 8189 (UDP và TCP) + 8890 (UDP) cho hình ảnh. Tắt: không có gì chạy thêm.",
   "c70e8102df1d0eff": "Địa chỉ trình duyệt dùng cho video",
   "f194fc2d03ce73c2": "Địa chỉ mà trình duyệt dùng để tới máy chủ này, khi khác với địa chỉ trên thanh địa chỉ (phía sau NAT hoặc proxy). Để trống: địa chỉ trên thanh địa chỉ.",
   "33bc9c717796232f": "Mạng để tìm camera",

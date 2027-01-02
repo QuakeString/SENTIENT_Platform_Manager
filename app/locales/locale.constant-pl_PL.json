@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug lub trace.",
   "0d1d7aea5c5f8fcd": "Interwał informacji o systemie (s)",
   "d8381549d6bac15a": "Jak często zbierane są statystyki CPU, pamięci i dysku.",
-  "22f2fea8e32e04ce": "Pokazuje obraz CCTV na żywo na pulpitach. Dodaje do instalacji przekaźnik wideo SENTIENT i otwiera port 8189 (UDP i TCP) dla obrazu. Wyłączone: nic dodatkowego nie działa.",
+  "95793a7197327064": "Pokazuje obraz CCTV na żywo na pulpitach. Dodaje do instalacji przekaźnik wideo SENTIENT i otwiera port 8189 (UDP i TCP) + 8890 (UDP) dla obrazu. Wyłączone: nic dodatkowego nie działa.",
   "c70e8102df1d0eff": "Adres używany przez przeglądarki do wideo",
   "f194fc2d03ce73c2": "Adres, pod którym przeglądarki docierają do tego serwera, jeśli różni się od adresu w pasku adresu (za NAT lub serwerem proxy). Puste: adres z paska adresu.",
   "33bc9c717796232f": "Sieci przeszukiwane w poszukiwaniu kamer",

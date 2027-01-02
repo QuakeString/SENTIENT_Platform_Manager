@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug veya trace.",
   "0d1d7aea5c5f8fcd": "Sistem bilgisi aralığı (s)",
   "d8381549d6bac15a": "CPU, bellek ve disk istatistiklerinin ne sıklıkla toplanacağı.",
-  "22f2fea8e32e04ce": "Panolarda canlı CCTV görüntüsü gösterir. Kuruluma SENTIENT video aktarıcısını ekler ve görüntü için 8189 bağlantı noktasını (UDP ve TCP) açar. Kapalı: fazladan bir şey çalışmaz.",
+  "95793a7197327064": "Panolarda canlı CCTV görüntüsü gösterir. Kuruluma SENTIENT video aktarıcısını ekler ve görüntü için 8189 bağlantı noktasını (UDP ve TCP) + 8890 (UDP) açar. Kapalı: fazladan bir şey çalışmaz.",
   "c70e8102df1d0eff": "Tarayıcıların video için kullandığı adres",
   "f194fc2d03ce73c2": "Tarayıcıların bu sunucuya ulaştığı adres, tarayıcının adres çubuğundakinden farklıysa (NAT veya vekil sunucu arkasında). Boş: adres çubuğundaki adres.",
   "33bc9c717796232f": "Kamera aranan ağlar",

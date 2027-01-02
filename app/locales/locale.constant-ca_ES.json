@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug o trace.",
   "0d1d7aea5c5f8fcd": "Interval d'informació del sistema (s)",
   "d8381549d6bac15a": "Cada quant es recullen les estadístiques de CPU, memòria i disc.",
-  "22f2fea8e32e04ce": "Mostra imatges de CCTV en directe als panells. Afegeix el relé de vídeo de SENTIENT a la instal·lació i obre el port 8189 (UDP i TCP) per a les imatges. Desactivat: no s'executa res més.",
+  "95793a7197327064": "Mostra imatges de CCTV en directe als panells. Afegeix el relé de vídeo de SENTIENT a la instal·lació i obre el port 8189 (UDP i TCP) + 8890 (UDP) per a les imatges. Desactivat: no s'executa res més.",
   "c70e8102df1d0eff": "Adreça que fan servir els navegadors per al vídeo",
   "f194fc2d03ce73c2": "L'adreça d'aquest servidor tal com hi arriben els navegadors, quan és diferent de la de la barra d'adreces (darrere de NAT o d'un servidor intermediari). Buit: l'adreça de la barra d'adreces.",
   "33bc9c717796232f": "Xarxes on es busquen càmeres",

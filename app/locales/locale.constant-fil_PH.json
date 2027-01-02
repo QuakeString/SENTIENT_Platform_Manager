@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug o trace.",
   "0d1d7aea5c5f8fcd": "Interval ng impormasyon ng system (s)",
   "d8381549d6bac15a": "Gaano kadalas kinokolekta ang mga istatistika ng CPU, memory at disk.",
-  "22f2fea8e32e04ce": "Ipinapakita ang live na CCTV sa mga dashboard. Idinadagdag ang video relay ng SENTIENT sa installation at binubuksan ang port 8189 (UDP at TCP) para sa larawan. Naka-off: walang dagdag na tumatakbo.",
+  "95793a7197327064": "Ipinapakita ang live na CCTV sa mga dashboard. Idinadagdag ang video relay ng SENTIENT sa installation at binubuksan ang port 8189 (UDP at TCP) + 8890 (UDP) para sa larawan. Naka-off: walang dagdag na tumatakbo.",
   "c70e8102df1d0eff": "Address na ginagamit ng browser para sa video",
   "f194fc2d03ce73c2": "Ang address ng server na ito ayon sa pag-abot ng mga browser, kapag iba ito sa nasa address bar (nasa likod ng NAT o proxy). Walang laman: ang nasa address bar.",
   "33bc9c717796232f": "Mga network na hinahanapan ng kamera",

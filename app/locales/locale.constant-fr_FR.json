@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug ou trace.",
   "0d1d7aea5c5f8fcd": "Intervalle des informations système (s)",
   "d8381549d6bac15a": "Fréquence de collecte des statistiques CPU, mémoire et disque.",
-  "22f2fea8e32e04ce": "Affiche les images de vidéosurveillance en direct sur les tableaux de bord. Ajoute le relais vidéo de SENTIENT à l'installation et ouvre le port 8189 (UDP et TCP) pour les images. Désactivé : rien de plus ne fonctionne.",
+  "95793a7197327064": "Affiche les images de vidéosurveillance en direct sur les tableaux de bord. Ajoute le relais vidéo de SENTIENT à l'installation et ouvre le port 8189 (UDP et TCP) + 8890 (UDP) pour les images. Désactivé : rien de plus ne fonctionne.",
   "c70e8102df1d0eff": "Adresse utilisée par les navigateurs pour la vidéo",
   "f194fc2d03ce73c2": "L'adresse de ce serveur telle que les navigateurs l'atteignent, si elle diffère de celle de la barre d'adresse (derrière un NAT ou un proxy). Vide : l'adresse de la barre d'adresse.",
   "33bc9c717796232f": "Réseaux de recherche des caméras",

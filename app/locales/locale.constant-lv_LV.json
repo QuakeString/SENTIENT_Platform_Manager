@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug vai trace.",
   "0d1d7aea5c5f8fcd": "Sistēmas informācijas intervāls (s)",
   "d8381549d6bac15a": "Cik bieži tiek vākta CPU, atmiņas un diska statistika.",
-  "22f2fea8e32e04ce": "Rāda CCTV tiešraides attēlu informācijas paneļos. Pievieno instalācijai SENTIENT video releju un attēlam atver portu 8189 (UDP un TCP). Izslēgts: nekas papildus nedarbojas.",
+  "95793a7197327064": "Rāda CCTV tiešraides attēlu informācijas paneļos. Pievieno instalācijai SENTIENT video releju un attēlam atver portu 8189 (UDP un TCP) + 8890 (UDP). Izslēgts: nekas papildus nedarbojas.",
   "c70e8102df1d0eff": "Adrese, ko pārlūki izmanto video",
   "f194fc2d03ce73c2": "Šī servera adrese, kurā to sasniedz pārlūki, ja tā atšķiras no adreses pārlūka adreses joslā (aiz NAT vai starpniekservera). Tukšs: adrese no adreses joslas.",
   "33bc9c717796232f": "Tīkli, kuros meklē kameras",

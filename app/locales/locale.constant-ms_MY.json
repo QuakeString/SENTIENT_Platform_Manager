@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug atau trace.",
   "0d1d7aea5c5f8fcd": "Selang maklumat sistem (s)",
   "d8381549d6bac15a": "Seberapa kerap statistik CPU, memori dan cakera dikumpul.",
-  "22f2fea8e32e04ce": "Memaparkan gambar CCTV langsung pada papan pemuka. Menambah geganti video SENTIENT pada pemasangan dan membuka port 8189 (UDP dan TCP) untuk gambar. Dimatikan: tiada apa-apa tambahan yang berjalan.",
+  "95793a7197327064": "Memaparkan gambar CCTV langsung pada papan pemuka. Menambah geganti video SENTIENT pada pemasangan dan membuka port 8189 (UDP dan TCP) + 8890 (UDP) untuk gambar. Dimatikan: tiada apa-apa tambahan yang berjalan.",
   "c70e8102df1d0eff": "Alamat yang digunakan pelayar untuk video",
   "f194fc2d03ce73c2": "Alamat pelayan ini seperti yang dicapai pelayar, apabila ia berbeza daripada alamat dalam bar alamat (di belakang NAT atau proksi). Kosong: alamat dalam bar alamat.",
   "33bc9c717796232f": "Rangkaian untuk mencari kamera",

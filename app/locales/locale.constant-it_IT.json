@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug o trace.",
   "0d1d7aea5c5f8fcd": "Intervallo delle informazioni di sistema (s)",
   "d8381549d6bac15a": "Ogni quanto vengono raccolte le statistiche di CPU, memoria e disco.",
-  "22f2fea8e32e04ce": "Mostra le immagini CCTV dal vivo sulle dashboard. Aggiunge il relay video di SENTIENT all'installazione e apre la porta 8189 (UDP e TCP) per le immagini. Disattivato: non viene eseguito nulla in più.",
+  "95793a7197327064": "Mostra le immagini CCTV dal vivo sulle dashboard. Aggiunge il relay video di SENTIENT all'installazione e apre la porta 8189 (UDP e TCP) + 8890 (UDP) per le immagini. Disattivato: non viene eseguito nulla in più.",
   "c70e8102df1d0eff": "Indirizzo usato dai browser per il video",
   "f194fc2d03ce73c2": "L'indirizzo di questo server come lo raggiungono i browser, quando è diverso da quello nella barra degli indirizzi (dietro NAT o un proxy). Vuoto: l'indirizzo nella barra degli indirizzi.",
   "33bc9c717796232f": "Reti in cui cercare le telecamere",

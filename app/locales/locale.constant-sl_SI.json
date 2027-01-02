@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug ali trace.",
   "0d1d7aea5c5f8fcd": "Interval sistemskih podatkov (s)",
   "d8381549d6bac15a": "Kako pogosto se zbira statistika CPU, pomnilnika in diska.",
-  "22f2fea8e32e04ce": "Prikazuje sliko CCTV v živo na nadzornih ploščah. Namestitvi doda video rele SENTIENT in za sliko odpre vrata 8189 (UDP in TCP). Izklopljeno: nič dodatnega ne teče.",
+  "95793a7197327064": "Prikazuje sliko CCTV v živo na nadzornih ploščah. Namestitvi doda video rele SENTIENT in za sliko odpre vrata 8189 (UDP in TCP) + 8890 (UDP). Izklopljeno: nič dodatnega ne teče.",
   "c70e8102df1d0eff": "Naslov, ki ga brskalniki uporabljajo za video",
   "f194fc2d03ce73c2": "Naslov, na katerem brskalniki dosežejo ta strežnik, kadar se razlikuje od naslova v naslovni vrstici (za NAT ali posredniškim strežnikom). Prazno: naslov iz naslovne vrstice.",
   "33bc9c717796232f": "Omrežja za iskanje kamer",

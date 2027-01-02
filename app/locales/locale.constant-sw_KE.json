@@ -3672,7 +3672,7 @@
   "d67a8368f7645c2a": "error, warn, info, debug au trace.",
   "0d1d7aea5c5f8fcd": "Muda kati ya taarifa za mfumo (s)",
   "d8381549d6bac15a": "Mara ngapi takwimu za CPU, kumbukumbu na diski hukusanywa.",
-  "22f2fea8e32e04ce": "Huonyesha picha za CCTV moja kwa moja kwenye dashibodi. Huongeza relei ya video ya SENTIENT kwenye usakinishaji na kufungua mlango 8189 (UDP na TCP) kwa picha. Imezimwa: hakuna cha ziada kinachoendeshwa.",
+  "95793a7197327064": "Huonyesha picha za CCTV moja kwa moja kwenye dashibodi. Huongeza relei ya video ya SENTIENT kwenye usakinishaji na kufungua mlango 8189 (UDP na TCP) + 8890 (UDP) kwa picha. Imezimwa: hakuna cha ziada kinachoendeshwa.",
   "c70e8102df1d0eff": "Anwani ambayo vivinjari hutumia kwa video",
   "f194fc2d03ce73c2": "Anwani ya seva hii jinsi vivinjari vinavyoifikia, inapotofautiana na ile iliyo kwenye upau wa anwani (nyuma ya NAT au proksi). Tupu: anwani iliyo kwenye upau wa anwani.",
   "33bc9c717796232f": "Mitandao ya kutafuta kamera",
