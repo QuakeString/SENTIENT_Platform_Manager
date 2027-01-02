@@ -61,8 +61,22 @@ impl Flavor {
 /// persisted in the settings store and read back by a human.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnvVar {
+    #[serde(deserialize_with = "current_name")]
     pub name: String,
     pub value: String,
+}
+
+/// The port SENTIENT Edge sites connect to. Settings wrote it as
+/// EDGE_GRPC_PORT up to 0.9.40, which SENTIENT never read.
+pub const EDGE_PORT_ENV: &str = "EDGES_RPC_PORT";
+
+/// A variable's name as SENTIENT reads it, for one saved under an old name.
+fn env_name(name: &str) -> &str {
+    if name == "EDGE_GRPC_PORT" { EDGE_PORT_ENV } else { name }
+}
+
+fn current_name<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(env_name(&String::deserialize(d)?).to_string())
 }
 
 /// Every knob the reference compose files set on the `sentient` service,
@@ -358,7 +372,7 @@ impl Tuning {
             if skip.contains(&k) || t.apply_env(k, v) {
                 continue;
             }
-            t.extra_env.push(EnvVar { name: k.into(), value: v.into() });
+            t.extra_env.push(EnvVar { name: env_name(k).into(), value: v.into() });
         }
         t
     }

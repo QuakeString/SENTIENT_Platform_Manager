@@ -23,7 +23,7 @@
           "help": "PEM key matching the HTTPS certificate."
         },
         {
-          "env": "EDGE_GRPC_PORT",
+          "env": "EDGES_RPC_PORT",
           "label": "Edge gRPC port",
           "default": "7070",
           "help": "Port SENTIENT Edge instances connect to."

@@ -372,6 +372,13 @@ fn describe(app: &Value, all: &[Value]) -> FoundStack {
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
     cfg.tuning = Tuning::from_env(own, ENGINE_ENV);
+    // Edge sites keep the port they connect to: SENTIENT listens on it
+    // inside the container too from now on.
+    let inside = super::edge_port(&cfg).unwrap_or(7070);
+    if let Some(p) = host_port(app, &format!("{inside}/tcp")).filter(|p| *p != inside) {
+        cfg.tuning.extra_env.retain(|e| e.name != crate::stack::EDGE_PORT_ENV);
+        cfg.tuning.extra_env.push(crate::stack::EnvVar { name: crate::stack::EDGE_PORT_ENV.into(), value: p.to_string() });
+    }
     if let Some(url) = env_get(&app_env, "LICENSE_SERVER_URL") {
         cfg.license_server_url = url.to_string();
     }

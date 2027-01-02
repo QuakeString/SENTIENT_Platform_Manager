@@ -19,6 +19,10 @@ refreshes that repository's Downloads table.
 - Cameras: a server installed with the Platform Manager did not accept the pictures
   of cameras at Edge sites. The video relay now opens its port for them (8890 UDP,
   encrypted). Existing servers get it with their next update or repair.
+- Edge sites could not connect to a server in Docker that the Platform Manager set
+  up: their port (7070 TCP, encrypted) was not open. It opens with the next update
+  or repair, unless another program uses it; the log says so then.
+- Settings: "Edge gRPC port" had no effect.
 
 ## [0.9.40] - 2027-01-02
 

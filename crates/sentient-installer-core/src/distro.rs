@@ -58,6 +58,26 @@ pub fn cameras_on(cfg: &DeployConfig) -> bool {
     cfg.tuning.extra_env.iter().any(|e| e.name == CAMERAS_ENV && e.value.trim().eq_ignore_ascii_case("true"))
 }
 
+/// The port SENTIENT Edge sites connect to (TCP, encrypted): 7070, or the
+/// one in Settings. None: the operator turned Edge off.
+pub fn edge_port(cfg: &DeployConfig) -> Option<u16> {
+    let set = |n: &str| cfg.tuning.extra_env.iter().rev().find(|e| e.name == n).map(|e| e.value.trim().to_ascii_lowercase());
+    // As SENTIENT reads it: anything but these is off.
+    if set("EDGES_ENABLED").is_some_and(|v| !matches!(v.as_str(), "1" | "true" | "yes")) {
+        return None;
+    }
+    Some(set(stack::EDGE_PORT_ENV).and_then(|v| v.parse().ok()).filter(|p| *p > 0).unwrap_or(7070))
+}
+
+/// Whether another program on the stack's host has the Edge port: the
+/// stack was installed without that port at first, and an update must not
+/// fail on it.
+fn edge_port_taken(cfg: &DeployConfig, port: u16) -> bool {
+    let ours = format!("docker port {} {port}/tcp", shell_quote(&cfg.names().app));
+    let tables = run_output("cat /proc/net/tcp /proc/net/tcp6 2>/dev/null").map(|(_, o)| o).unwrap_or_default();
+    gateway_docker::port_in_use(&tables, port, false) && !run_output(&ours).is_some_and(|(ok, o)| ok && !o.trim().is_empty())
+}
+
 /// The relay's container.
 pub fn video_container(cfg: &DeployConfig) -> String {
     format!("{}-video", cfg.names().app)
@@ -310,6 +330,10 @@ impl DeployConfig {
         if self.flavor.uses_clickhouse() {
             ports.push(("ClickHouse HTTP", self.ch_http_port));
             ports.push(("ClickHouse native", self.ch_native_port));
+        }
+        // A chosen port; the default one gives way (compose_with).
+        if let Some(p) = edge_port(self).filter(|_| self.tuning.extra_env.iter().any(|e| e.name == stack::EDGE_PORT_ENV)) {
+            ports.push(("Edge", p));
         }
         for (n, p) in &ports {
             if *p == 0 {
@@ -589,6 +613,11 @@ pub fn compose_clickhouse_only(cfg: &DeployConfig) -> String {
 }
 
 pub fn compose(cfg: &DeployConfig) -> String {
+    compose_with(cfg, true)
+}
+
+/// [`compose`]; `edge`: the Edge port is published.
+fn compose_with(cfg: &DeployConfig, edge: bool) -> String {
     let n = cfg.names();
     let mut y = String::new();
     y.push_str(&format!("name: {}\n\nservices:\n", cfg.stack_name));
@@ -642,9 +671,15 @@ pub fn compose(cfg: &DeployConfig) -> String {
     }
     y.push_str("    volumes:\n      - sentient_data:/var/lib/sentient\n");
     y.push_str(&format!(
-        "    ports:\n      - \"{}:8080\"\n      - \"{}:1883\"\n      - \"{}:8883\"\n      - \"{}:5683/udp\"\n      - \"{}:5684/udp\"\n\n",
+        "    ports:\n      - \"{}:8080\"\n      - \"{}:1883\"\n      - \"{}:8883\"\n      - \"{}:5683/udp\"\n      - \"{}:5684/udp\"\n",
         cfg.http_port, cfg.mqtt_port, cfg.mqtts_port, cfg.coap_port, cfg.coaps_port
     ));
+    // SENTIENT listens on this same port inside the container.
+    let others = [cfg.http_port, cfg.mqtt_port, cfg.mqtts_port, cfg.pg_port, cfg.ch_http_port, cfg.ch_native_port];
+    if let Some(p) = edge_port(cfg).filter(|p| edge && !others.contains(p)) {
+        y.push_str(&format!("      - \"{p}:{p}\"\n"));
+    }
+    y.push('\n');
 
     // ---- video relay (Cameras on) ----
     if cameras_on(cfg) {
@@ -980,7 +1015,11 @@ fn write_stack_files_exact(sink: &ProgressFn, cfg: &DeployConfig) -> Result<(), 
     if cfg.external.is_some() {
         return Err(EXTERNAL_COMPOSE.into());
     }
-    write_private_host_file(sink, &cfg.compose_path(), &compose(cfg))?;
+    let taken = edge_port(cfg).filter(|p| edge_port_taken(cfg, *p));
+    if let Some(p) = taken {
+        sink(Progress::Log { line: format!("Port {p} is used by another program: Edge sites cannot connect to this SENTIENT. Free it or choose another Edge port in Settings.") });
+    }
+    write_private_host_file(sink, &cfg.compose_path(), &compose_with(cfg, taken.is_none()))?;
     if cfg.flavor.uses_clickhouse() {
         write_host_file(sink, &cfg.ch_config_path(), &stack::clickhouse_config_xml(&cfg.ch, None, None))?;
         write_host_file(sink, &cfg.ch_users_path(), &stack::clickhouse_users_xml(&cfg.ch_user))?;
@@ -1579,6 +1618,7 @@ pub fn forwarded_ports(cfg: &DeployConfig) -> Vec<u16> {
     if cameras_on(cfg) {
         v.push(VIDEO_MEDIA_PORT);
     }
+    v.extend(edge_port(cfg));
     v.retain(|p| *p > 0);
     v.dedup();
     v
@@ -2507,7 +2547,7 @@ mod keepalive_tests {
     fn the_keepalive_forwards_the_tcp_ports_to_the_distro_and_holds_it() {
         let cfg = DeployConfig::default();
         let ports = forwarded_ports(&cfg);
-        assert_eq!(ports, vec![cfg.http_port, cfg.mqtt_port, cfg.mqtts_port]);
+        assert_eq!(ports, vec![cfg.http_port, cfg.mqtt_port, cfg.mqtts_port, 7070]);
         let cmd = keepalive_command("sentient", &ports);
         assert!(cmd.starts_with("@echo off\r\n"));
         // eth0's address, hostname -I when ip gives none, asked again
@@ -2864,6 +2904,32 @@ mod tests {
         let old: DeployConfig = serde_json::from_str("{}").unwrap();
         assert!(!old.db_loopback);
         assert!(compose(&old).contains("- \"5432:5432\""));
+    }
+
+    /// Edge sites reach the server: on 7070, on the port from Settings (also
+    /// one saved under the name SENTIENT never read), not with Edge off.
+    #[test]
+    fn the_edge_port_is_published() {
+        let with = |vars: &[(&str, &str)]| {
+            let list: Vec<_> = vars.iter().map(|(n, v)| serde_json::json!({ "name": n, "value": v })).collect();
+            let mut cfg = DeployConfig::default();
+            cfg.tuning.extra_env = serde_json::from_value(list.into()).unwrap();
+            cfg
+        };
+        assert!(compose(&with(&[])).contains("      - \"7070:7070\"\n\n"));
+        for name in ["EDGES_RPC_PORT", "EDGE_GRPC_PORT"] {
+            let cfg = with(&[(name, "7171")]);
+            let y = compose(&cfg);
+            assert!(y.contains("- \"7171:7171\"") && y.contains("EDGES_RPC_PORT: \"7171\"") && !y.contains("7070") && !y.contains("EDGE_GRPC_PORT"), "{y}");
+            assert!(forwarded_ports(&cfg).contains(&7171));
+        }
+        assert!(!compose(&with(&[("EDGES_ENABLED", "false")])).contains("7070"));
+        // Another program has the port: the stack starts without it.
+        assert!(!compose_with(&with(&[]), false).contains("7070"));
+        assert!(with(&[("EDGES_RPC_PORT", "8080")]).validate().is_err());
+        // A stack that has SENTIENT's page on 7070 keeps it.
+        let web = DeployConfig { http_port: 7070, ..with(&[]) };
+        assert!(compose(&web).contains("- \"7070:8080\"") && !compose(&web).contains("7070:7070"));
     }
 
     /// The Cameras switch adds the video relay, tells SENTIENT where it is

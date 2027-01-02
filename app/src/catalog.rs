@@ -295,7 +295,7 @@ mod kind_tests {
         assert_eq!(kind("COAP_SSL_PEM_KEY"), ValueKind::File);
         assert_eq!(kind("SECURITY_CLAIM_DURATION"), ValueKind::Number(Some("ms")));
         assert_eq!(kind("SQL_TS_BATCH_THREADS"), ValueKind::Number(None));
-        assert_eq!(kind("EDGE_GRPC_PORT"), ValueKind::Number(None));
+        assert_eq!(kind("EDGES_RPC_PORT"), ValueKind::Number(None));
         assert_eq!(kind("pg:shared_buffers"), ValueKind::Text);
         assert_eq!(kind("RUST_LOG"), ValueKind::Text);
         assert_eq!(kind("LICENSE_SERVER_URL"), ValueKind::Text);
@@ -316,7 +316,7 @@ mod kind_tests {
         assert_eq!(binding.problem("99999999999999999999999"), msg);
         assert_eq!(binding.problem(" 3600 "), None);
         assert_eq!(binding.problem(""), None);
-        let port = s("EDGE_GRPC_PORT");
+        let port = s("EDGES_RPC_PORT");
         assert_eq!(port.problem("0").as_deref(), Some("Enter a port number from 1 to 65535."));
         assert_eq!(port.problem("65536").as_deref(), Some("Enter a port number from 1 to 65535."));
         assert_eq!(port.problem("7070"), None);
