@@ -359,7 +359,7 @@
   "d0f5bbb73b3e4591": "Comprobando los cambios de base de datos de la nueva versión (simulación)",
   "81ad8c5de9f7715b": "No cambia nada si fueran a fallar",
   "ba6ad624c10dbd51": "Copiando la base de datos antes de la actualización",
-  "153e5d45a6fad0b1": "Se conserva hasta la próxima actualización, para poder volver atrás",
+  "61fe9417143f2530": "Se conserva hasta la próxima actualización",
   "36987f5bbd9f0a84": "Sustituyendo los archivos del programa",
   "d064175baceeafe6": "Aplicando los cambios de la base de datos",
   "000c0ab0f8c10531": "Iniciando SENTIENT",

@@ -142,7 +142,7 @@ pub fn update(shape: Shape, download: Option<&str>, to: Option<&str>) -> Vec<Pla
         v.push(step("Stopping SENTIENT", t!("Stopping SENTIENT")).also(&["Stopping"]));
     }
     v.push(step("Checking the new version's database changes (dry run)", t!("Checking the new version's database changes (dry run)")).detail(t!("Nothing changes if they would fail")).weight(2.));
-    v.push(step("Copying the database before the update", t!("Copying the database before the update")).detail(t!("Kept until the next update, to go back to")).also(&["Copying the database"]).weight(3.));
+    v.push(step("Copying the database before the update", t!("Copying the database before the update")).detail(t!("Kept until the next update")).also(&["Copying the database"]).weight(3.));
     if !shape.docker {
         v.push(step("Replacing the program files", t!("Replacing the program files")));
     }

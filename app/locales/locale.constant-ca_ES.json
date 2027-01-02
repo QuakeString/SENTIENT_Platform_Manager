@@ -359,7 +359,7 @@
   "d0f5bbb73b3e4591": "S'estan comprovant els canvis de base de dades de la versió nova (simulació)",
   "81ad8c5de9f7715b": "No canvia res si fallessin",
   "ba6ad624c10dbd51": "S'està copiant la base de dades abans de l'actualització",
-  "153e5d45a6fad0b1": "Es conserva fins a la propera actualització, per poder-hi tornar",
+  "61fe9417143f2530": "Es conserva fins a la propera actualització",
   "36987f5bbd9f0a84": "S'estan substituint els fitxers del programa",
   "d064175baceeafe6": "S'estan aplicant els canvis de la base de dades",
   "000c0ab0f8c10531": "S'està iniciant SENTIENT",

@@ -359,7 +359,7 @@
   "d0f5bbb73b3e4591": "Checking the new version's database changes (dry run)",
   "81ad8c5de9f7715b": "Nothing changes if they would fail",
   "ba6ad624c10dbd51": "Copying the database before the update",
-  "153e5d45a6fad0b1": "Kept until the next update, to go back to",
+  "61fe9417143f2530": "Kept until the next update",
   "36987f5bbd9f0a84": "Replacing the program files",
   "d064175baceeafe6": "Applying the database changes",
   "000c0ab0f8c10531": "Starting SENTIENT",

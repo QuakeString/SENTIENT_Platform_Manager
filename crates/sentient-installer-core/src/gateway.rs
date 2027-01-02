@@ -330,7 +330,7 @@ pub fn versions(channel: releases::Channel, force: bool) -> Result<Vec<Offer>, S
 /// own list, `register_factory`). A gateway older than that switches such a
 /// connector off in its own file; newer again, it stays off until SENTIENT
 /// sends the configuration.
-const CONNECTOR_SINCE: [(&str, &str); 5] = [("4.3.0", "DNP3"), ("4.8.0", "PROFINET"), ("4.18.0", "FOCAS"), ("4.19.0", "IO-Link"), ("4.22.0", "MTConnect")];
+const CONNECTOR_SINCE: [(&str, &str); 6] = [("4.3.0", "DNP3"), ("4.8.0", "PROFINET"), ("4.18.0", "FOCAS"), ("4.19.0", "IO-Link"), ("4.22.0", "MTConnect"), ("4.24.0", "ONVIF")];
 
 /// The connector types `from` runs and `to`, an older one, does not.
 pub fn connectors_lost(from: &str, to: &str) -> Vec<&'static str> {
@@ -1149,6 +1149,7 @@ mod tests {
     fn an_older_gateway_names_the_connectors_it_does_not_run() {
         assert_eq!(super::connectors_lost("4.23.2", "4.22.0"), Vec::<&str>::new());
         assert_eq!(super::connectors_lost("4.23.2", "4.19.1"), ["MTConnect"]);
+        assert_eq!(super::connectors_lost("4.24.0", "4.23.2"), ["ONVIF"]);
         assert_eq!(super::connectors_lost("4.19.1", "4.18.0"), ["IO-Link"]);
         assert_eq!(super::connectors_lost("4.19.1", "4.23.2"), Vec::<&str>::new());
     }
