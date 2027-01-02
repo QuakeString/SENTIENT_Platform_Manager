@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.41] - 2027-01-02
+
+Edge sites and their cameras reach a server in Docker, and cameras work again after a compose file was taken over.
+
 ### Changed
 - Other version: an older version is called a downgrade ("Downgrade to 4.4.3.25"),
   for SENTIENT and the gateway, and the text in the window is shorter.
