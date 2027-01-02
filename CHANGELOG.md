@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Changed
+- Other version: an older version is called a downgrade ("Downgrade to 4.4.3.25"),
+  for SENTIENT and the gateway, and the text in the window is shorter.
+
 ### Fixed
 - Cameras: a server installed with the Platform Manager did not accept the pictures
   of cameras at Edge sites. The video relay now opens its port for them (8890 UDP,

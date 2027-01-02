@@ -1799,7 +1799,7 @@ fn ask_version(name: &str, s: &Status, o: Offer, windows: bool, go: std::rc::Rc<
     let installed = s.version.clone().unwrap_or_default();
     let order = sentient_installer_core::releases::compare(&o.version, &installed);
     let about = if order.is_lt() {
-        t!("{version} is older than {installed}. The configuration and the data stay; a setting only {installed} knows is left out while {version} runs. If {version} does not start, the gateway's log says why, and this menu brings {installed} back.", version = o.version, installed = installed)
+        t!("The configuration and the data are kept. Settings that {version} does not have are ignored.", version = o.version)
     } else {
         match s.kind() {
             "docker" => t!("{installed} to {version}. The container starts again with its volumes and settings.", installed = installed, version = o.version),
@@ -1826,7 +1826,7 @@ fn ask_version(name: &str, s: &Status, o: Offer, windows: bool, go: std::rc::Rc<
         pill: None,
         why: gateway::offer_blocker(s, &o, windows),
         breaking: false,
-        ok: if order.is_lt() { t!("Go back to {version}", version = o.version) } else if order.is_eq() { t!("Install {version} again", version = o.version) } else { t!("Update to {version}", version = o.version) }.into(),
+        ok: if order.is_lt() { t!("Downgrade to {version}", version = o.version) } else if order.is_eq() { t!("Install {version} again", version = o.version) } else { t!("Update to {version}", version = o.version) }.into(),
         go: std::rc::Rc::new(move |_, _, cx| go(o.clone(), cx)),
     }
 }

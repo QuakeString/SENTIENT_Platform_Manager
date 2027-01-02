@@ -2302,7 +2302,7 @@ impl RemotePages {
         let ok = if pin {
             t!("Pin to {version}", version = version)
         } else if older {
-            t!("Go back to {version}", version = version)
+            t!("Downgrade to {version}", version = version)
         } else {
             t!("Update to {version}", version = version)
         };
