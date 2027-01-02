@@ -343,6 +343,15 @@ impl Drop for SwitchTiming {
     }
 }
 
+/// "Platform Manager updated to …" was closed: a window opened again in this
+/// run (the tray keeps it running) reads the same `--updated-from`.
+static UPDATED_CLOSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The version this run was updated from, while that notice still shows.
+fn updated_from(args: &[String], closed: bool) -> Option<String> {
+    args.windows(2).find(|w| w[0] == "--updated-from").map(|w| w[1].clone()).filter(|_| !closed)
+}
+
 /// The top bar's last readings (this computer's, and each server's), kept
 /// when the window closes while the app runs on: the next window's bar
 /// shows them at once, not its placeholders, and reads them again.
@@ -442,7 +451,7 @@ impl Manager {
             focus,
             cx.subscribe(&strip, |this, _, e: &strip::JobEnded, cx| this.after_job(e.instance.clone(), cx)),
         ];
-        let updated_from = args.windows(2).find(|w| w[0] == "--updated-from").map(|w| w[1].clone());
+        let updated_from = updated_from(&args, UPDATED_CLOSED.load(std::sync::atomic::Ordering::Relaxed));
         let found_notice = record.is_some() && crate::updates::take_found_installation();
         let mut manager = Self {
             page,
@@ -1859,6 +1868,7 @@ impl Manager {
                 bar("notice-updated", crate::ui::Tone::Good, text)
                     .child(crate::ui::probed(crate::ui::button("notice-updated-close").ghost().label(t!("Close")).on_click(cx.listener(|this, _, _, cx| {
                         this.updated_from = None;
+                        UPDATED_CLOSED.store(true, std::sync::atomic::Ordering::Relaxed);
                         cx.notify();
                     }))))
                     .when(pending > 0, |b| {
@@ -2787,6 +2797,19 @@ mod perf_tests {
         assert_ne!(meter_step(0.5), meter_step(0.5 + 1.0 / METER_W));
         assert_eq!(meter_step(1.0), 1.0);
         assert_eq!(meter_step(0.0), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod updated_notice_tests {
+    /// Closed once, "Platform Manager updated to …" stays away when the
+    /// window opens again in the same run.
+    #[test]
+    fn a_closed_update_notice_stays_closed() {
+        let args: Vec<String> = ["spm", "--manager", "--updated-from", "0.9.41"].map(String::from).to_vec();
+        assert_eq!(super::updated_from(&args, false).as_deref(), Some("0.9.41"));
+        assert_eq!(super::updated_from(&args, true), None);
+        assert_eq!(super::updated_from(&args[..2], false), None);
     }
 }
 
