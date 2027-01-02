@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Fixed
+- Gateway: a downgrade from 4.24.0 to an older version now says that ONVIF camera
+  connectors are switched off.
+
 ## [0.9.41] - 2027-01-02
 
 Edge sites and their cameras reach a server in Docker, and cameras work again after a compose file was taken over.
