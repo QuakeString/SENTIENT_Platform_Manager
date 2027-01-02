@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "A Platform Manager is installed on this server: version {version}, older than this one ({ours}), and it does its work differently. Set up puts this version's agent beside it; the installed one is not changed.",
   "8f9b6a9642bc5c7e": "A Platform Manager is installed on this server: version {version}, newer than this one ({ours}), and it does its work differently. Set up puts this version's agent beside it; the installed one is not changed.",
   "a326505966222292": "A Platform Manager is installed on this server: version {version}, another build of this version ({ours}), and it does its work differently. Set up puts this version's agent beside it; the installed one is not changed.",
+  "738e1e29fd7fa505": "The server refused the password. To avoid locking the account, it is not tried again. Correct it with Edit.",
   "9081f1e42aa018d8": "The terminal could not be opened: {error}",
   "b4b0e98582f14757": "{program} could not be started: {error}",
   "4393f2f3b4207204": "The shell could not be started: {error}",

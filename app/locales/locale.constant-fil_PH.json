@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "May naka-install na Platform Manager sa server na ito: bersyon {version}, mas luma kaysa rito ({ours}), at iba ang paraan ng paggawa nito ng trabaho nito. Inilalagay ng I-set up ang agent ng bersyong ito sa tabi nito; hindi babaguhin ang naka-install.",
   "8f9b6a9642bc5c7e": "May naka-install na Platform Manager sa server na ito: bersyon {version}, mas bago kaysa rito ({ours}), at iba ang paraan ng paggawa nito ng trabaho nito. Inilalagay ng I-set up ang agent ng bersyong ito sa tabi nito; hindi babaguhin ang naka-install.",
   "a326505966222292": "May naka-install na Platform Manager sa server na ito: bersyon {version}, ibang build ng bersyong ito ({ours}), at iba ang paraan ng paggawa nito ng trabaho nito. Inilalagay ng I-set up ang agent ng bersyong ito sa tabi nito; hindi babaguhin ang naka-install.",
+  "738e1e29fd7fa505": "Tinanggihan ng server ang password. Para hindi ma-lock ang account, hindi na ito susubukan muli. Itama ito gamit ang \"I-edit\".",
   "9081f1e42aa018d8": "Hindi mabuksan ang terminal: {error}",
   "b4b0e98582f14757": "Hindi masimulan ang {program}: {error}",
   "4393f2f3b4207204": "Hindi masimulan ang shell: {error}",

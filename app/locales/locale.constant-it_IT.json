@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Su questo server è installato un Platform Manager: versione {version}, precedente a questa ({ours}), e lavora in modo diverso. Configura mette accanto l'agente di questa versione; quello installato non viene modificato.",
   "8f9b6a9642bc5c7e": "Su questo server è installato un Platform Manager: versione {version}, più recente di questa ({ours}), e lavora in modo diverso. Configura mette accanto l'agente di questa versione; quello installato non viene modificato.",
   "a326505966222292": "Su questo server è installato un Platform Manager: versione {version}, un'altra build di questa versione ({ours}), e lavora in modo diverso. Configura mette accanto l'agente di questa versione; quello installato non viene modificato.",
+  "738e1e29fd7fa505": "Il server ha rifiutato la password. Per non bloccare l'account, non viene riprovata. Correggerla con «Modifica».",
   "9081f1e42aa018d8": "Impossibile aprire il terminale: {error}",
   "b4b0e98582f14757": "Impossibile avviare {program}: {error}",
   "4393f2f3b4207204": "Impossibile avviare la shell: {error}",

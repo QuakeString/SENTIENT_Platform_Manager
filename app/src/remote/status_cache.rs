@@ -29,6 +29,7 @@ use super::{Instance, RemoteStatus};
 pub fn is_answer(e: &str) -> bool {
     super::needs_setup(e)
         || e == super::FORGOTTEN
+        || super::signin::is_refused_text(e)
         || e == super::NOT_ADDED
         || e == super::AGENT_OLD
         || e.contains("administrator rights")

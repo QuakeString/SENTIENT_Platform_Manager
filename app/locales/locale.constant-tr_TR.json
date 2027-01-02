@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Bu sunucuda bir Platform Manager kurulu: sürüm {version}, bundan ({ours}) eski ve işini farklı şekilde yapıyor. Kurulum bu sürümün aracısını yanına koyar; kurulu olan değiştirilmez.",
   "8f9b6a9642bc5c7e": "Bu sunucuda bir Platform Manager kurulu: sürüm {version}, bundan ({ours}) yeni ve işini farklı şekilde yapıyor. Kurulum bu sürümün aracısını yanına koyar; kurulu olan değiştirilmez.",
   "a326505966222292": "Bu sunucuda bir Platform Manager kurulu: sürüm {version}, bu sürümün ({ours}) başka bir derlemesi ve işini farklı şekilde yapıyor. Kurulum bu sürümün aracısını yanına koyar; kurulu olan değiştirilmez.",
+  "738e1e29fd7fa505": "Sunucu parolayı reddetti. Hesabın kilitlenmemesi için yeniden denenmiyor. \"Düzenle\" ile düzeltin.",
   "9081f1e42aa018d8": "Terminal açılamadı: {error}",
   "b4b0e98582f14757": "{program} başlatılamadı: {error}",
   "4393f2f3b4207204": "Kabuk başlatılamadı: {error}",

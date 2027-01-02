@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Na tomto serveru je nainstalován Platform Manager: verze {version}, starší než tato ({ours}), a svou práci dělá jinak. Nastavit umístí vedle něj agenta této verze; nainstalovaný se nezmění.",
   "8f9b6a9642bc5c7e": "Na tomto serveru je nainstalován Platform Manager: verze {version}, novější než tato ({ours}), a svou práci dělá jinak. Nastavit umístí vedle něj agenta této verze; nainstalovaný se nezmění.",
   "a326505966222292": "Na tomto serveru je nainstalován Platform Manager: verze {version}, jiné sestavení této verze ({ours}), a svou práci dělá jinak. Nastavit umístí vedle něj agenta této verze; nainstalovaný se nezmění.",
+  "738e1e29fd7fa505": "Server heslo odmítl. Aby se účet nezablokoval, znovu se nezkouší. Opravte ho pomocí „Upravit“.",
   "9081f1e42aa018d8": "Terminál nelze otevřít: {error}",
   "b4b0e98582f14757": "{program} nelze spustit: {error}",
   "4393f2f3b4207204": "Shell nelze spustit: {error}",

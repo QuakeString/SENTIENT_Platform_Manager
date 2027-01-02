@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Auf diesem Server ist ein Platform Manager installiert: Version {version}, älter als diese ({ours}), und er arbeitet anders. Einrichten legt den Agenten dieser Version daneben; der installierte wird nicht geändert.",
   "8f9b6a9642bc5c7e": "Auf diesem Server ist ein Platform Manager installiert: Version {version}, neuer als diese ({ours}), und er arbeitet anders. Einrichten legt den Agenten dieser Version daneben; der installierte wird nicht geändert.",
   "a326505966222292": "Auf diesem Server ist ein Platform Manager installiert: Version {version}, ein anderer Build dieser Version ({ours}), und er arbeitet anders. Einrichten legt den Agenten dieser Version daneben; der installierte wird nicht geändert.",
+  "738e1e29fd7fa505": "Der Server hat das Passwort abgelehnt. Damit das Konto nicht gesperrt wird, wird es nicht erneut versucht. Mit „Bearbeiten“ korrigieren.",
   "9081f1e42aa018d8": "Das Terminal konnte nicht geöffnet werden: {error}",
   "b4b0e98582f14757": "{program} konnte nicht gestartet werden: {error}",
   "4393f2f3b4207204": "Die Shell konnte nicht gestartet werden: {error}",

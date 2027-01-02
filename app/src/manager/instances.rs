@@ -248,6 +248,12 @@ impl InstancesPage {
         self.store.update(cx, |s, cx| s.refresh(&id, cx));
     }
 
+    /// Try again, Check again: a refused password is tried once more.
+    fn check_again(&mut self, id: &str, cx: &mut Context<Self>) {
+        remote::signin::allow(id);
+        self.refresh(id, cx);
+    }
+
     // -- the add / edit form ------------------------------------------------
 
     fn open_form(&mut self, editing: Option<Instance>, window: &mut Window, cx: &mut Context<Self>) {
@@ -438,6 +444,9 @@ impl InstancesPage {
                     inst.host_key = Some(fp.clone());
                 }
                 let once = (!secret.is_empty()).then_some(secret.as_str());
+                if once.is_none() {
+                    remote::signin::allow(&inst.id);
+                }
                 match remote::detect(&inst, once) {
                     Ok(d) => {
                         inst.os = d.os;
@@ -474,8 +483,12 @@ impl InstancesPage {
                         return page.set_error(e, cx);
                     }
                     page.form = None;
-                    // The store reads it (new or changed) from the list.
-                    let _ = id;
+                    // The store reads it (new or changed) from the list;
+                    // one where only the password is new, too.
+                    page.store.update(cx, |s, cx| {
+                        s.reload_list(cx);
+                        s.refresh(&id, cx);
+                    });
                     cx.emit(ListChanged);
                 }
                 Err(e) => page.set_error(e, cx),
@@ -728,7 +741,7 @@ impl InstancesPage {
                     .item(item(Lucide::Archive, t!("Back up now"), can_work, Box::new(move |p, _, cx| p.run_job(&i2, t!("Backing up"), vec!["backup-now"], cx))))
                     .item(item(Lucide::ScrollText, t!("Logs"), can_read, Box::new(move |p, window, cx| p.show_logs(&i3, window, cx))))
                     .separator()
-                    .item(item(Lucide::RefreshCw, t!("Check again"), true, Box::new(move |p, _, cx| p.refresh(&i4, cx))))
+                    .item(item(Lucide::RefreshCw, t!("Check again"), true, Box::new(move |p, _, cx| p.check_again(&i4, cx))))
             }
         });
         // Its agent runs as root and sudo's password is not known here.
@@ -738,7 +751,7 @@ impl InstancesPage {
         let primary: AnyElement = if unreachable {
             crate::ui::button(SharedString::from(format!("retry-{id}"))).primary().label(t!("Try again")).loading(refreshing).on_click(cx.listener({
                 let id = id.clone();
-                move |this, _, _, cx| this.refresh(&id, cx)
+                move |this, _, _, cx| this.check_again(&id, cx)
             })).into_any_element()
         } else if use_installed {
             crate::ui::button(SharedString::from(format!("use-installed-{id}"))).primary().label(t!("Use it")).disabled(busy).on_click(cx.listener({
@@ -1346,7 +1359,7 @@ impl Render for InstancesPage {
                 Some(Ok(s)) if s.installed => 1,
                 Some(Ok(_)) => 2,
                 Some(Err(e)) if remote::needs_setup(e) => 3,
-                Some(Err(e)) if e == remote::FORGOTTEN || e.contains("administrator rights") || crate::manager::remote_pages::needs_sudo_password(e) => 5,
+                Some(Err(e)) if e == remote::FORGOTTEN || remote::signin::is_refused_text(e) || e.contains("administrator rights") || crate::manager::remote_pages::needs_sudo_password(e) => 5,
                 Some(Err(_)) => 4,
                 None => 6,
             };
@@ -1487,7 +1500,7 @@ pub(crate) fn state_of(status: Option<&Result<RemoteStatus, String>>, refreshing
         None if refreshing => (Tone::Neutral, t!("Checking…")),
         None => (Tone::Neutral, t!("Not checked")),
         Some(Err(e)) if remote::needs_setup(e) => (Tone::Warn, t!("Not set up")),
-        Some(Err(e)) if e == remote::FORGOTTEN => (Tone::Warn, t!("Sign-in needed")),
+        Some(Err(e)) if e == remote::FORGOTTEN || remote::signin::is_refused_text(e) => (Tone::Warn, t!("Sign-in needed")),
         Some(Err(e)) if e.contains("administrator rights") || crate::manager::remote_pages::needs_sudo_password(e) => (Tone::Warn, t!("Needs sudo")),
         Some(Err(e)) if remote::is_not_admin(e) => (Tone::Warn, t!("Not an administrator")),
         Some(Err(_)) => (Tone::Bad, t!("Not reachable")),
@@ -1555,7 +1568,7 @@ fn quick_facts(theme: &gpui_kit::component::Theme, status: Option<&Result<Remote
                 .child(row("SENTIENT", t!("Not found").into(), false))
                 .when_some(s.disk_free, |c, d| c.child(row(t!("Disk"), t!("{size} free", size = crate::dbstatus::bytes_label(d)), false)));
         }
-        Some(Err(e)) => col = col.child(div().text_sm().text_color(if remote::needs_setup(e) || e == remote::FORGOTTEN { theme.foreground } else { theme.danger }).child(e.clone())),
+        Some(Err(e)) => col = col.child(div().text_sm().text_color(if remote::needs_setup(e) || e == remote::FORGOTTEN || remote::signin::is_refused_text(e) { theme.foreground } else { theme.danger }).child(e.clone())),
         // Still reading: the rows it will show, values as placeholders.
         None => {
             for (i, (id, label)) in [("SENTIENT", "SENTIENT"), ("Licence", t!("Licence")), ("Database", t!("Database")), ("Disk", t!("Disk")), ("Last backup", t!("Last backup")), ("Up for", t!("Up for"))].into_iter().enumerate() {

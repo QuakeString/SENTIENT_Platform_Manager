@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Platform Manager dipasang pada pelayan ini: versi {version}, lebih lama daripada yang ini ({ours}), dan ia melakukan kerjanya secara berbeza. Sediakan meletakkan ejen versi ini di sebelahnya; yang dipasang tidak diubah.",
   "8f9b6a9642bc5c7e": "Platform Manager dipasang pada pelayan ini: versi {version}, lebih baharu daripada yang ini ({ours}), dan ia melakukan kerjanya secara berbeza. Sediakan meletakkan ejen versi ini di sebelahnya; yang dipasang tidak diubah.",
   "a326505966222292": "Platform Manager dipasang pada pelayan ini: versi {version}, binaan lain bagi versi ini ({ours}), dan ia melakukan kerjanya secara berbeza. Sediakan meletakkan ejen versi ini di sebelahnya; yang dipasang tidak diubah.",
+  "738e1e29fd7fa505": "Pelayan menolak kata laluan. Untuk mengelakkan akaun dikunci, ia tidak dicuba lagi. Betulkan dengan \"Sunting\".",
   "9081f1e42aa018d8": "Terminal tidak dapat dibuka: {error}",
   "b4b0e98582f14757": "{program} tidak dapat dimulakan: {error}",
   "4393f2f3b4207204": "Cangkerang tidak dapat dimulakan: {error}",

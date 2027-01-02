@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Šajā serverī ir instalēts Platform Manager: versija {version}, vecāka par šo ({ours}), un tas strādā citādi. Iestatīt novieto blakus šīs versijas aģentu; instalētais netiek mainīts.",
   "8f9b6a9642bc5c7e": "Šajā serverī ir instalēts Platform Manager: versija {version}, jaunāka par šo ({ours}), un tas strādā citādi. Iestatīt novieto blakus šīs versijas aģentu; instalētais netiek mainīts.",
   "a326505966222292": "Šajā serverī ir instalēts Platform Manager: versija {version}, cits šīs versijas būvējums ({ours}), un tas strādā citādi. Iestatīt novieto blakus šīs versijas aģentu; instalētais netiek mainīts.",
+  "738e1e29fd7fa505": "Serveris noraidīja paroli. Lai konts netiktu bloķēts, tā netiek mēģināta vēlreiz. Izlabojiet to ar “Rediģēt”.",
   "9081f1e42aa018d8": "Termināli nevarēja atvērt: {error}",
   "b4b0e98582f14757": "{program} nevarēja palaist: {error}",
   "4393f2f3b4207204": "Čaulu nevarēja palaist: {error}",

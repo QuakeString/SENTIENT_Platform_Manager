@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "En Platform Manager er installert på denne serveren: versjon {version}, eldre enn denne ({ours}), og den gjør arbeidet annerledes. Sett opp legger denne versjonens agent ved siden av den; den installerte endres ikke.",
   "8f9b6a9642bc5c7e": "En Platform Manager er installert på denne serveren: versjon {version}, nyere enn denne ({ours}), og den gjør arbeidet annerledes. Sett opp legger denne versjonens agent ved siden av den; den installerte endres ikke.",
   "a326505966222292": "En Platform Manager er installert på denne serveren: versjon {version}, et annet bygg av denne versjonen ({ours}), og den gjør arbeidet annerledes. Sett opp legger denne versjonens agent ved siden av den; den installerte endres ikke.",
+  "738e1e29fd7fa505": "Serveren avviste passordet. For å unngå at kontoen låses, prøves det ikke igjen. Rett det med «Rediger».",
   "9081f1e42aa018d8": "Terminalen kunne ikke åpnes: {error}",
   "b4b0e98582f14757": "{program} kunne ikke startes: {error}",
   "4393f2f3b4207204": "Skallet kunne ikke startes: {error}",

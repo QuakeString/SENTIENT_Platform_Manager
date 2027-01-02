@@ -349,7 +349,7 @@ pub(crate) fn preflight_notice(theme: &gpui_kit::component::Theme, why: &str, ta
 /// An answer that is the server's state, not a failure to read it: it
 /// replaces what was read before.
 fn definite(e: &str) -> bool {
-    e == remote::AGENT_OLD || e == remote::NOT_SET_UP || e == remote::NOT_ADDED || needs_sudo_password(e)
+    e == remote::AGENT_OLD || e == remote::NOT_SET_UP || e == remote::NOT_ADDED || remote::signin::is_refused_text(e) || needs_sudo_password(e)
 }
 
 /// What a server's pages read, kept when the window closes while the
@@ -1101,6 +1101,8 @@ impl RemotePages {
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
         let force = std::mem::take(&mut self.force_next);
         if force {
+            // Asked for: a refused password is tried once more.
+            remote::signin::allow(&self.inst.id);
             // The newest SENTIENT, gateway and Platform Manager releases,
             // read again for every page that offers one (shared with this
             // computer's pages).

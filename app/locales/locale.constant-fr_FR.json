@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Un Platform Manager est installé sur ce serveur : version {version}, plus ancienne que celle-ci ({ours}), et il fonctionne différemment. Configurer installe l'agent de cette version à côté ; celui installé n'est pas modifié.",
   "8f9b6a9642bc5c7e": "Un Platform Manager est installé sur ce serveur : version {version}, plus récente que celle-ci ({ours}), et il fonctionne différemment. Configurer installe l'agent de cette version à côté ; celui installé n'est pas modifié.",
   "a326505966222292": "Un Platform Manager est installé sur ce serveur : version {version}, une autre build de cette version ({ours}), et il fonctionne différemment. Configurer installe l'agent de cette version à côté ; celui installé n'est pas modifié.",
+  "738e1e29fd7fa505": "Le serveur a refusé le mot de passe. Pour éviter de verrouiller le compte, il n’est pas réessayé. Corrigez-le avec « Modifier ».",
   "9081f1e42aa018d8": "Le terminal n'a pas pu être ouvert : {error}",
   "b4b0e98582f14757": "{program} n'a pas pu être démarré : {error}",
   "4393f2f3b4207204": "Le shell n'a pas pu être démarré : {error}",

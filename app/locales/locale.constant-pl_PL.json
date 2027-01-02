@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Na tym serwerze jest zainstalowany Platform Manager: wersja {version}, starsza niż ta ({ours}), która wykonuje swoją pracę inaczej. Konfiguruj umieszcza obok niego agenta tej wersji; zainstalowany nie jest zmieniany.",
   "8f9b6a9642bc5c7e": "Na tym serwerze jest zainstalowany Platform Manager: wersja {version}, nowsza niż ta ({ours}), która wykonuje swoją pracę inaczej. Konfiguruj umieszcza obok niego agenta tej wersji; zainstalowany nie jest zmieniany.",
   "a326505966222292": "Na tym serwerze jest zainstalowany Platform Manager: wersja {version}, inna kompilacja tej wersji ({ours}), która wykonuje swoją pracę inaczej. Konfiguruj umieszcza obok niego agenta tej wersji; zainstalowany nie jest zmieniany.",
+  "738e1e29fd7fa505": "Serwer odrzucił hasło. Aby nie zablokować konta, nie jest ono ponownie używane. Popraw je przyciskiem „Edytuj”.",
   "9081f1e42aa018d8": "Nie można otworzyć terminala: {error}",
   "b4b0e98582f14757": "Nie można uruchomić {program}: {error}",
   "4393f2f3b4207204": "Nie można uruchomić powłoki: {error}",
