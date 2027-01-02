@@ -311,6 +311,15 @@ fn obtain(sink: &ProgressFn, art: &Artifact, dir: &Path, installed: Option<Insta
     get(sink, art, dir)
 }
 
+/// Whether `d` fits what is installed, from the start of the file on the
+/// server. One that cannot be read now counts as fitting: its download says
+/// what is wrong.
+fn delta_fits(d: &Delta, installed: Installed) -> Result<(), String> {
+    let url = direct_url(&d.file.url);
+    let Ok(resp) = crate::cancel::wait(move || crate::net::agent().get(&url).call().map_err(|e| e.to_string())) else { return Ok(()) };
+    crate::delta::fits(&mut resp.into_reader(), &|name| installed.root.join(name))
+}
+
 fn from_delta(sink: &ProgressFn, art: &Artifact, d: &Delta, installed: Installed, dir: &Path, get: Get) -> Result<(), String> {
     sink(Progress::Log { line: format!("Delta update from {}: {} instead of {}.", d.from, crate::size::label(d.file.size), crate::size::label(size_of(art, None))) });
     let delta = get(sink, &d.file.artifact(), dir)?;
@@ -391,6 +400,15 @@ impl Manifest {
         let wanted = if installed.is_some() { self.wanted_for_update()? } else { self.wanted()? };
         std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         for (i, art) in wanted.iter().enumerate() {
+            // Asked before the download: one that cannot be used is not
+            // downloaded first.
+            let installed = match delta_for(art, installed).zip(installed).map(|(d, i)| delta_fits(d, i)) {
+                Some(Err(e)) => {
+                    sink(Progress::Log { line: format!("No delta update ({e}): downloading the whole package.") });
+                    None
+                }
+                _ => installed,
+            };
             sink(Progress::Step {
                 name: format!("Downloading SENTIENT {} ({} of {}: {}, {} MB)", self.version, i + 1, wanted.len(), art.file, size_of(art, installed) >> 20),
             });
@@ -501,6 +519,23 @@ mod tests {
         std::fs::write(root.join("bin/server"), vec![1; old.len()]).unwrap();
         assert_eq!(run(&art(&d, &p), Some(one)), "/delta /packed");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A published release (SPM_MANIFEST: its manifest.json's address) over
+    /// an installed one (SPM_FROM, SPM_ROOT): whether its delta fits, asked
+    /// from the server. SPM_FITS=no: it must not.
+    #[test]
+    #[ignore]
+    fn a_published_delta_says_whether_it_fits() {
+        let var = |n: &str| std::env::var(n).unwrap_or_else(|_| panic!("{n}"));
+        let (from, root) = (var("SPM_FROM"), PathBuf::from(var("SPM_ROOT")));
+        let m = fetch(&var("SPM_MANIFEST")).unwrap();
+        let installed = Installed { version: &from, root: &root, delta: true };
+        let art = m.artifacts.iter().find(|a| a.file == crate::native::WINDOWS_PAYLOAD).unwrap();
+        let started = std::time::Instant::now();
+        let got = delta_fits(delta_for(art, Some(installed)).unwrap(), installed);
+        println!("{got:?} after {:?}", started.elapsed());
+        assert_eq!(got.is_ok(), std::env::var("SPM_FITS").as_deref() != Ok("no"));
     }
 
     /// Real files: what scripts/make-deltas.py wrote (SPM_WAYS: its folder,

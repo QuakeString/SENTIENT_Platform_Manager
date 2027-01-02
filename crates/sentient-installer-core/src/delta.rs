@@ -210,6 +210,26 @@ fn header_of(r: &mut impl Read) -> Result<Header, String> {
     serde_json::from_slice(&json).map_err(|e| format!("the delta is damaged ({e})"))
 }
 
+/// Whether the files a delta is made from are here, by its header alone
+/// (the first bytes of `r`, a download not checked yet): an error says which
+/// one is missing or has another size. [`apply`] checks their content.
+pub fn fits(r: &mut impl Read, find: &dyn Fn(&str) -> PathBuf) -> Result<(), String> {
+    header_of(r)?.base.iter().try_for_each(|(name, size)| base_file(name, *size, find).map(|_| ()))
+}
+
+/// The installed file a delta names, when it is there in the right size.
+fn base_file(name: &str, size: u64, find: &dyn Fn(&str) -> PathBuf) -> Result<PathBuf, String> {
+    if !is_plain(name) {
+        return Err(format!("the delta names {name}, which is not a file of the installed version"));
+    }
+    let path = find(name);
+    let have = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?.len();
+    if have != size {
+        return Err(format!("{} is not the installed version's own file ({have} bytes instead of {size})", path.display()));
+    }
+    Ok(path)
+}
+
 /// What the delta `file` makes (its header, unchecked).
 pub fn header(file: &Path) -> Result<Header, String> {
     header_of(&mut open(file)?)
@@ -265,15 +285,8 @@ fn apply_to(delta: &Path, find: &dyn Fn(&str) -> PathBuf, part: &Path, sha256: O
     }
     let read = |i: u32| -> Result<Vec<u8>, String> {
         let (name, size) = h.base.get(i as usize).ok_or("the delta is damaged")?;
-        if !is_plain(name) {
-            return Err(format!("the delta names {name}, which is not a file of the installed version"));
-        }
-        let path = find(name);
         // Its size first: a wrong one is not read at all.
-        let have = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?.len();
-        if have != *size {
-            return Err(format!("{} is not the installed version's own file ({have} bytes instead of {size})", path.display()));
-        }
+        let path = base_file(name, *size, find)?;
         std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))
     };
     let mut patches = Vec::new();
@@ -461,6 +474,19 @@ mod tests {
             assert!(apply(&d, &|n| dir.0.join(n), &out, None).is_err());
             assert!(!out.exists() && !dir.0.join("out.part").exists());
         }
+    }
+
+    #[test]
+    fn a_delta_says_from_its_start_whether_it_fits() {
+        let (dir, _, delta) = case("fits");
+        // Its first bytes are enough: nothing after the header is read.
+        let len = u32::from_le_bytes(delta[8..12].try_into().unwrap()) as usize;
+        let start = &delta[..12 + len];
+        fits(&mut &start[..], &|n| dir.0.join(n)).unwrap();
+        std::fs::remove_file(dir.0.join("same.bin")).unwrap();
+        let why = fits(&mut &start[..], &|n| dir.0.join(n)).unwrap_err();
+        assert!(why.contains("same.bin"), "{why}");
+        assert!(fits(&mut &start[..40], &|n| dir.0.join(n)).is_err());
     }
 
     #[test]

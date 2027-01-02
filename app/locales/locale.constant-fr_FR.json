@@ -359,7 +359,7 @@
   "d0f5bbb73b3e4591": "Vérification des modifications de base de données de la nouvelle version (essai à blanc)",
   "81ad8c5de9f7715b": "Rien ne change si elles devaient échouer",
   "ba6ad624c10dbd51": "Copie de la base de données avant la mise à jour",
-  "153e5d45a6fad0b1": "Conservée jusqu'à la prochaine mise à jour, pour pouvoir y revenir",
+  "61fe9417143f2530": "Conservée jusqu'à la prochaine mise à jour",
   "36987f5bbd9f0a84": "Remplacement des fichiers du programme",
   "d064175baceeafe6": "Application des modifications de la base de données",
   "000c0ab0f8c10531": "Démarrage de SENTIENT",

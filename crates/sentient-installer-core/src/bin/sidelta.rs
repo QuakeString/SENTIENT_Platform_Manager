@@ -20,6 +20,13 @@ use std::path::{Path, PathBuf};
 /// The payload's folders that are on every computer it is installed on.
 const INSTALLED: [&str; 5] = ["bin/", "ui/", "data/", "fonts/", "services/"];
 
+/// Whether the payload's file `name` is surely on those computers. Not the
+/// fonts on Windows: the first releases had none, and a Platform Manager
+/// before 0.9.36 left them out of an update.
+fn installed(name: &str, windows: bool) -> bool {
+    INSTALLED.iter().any(|d| name.starts_with(d)) && !(windows && name.starts_with("fonts/"))
+}
+
 fn read(p: &str) -> Result<Vec<u8>, String> {
     std::fs::read(p).map_err(|e| format!("{p}: {e}"))
 }
@@ -47,9 +54,11 @@ fn run(args: &[&str]) -> Result<(), String> {
     match args {
         ["payload", from, old, new, out] => {
             let (old, new) = (read(old)?, read(new)?);
-            let base: Vec<(String, &[u8])> = delta::tar_parts(&old, 0)?
+            let parts = delta::tar_parts(&old, 0)?;
+            let windows = parts.iter().any(|p| p.name == "bin/sentient-server.exe");
+            let base: Vec<(String, &[u8])> = parts
                 .into_iter()
-                .filter(|p| INSTALLED.iter().any(|d| p.name.starts_with(d)))
+                .filter(|p| installed(&p.name, windows))
                 .map(|p| (p.name, &old[p.offset..p.offset + p.len]))
                 .collect();
             write(out, &delta::make(from, &base, &new, &delta::tar_parts(&new, 0)?)?)

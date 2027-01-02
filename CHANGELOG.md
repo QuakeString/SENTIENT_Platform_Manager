@@ -18,6 +18,10 @@ refreshes that repository's Downloads table.
 ### Fixed
 - Gateway: a downgrade from 4.24.0 to an older version now says that ONVIF camera
   connectors are switched off.
+- SENTIENT on Windows, installed with one of the first releases: an
+  update downloaded the small delta update and then the whole package too. The
+  Platform Manager now asks first whether the delta update fits, and delta updates
+  no longer need the report fonts, which such a server can lack.
 
 ## [0.9.41] - 2027-01-02
 

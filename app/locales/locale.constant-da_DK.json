@@ -359,7 +359,7 @@
   "d0f5bbb73b3e4591": "Kontrollerer den nye versions databaseændringer (prøvekørsel)",
   "81ad8c5de9f7715b": "Intet ændres, hvis de ville mislykkes",
   "ba6ad624c10dbd51": "Kopierer databasen før opdateringen",
-  "153e5d45a6fad0b1": "Beholdes indtil næste opdatering, så der kan gås tilbage",
+  "61fe9417143f2530": "Gemmes til næste opdatering",
   "36987f5bbd9f0a84": "Erstatter programfilerne",
   "d064175baceeafe6": "Anvender databaseændringerne",
   "000c0ab0f8c10531": "Starter SENTIENT",
