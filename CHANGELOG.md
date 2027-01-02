@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+### Fixed
+- "Platform Manager updated to …" came back each time the window was opened again,
+  after it had been closed. It now stays closed.
+
 ## [0.9.43] - 2027-01-02
 
 A wrong SSH password no longer locks the account on the server.
