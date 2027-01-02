@@ -15,6 +15,10 @@ refreshes that repository's Downloads table.
 
 ## [Unreleased]
 
+## [0.9.43] - 2027-01-02
+
+A wrong SSH password no longer locks the account on the server.
+
 ### Fixed
 - Servers over SSH: a wrong password could lock the account on the server. It was sent
   up to six times per connection, and again every few seconds. The Platform Manager

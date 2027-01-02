@@ -6657,7 +6657,7 @@ dependencies = [
 
 [[package]]
 name = "sentient-platform-manager"
-version = "0.9.42"
+version = "0.9.43"
 dependencies = [
  "aes-gcm",
  "age",
