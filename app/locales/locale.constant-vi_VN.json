@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Máy chủ này đã cài một Platform Manager: phiên bản {version}, cũ hơn bản này ({ours}), và nó làm việc theo cách khác. Thiết lập sẽ đặt agent của phiên bản này bên cạnh nó; bản đã cài không bị thay đổi.",
   "8f9b6a9642bc5c7e": "Máy chủ này đã cài một Platform Manager: phiên bản {version}, mới hơn bản này ({ours}), và nó làm việc theo cách khác. Thiết lập sẽ đặt agent của phiên bản này bên cạnh nó; bản đã cài không bị thay đổi.",
   "a326505966222292": "Máy chủ này đã cài một Platform Manager: phiên bản {version}, một bản dựng khác của phiên bản này ({ours}), và nó làm việc theo cách khác. Thiết lập sẽ đặt agent của phiên bản này bên cạnh nó; bản đã cài không bị thay đổi.",
+  "738e1e29fd7fa505": "Máy chủ từ chối mật khẩu. Để tránh khóa tài khoản, mật khẩu này không được thử lại. Hãy sửa bằng \"Sửa\".",
   "9081f1e42aa018d8": "Không mở được terminal: {error}",
   "b4b0e98582f14757": "Không khởi động được {program}: {error}",
   "4393f2f3b4207204": "Không khởi động được shell: {error}",

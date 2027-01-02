@@ -22,6 +22,10 @@ refreshes that repository's Downloads table.
   update downloaded the small delta update and then the whole package too. The
   Platform Manager now asks first whether the delta update fits, and delta updates
   no longer need the report fonts, which such a server can lack.
+- Servers over SSH: a wrong password could lock the account on the server. It was sent
+  up to six times per connection, and again every few seconds. The Platform Manager
+  now sends it once, then stops and shows “Sign-in needed” until the password is
+  corrected with Edit, or Try again is pressed.
 
 ## [0.9.41] - 2027-01-02
 

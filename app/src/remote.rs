@@ -31,6 +31,7 @@ pub mod install;
 pub mod delta;
 pub mod reuse;
 pub mod serve;
+pub mod signin;
 #[cfg(feature = "gui")]
 pub mod status_cache;
 pub mod winshell;
@@ -170,6 +171,7 @@ pub fn set_secret(id: &str, value: &str) {
     if let Some(inst) = id.strip_suffix("-sudo") {
         conn::close(inst);
     }
+    signin::changed(id);
     #[cfg(windows)]
     {
         let _ = crate::secrets::save_named(&format!("instance-{id}"), value);
@@ -211,6 +213,7 @@ pub fn secret(id: &str) -> Option<String> {
 pub fn forget_secret(id: &str) {
     // The server is removed: its connection goes.
     conn::close(id);
+    signin::allow(id);
     winshell::forget(id);
     forget_one(&sudo_key(id));
     forget_one(id);
@@ -263,8 +266,13 @@ pub fn ssh(inst: &Instance, remote: &str, once: Option<&str>) -> Command {
 
 /// [`ssh`] with options before the host (`-s` for a subsystem).
 fn ssh_with(inst: &Instance, before_host: &[&str], remote: &str, once: Option<&str>) -> Command {
+    let sign_in = if once.is_some() { signin::options_now(inst, true) } else { signin::options_checked(inst) };
+    ssh_command(inst, &sign_in, before_host, remote, once)
+}
+
+fn ssh_command(inst: &Instance, sign_in: &[String], before_host: &[&str], remote: &str, once: Option<&str>) -> Command {
     let mut c = Command::new("ssh");
-    c.args(ssh_args(inst, before_host, remote));
+    c.args(ssh_args(inst, sign_in, before_host, remote));
     for (k, v) in askpass_vars(inst, once) {
         c.env(k, v);
     }
@@ -280,14 +288,15 @@ fn ssh_with(inst: &Instance, before_host: &[&str], remote: &str, once: Option<&s
 /// ssh's arguments (after the program name) for `inst` running `remote`:
 /// the Platform Manager's own known_hosts, the key or password sign-in.
 /// Never a secret: those reach ssh through [`askpass_vars`].
-fn ssh_args(inst: &Instance, before_host: &[&str], remote: &str) -> Vec<String> {
+/// `sign_in`: crate::remote::signin's options.
+fn ssh_args(inst: &Instance, sign_in: &[String], before_host: &[&str], remote: &str) -> Vec<String> {
     let mut a: Vec<String> = before_host.iter().map(|s| s.to_string()).collect();
+    a.extend_from_slice(sign_in);
     a.extend(["-p".to_string(), inst.port.to_string()]);
     a.extend(["-o".to_string(), format!("UserKnownHostsFile={}", known_hosts().display())]);
     for o in ["StrictHostKeyChecking=yes", "ServerAliveInterval=15", "ServerAliveCountMax=4", "ConnectTimeout=12"] {
         a.extend(["-o".to_string(), o.to_string()]);
     }
-    a.extend(["-o".to_string(), if inst.auth == Auth::Password { "PreferredAuthentications=password,keyboard-interactive" } else { "PreferredAuthentications=publickey" }.to_string()]);
     if let (Auth::Key, Some(k)) = (inst.auth, &inst.key_file) {
         a.extend(["-i".to_string(), k.display().to_string(), "-o".to_string(), "IdentitiesOnly=yes".to_string()]);
     }
@@ -305,7 +314,7 @@ fn ssh_args(inst: &Instance, before_host: &[&str], remote: &str) -> Vec<String> 
 /// helper (a variable, never an argument).
 pub fn terminal_command(inst: &Instance, remote: &str) -> (Vec<String>, Vec<(String, std::ffi::OsString)>) {
     let mut argv = vec!["ssh".to_string()];
-    argv.extend(ssh_args(inst, &["-tt", "-o", "LogLevel=ERROR"], remote));
+    argv.extend(ssh_args(inst, &signin::options_now(inst, false), &["-tt", "-o", "LogLevel=ERROR"], remote));
     let mut env = askpass_vars(inst, None);
     env.push(("TERM".into(), "xterm-256color".into()));
     env.push(("COLORTERM".into(), "truecolor".into()));
@@ -341,6 +350,9 @@ fn askpass_vars(inst: &Instance, once: Option<&str>) -> Vec<(String, std::ffi::O
 
 /// Run a command on the server and return what it printed.
 pub fn run(inst: &Instance, remote: &str, once: Option<&str>) -> Result<String, String> {
+    if once.is_none() && signin::refused(inst) {
+        return Err(signin::refused_text());
+    }
     // Over the server's open connection (crate::remote::conn), as the
     // account, the way its own ssh call ran it.
     // (Not before the first connection found what the server is.)
@@ -351,12 +363,23 @@ pub fn run(inst: &Instance, remote: &str, once: Option<&str>) -> Result<String, 
             Err(conn::Fail::PerCall) => {}
         }
     }
-    let out = ssh(inst, remote, once).output().map_err(|e| t!("start ssh: {error}", error = e))?;
+    let mut out = ssh(inst, remote, once).output().map_err(|e| t!("start ssh: {error}", error = e))?;
+    // A server that takes passwords as keyboard-interactive only: none was
+    // sent yet.
+    if once.is_some() && signin::is_denied(out.status.code(), &String::from_utf8_lossy(&out.stderr)) && signin::learn(inst, &String::from_utf8_lossy(&out.stderr)) {
+        out = ssh(inst, remote, once).output().map_err(|e| t!("start ssh: {error}", error = e))?;
+    }
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
     if out.status.success() {
         return Ok(stdout);
     }
     let err = clean_stderr(&String::from_utf8_lossy(&out.stderr));
+    if once.is_none() {
+        signin::ended(&inst.id, out.status.code(), &err);
+        if signin::refused(inst) {
+            return Err(signin::refused_text());
+        }
+    }
     if once.is_none() && err.to_lowercase().contains("permission denied") && (inst.key_has_passphrase || inst.auth == Auth::Password) && secret(&inst.id).is_none() {
         return Err(FORGOTTEN.into());
     }
@@ -540,6 +563,12 @@ pub fn detect(inst: &Instance, once: Option<&str>) -> Result<Detected, String> {
          echo; ldd --version 2>&1 | head -n 3",
         once,
     );
+    // A refused sign-in is not tried a second time.
+    if let Err(e) = &unix {
+        if signin::is_refused_text(e) || Some(e) == explain("permission denied (").as_ref() {
+            return Err(e.clone());
+        }
+    }
     if let Some(d) = unix.ok().as_deref().and_then(parse_unix_detect) {
         return Ok(d);
     }
@@ -1213,6 +1242,9 @@ fn sftp_batch(inst: &Instance, command: &str) -> Result<(), String> {
     // BatchMode=no before -b: batch mode would otherwise refuse the passphrase or password prompt.
     c.args(["-o", "BatchMode=no", "-P", &inst.port.to_string(), "-b", "-"])
         .args(["-o", &format!("UserKnownHostsFile={}", known_hosts().display()), "-o", "StrictHostKeyChecking=yes", "-o", "ServerAliveInterval=15"]);
+    if inst.auth == Auth::Password {
+        c.args(signin::options_checked(inst));
+    }
     if let (Auth::Key, Some(k)) = (inst.auth, &inst.key_file) {
         c.args(["-i", &k.display().to_string()]);
     }
@@ -1264,6 +1296,7 @@ fn agent_run(inst: &Instance, args: &str) -> Result<String, String> {
     }
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    signin::ended(&inst.id, out.status.code(), &stderr);
     let user = stderr.contains(USER_MARK);
     let err = stderr.replace(USER_MARK, "").trim().to_string();
     if out.status.success() {
@@ -2989,6 +3022,7 @@ mod win {
             let _ = s.write_all(input.as_bytes());
         }
         let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        signin::ended(&inst.id, out.status.code(), &String::from_utf8_lossy(&out.stderr));
         run_answer(out.status.success(), String::from_utf8_lossy(&out.stdout).to_string(), &String::from_utf8_lossy(&out.stderr))
     }
 
@@ -3391,7 +3425,8 @@ mod tests {
         assert_eq!(&argv[..2], ["ssh", "-tt"]);
         assert!(argv.iter().all(|a| !a.contains(secret)), "{argv:?}");
         assert_eq!(argv.last().map(String::as_str), Some("exec /bin/sh"));
-        assert!(argv.iter().any(|a| a == "PreferredAuthentications=password,keyboard-interactive"), "{argv:?}");
+        assert!(argv.iter().any(|a| a == "PreferredAuthentications=password"), "{argv:?}");
+        assert!(argv.iter().any(|a| a == "NumberOfPasswordPrompts=1"), "{argv:?}");
         assert!(env.iter().any(|(k, v)| k == "SPM_ASKPASS_VALUE" && v == secret));
         assert!(env.iter().any(|(k, v)| k == "SSH_ASKPASS_REQUIRE" && v == "force"));
     }

@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "En aquest servidor hi ha instal·lat un Platform Manager: versió {version}, anterior a aquesta ({ours}), i fa la seva feina de manera diferent. Configura posa l'agent d'aquesta versió al seu costat; l'instal·lat no es canvia.",
   "8f9b6a9642bc5c7e": "En aquest servidor hi ha instal·lat un Platform Manager: versió {version}, més nova que aquesta ({ours}), i fa la seva feina de manera diferent. Configura posa l'agent d'aquesta versió al seu costat; l'instal·lat no es canvia.",
   "a326505966222292": "En aquest servidor hi ha instal·lat un Platform Manager: versió {version}, una altra compilació d'aquesta versió ({ours}), i fa la seva feina de manera diferent. Configura posa l'agent d'aquesta versió al seu costat; l'instal·lat no es canvia.",
+  "738e1e29fd7fa505": "El servidor ha rebutjat la contrasenya. Per evitar que es bloquegi el compte, no es torna a provar. Corregiu-la amb «Edita».",
   "9081f1e42aa018d8": "No s'ha pogut obrir el terminal: {error}",
   "b4b0e98582f14757": "No s'ha pogut iniciar {program}: {error}",
   "4393f2f3b4207204": "No s'ha pogut iniciar l'intèrpret d'ordres: {error}",

@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Platform Manager terpasang di server ini: versi {version}, lebih lama dari yang ini ({ours}), dan cara kerjanya berbeda. Siapkan menempatkan agen versi ini di sampingnya; yang terpasang tidak diubah.",
   "8f9b6a9642bc5c7e": "Platform Manager terpasang di server ini: versi {version}, lebih baru dari yang ini ({ours}), dan cara kerjanya berbeda. Siapkan menempatkan agen versi ini di sampingnya; yang terpasang tidak diubah.",
   "a326505966222292": "Platform Manager terpasang di server ini: versi {version}, build lain dari versi ini ({ours}), dan cara kerjanya berbeda. Siapkan menempatkan agen versi ini di sampingnya; yang terpasang tidak diubah.",
+  "738e1e29fd7fa505": "Server menolak kata sandi. Agar akun tidak terkunci, kata sandi ini tidak dicoba lagi. Perbaiki dengan \"Sunting\".",
   "9081f1e42aa018d8": "Terminal tidak dapat dibuka: {error}",
   "b4b0e98582f14757": "{program} tidak dapat dijalankan: {error}",
   "4393f2f3b4207204": "Shell tidak dapat dijalankan: {error}",

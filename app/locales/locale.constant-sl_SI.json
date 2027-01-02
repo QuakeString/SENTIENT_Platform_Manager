@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Na tem strežniku je nameščen Platform Manager: različica {version}, starejša od te ({ours}), in delo opravlja drugače. Nastavi postavi agenta te različice poleg njega; nameščeni se ne spremeni.",
   "8f9b6a9642bc5c7e": "Na tem strežniku je nameščen Platform Manager: različica {version}, novejša od te ({ours}), in delo opravlja drugače. Nastavi postavi agenta te različice poleg njega; nameščeni se ne spremeni.",
   "a326505966222292": "Na tem strežniku je nameščen Platform Manager: različica {version}, druga gradnja te različice ({ours}), in delo opravlja drugače. Nastavi postavi agenta te različice poleg njega; nameščeni se ne spremeni.",
+  "738e1e29fd7fa505": "Strežnik je zavrnil geslo. Da se račun ne zaklene, se ne poskuša znova. Popravite ga z »Uredi«.",
   "9081f1e42aa018d8": "Terminala ni bilo mogoče odpreti: {error}",
   "b4b0e98582f14757": "{program} ni bilo mogoče zagnati: {error}",
   "4393f2f3b4207204": "Lupine ni bilo mogoče zagnati: {error}",

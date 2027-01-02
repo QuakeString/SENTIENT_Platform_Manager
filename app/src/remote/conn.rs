@@ -245,8 +245,15 @@ fn supervise(slot: Arc<Slot>) {
                 if matches!(*st, State::Closed) {
                     return;
                 }
-                *st = State::Down(e);
+                // A refused password: no more tries, until the user enters
+                // it again or asks for one (crate::remote::signin::allow,
+                // which closes this connection).
+                let refused = super::signin::refused_id(who);
+                *st = State::Down(if refused { super::signin::refused_text() } else { e });
                 slot.cv.notify_all();
+                while refused && !matches!(*st, State::Closed) {
+                    st = slot.cv.wait(st).unwrap_or_else(|e| e.into_inner());
+                }
                 let until = Instant::now() + pause;
                 pause = (pause * 2).min(Duration::from_secs(15));
                 while !slot.kick.swap(false, Ordering::SeqCst) && !matches!(*st, State::Closed) {
@@ -360,6 +367,7 @@ fn connect(slot: &Arc<Slot>) -> Opened {
             let code = wait_or_kill(&mut wait, &mut kill);
             if code == Some(255) {
                 let err = super::clean_stderr(&stderr.lock().unwrap_or_else(|e| e.into_inner()));
+                super::signin::ended(slot.key.split('|').next().unwrap_or(""), code, &err);
                 Opened::Down(super::explain(&err).unwrap_or(if err.is_empty() { t!("ssh failed").into() } else { err }))
             } else {
                 Opened::NoServe
@@ -395,6 +403,9 @@ pub struct Peer {
 pub fn call(inst: &Instance, work: Work, stdin: Option<String>) -> Result<(Peer, Response), Fail> {
     if disabled() {
         return Err(Fail::PerCall);
+    }
+    if super::signin::refused(inst) {
+        return Err(Fail::Err(super::signin::refused_text()));
     }
     call_on(&slot_for(inst), work, stdin)
 }
@@ -487,6 +498,9 @@ impl Drop for Stream {
 pub fn stream(inst: &Instance, args: Vec<String>) -> Result<Stream, Fail> {
     if disabled() {
         return Err(Fail::PerCall);
+    }
+    if super::signin::refused(inst) {
+        return Err(Fail::Err(super::signin::refused_text()));
     }
     stream_on(&slot_for(inst), args)
 }

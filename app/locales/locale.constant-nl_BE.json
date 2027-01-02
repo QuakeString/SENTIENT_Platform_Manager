@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Er is een Platform Manager geïnstalleerd op deze server: versie {version}, ouder dan deze ({ours}), en hij doet zijn werk anders. Instellen zet de agent van deze versie ernaast; de geïnstalleerde wordt niet gewijzigd.",
   "8f9b6a9642bc5c7e": "Er is een Platform Manager geïnstalleerd op deze server: versie {version}, nieuwer dan deze ({ours}), en hij doet zijn werk anders. Instellen zet de agent van deze versie ernaast; de geïnstalleerde wordt niet gewijzigd.",
   "a326505966222292": "Er is een Platform Manager geïnstalleerd op deze server: versie {version}, een andere build van deze versie ({ours}), en hij doet zijn werk anders. Instellen zet de agent van deze versie ernaast; de geïnstalleerde wordt niet gewijzigd.",
+  "738e1e29fd7fa505": "De server heeft het wachtwoord geweigerd. Om te voorkomen dat de account wordt vergrendeld, wordt het niet opnieuw geprobeerd. Corrigeer het met \"Bewerken\".",
   "9081f1e42aa018d8": "De terminal kon niet worden geopend: {error}",
   "b4b0e98582f14757": "{program} kon niet worden gestart: {error}",
   "4393f2f3b4207204": "De shell kon niet worden gestart: {error}",

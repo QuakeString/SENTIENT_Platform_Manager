@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Pe acest server este instalat un Platform Manager: versiunea {version}, mai veche decât aceasta ({ours}), și își face treaba diferit. Configurare pune agentul acestei versiuni alături de el; cel instalat nu este modificat.",
   "8f9b6a9642bc5c7e": "Pe acest server este instalat un Platform Manager: versiunea {version}, mai nouă decât aceasta ({ours}), și își face treaba diferit. Configurare pune agentul acestei versiuni alături de el; cel instalat nu este modificat.",
   "a326505966222292": "Pe acest server este instalat un Platform Manager: versiunea {version}, altă compilare a acestei versiuni ({ours}), și își face treaba diferit. Configurare pune agentul acestei versiuni alături de el; cel instalat nu este modificat.",
+  "738e1e29fd7fa505": "Serverul a refuzat parola. Pentru a nu bloca contul, nu se mai încearcă. Corectați-o cu „Editare”.",
   "9081f1e42aa018d8": "Terminalul nu a putut fi deschis: {error}",
   "b4b0e98582f14757": "{program} nu a putut fi pornit: {error}",
   "4393f2f3b4207204": "Shell-ul nu a putut fi pornit: {error}",

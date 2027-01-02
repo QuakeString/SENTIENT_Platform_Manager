@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Ezen a kiszolgálón egy Platform Manager van telepítve: {version} verzió, régebbi, mint ez ({ours}), és másként végzi a munkáját. A Beállítás mellé teszi ennek a verziónak az ügynökét; a telepített nem változik.",
   "8f9b6a9642bc5c7e": "Ezen a kiszolgálón egy Platform Manager van telepítve: {version} verzió, újabb, mint ez ({ours}), és másként végzi a munkáját. A Beállítás mellé teszi ennek a verziónak az ügynökét; a telepített nem változik.",
   "a326505966222292": "Ezen a kiszolgálón egy Platform Manager van telepítve: {version} verzió, ennek a verziónak ({ours}) egy másik buildje, és másként végzi a munkáját. A Beállítás mellé teszi ennek a verziónak az ügynökét; a telepített nem változik.",
+  "738e1e29fd7fa505": "A kiszolgáló elutasította a jelszót. A fiók zárolásának elkerülésére nem próbálja újra. Javítsa a „Szerkesztés” gombbal.",
   "9081f1e42aa018d8": "A terminál nem nyitható meg: {error}",
   "b4b0e98582f14757": "{program} nem indítható: {error}",
   "4393f2f3b4207204": "A parancsértelmező nem indítható: {error}",

@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Um Platform Manager está instalado neste servidor: versão {version}, mais antiga que esta ({ours}), e ele faz o trabalho de forma diferente. Configurar coloca o agente desta versão ao lado dele; o instalado não é alterado.",
   "8f9b6a9642bc5c7e": "Um Platform Manager está instalado neste servidor: versão {version}, mais recente que esta ({ours}), e ele faz o trabalho de forma diferente. Configurar coloca o agente desta versão ao lado dele; o instalado não é alterado.",
   "a326505966222292": "Um Platform Manager está instalado neste servidor: versão {version}, outra compilação desta versão ({ours}), e ele faz o trabalho de forma diferente. Configurar coloca o agente desta versão ao lado dele; o instalado não é alterado.",
+  "738e1e29fd7fa505": "O servidor recusou a senha. Para não bloquear a conta, ela não é tentada novamente. Corrija-a em \"Editar\".",
   "9081f1e42aa018d8": "Não foi possível abrir o terminal: {error}",
   "b4b0e98582f14757": "Não foi possível iniciar {program}: {error}",
   "4393f2f3b4207204": "Não foi possível iniciar o shell: {error}",

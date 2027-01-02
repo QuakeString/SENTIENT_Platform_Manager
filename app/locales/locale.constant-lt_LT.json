@@ -3486,6 +3486,7 @@
   "2f501cf070243389": "Šiame serveryje įdiegtas Platform Manager: versija {version}, senesnė nei ši ({ours}), ir jis dirba kitaip. Konfigūruoti šalia įdeda šios versijos agentą; įdiegtas nekeičiamas.",
   "8f9b6a9642bc5c7e": "Šiame serveryje įdiegtas Platform Manager: versija {version}, naujesnė nei ši ({ours}), ir jis dirba kitaip. Konfigūruoti šalia įdeda šios versijos agentą; įdiegtas nekeičiamas.",
   "a326505966222292": "Šiame serveryje įdiegtas Platform Manager: versija {version}, kitas šios versijos rinkinys ({ours}), ir jis dirba kitaip. Konfigūruoti šalia įdeda šios versijos agentą; įdiegtas nekeičiamas.",
+  "738e1e29fd7fa505": "Serveris atmetė slaptažodį. Kad paskyra nebūtų užrakinta, jis daugiau nebandomas. Pataisykite jį naudodami „Redaguoti“.",
   "9081f1e42aa018d8": "Nepavyko atidaryti terminalo: {error}",
   "b4b0e98582f14757": "Nepavyko paleisti {program}: {error}",
   "4393f2f3b4207204": "Nepavyko paleisti apvalkalo: {error}",
